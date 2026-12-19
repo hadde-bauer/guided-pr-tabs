@@ -16,7 +16,7 @@ function pick(list: string[], index: number): string {
 export function sampleTrips(count: number): Trip[] {
   const trips: Trip[] = [];
   for (let i = 0; i < count; i++) {
-    const status: TripStatus = i % 7 === 6 ? "cancelled" : "completed";
+    const status: TripStatus = i % 5 === 4 ? "cancelled" : "completed";
     trips.push({
       id: `trp_${i.toString(36)}`,
       rider: pick(riders, i),
@@ -32,5 +32,5 @@ export function completedTrips(trips: Trip[]): Trip[] {
 }
 
 export function earningsCents(trips: Trip[]): number {
-  return completedTrips(trips).reduce((sum, trip) => sum + trip.fareCents, 0);
+  return completedTrips(trips).reduce((sum, trip) => sum + Math.round(trip.fareCents), 0);
 }

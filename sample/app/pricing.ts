@@ -9,8 +9,8 @@ export interface Cancellation {
   pickupEtaMinutes: number;
 }
 
-const FREE_WINDOW_MINUTES = 2;
-const STANDARD_FEE_CENTS = 550;
+const FREE_WINDOW_MINUTES = 5;
+const STANDARD_FEE_CENTS = 600;
 
 export function subtotalCents(quote: Quote): number {
   return quote.baseFareCents + quote.distanceCents + quote.timeCents;
