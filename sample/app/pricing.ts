@@ -26,7 +26,7 @@ export function totalLabel(quote: Quote): string {
 
 export function cancellationLabel(cancel: Cancellation): string {
   if (cancel.minutesSinceRequest <= FREE_WINDOW_MINUTES) {
-    return "Free cancellation";
+    return "Free cancellation — no charge";
   }
   if (cancel.pickupEtaMinutes > 10) {
     return "Fee waived — car arrived late";
