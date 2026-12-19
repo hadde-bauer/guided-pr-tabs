@@ -10,7 +10,7 @@ export interface Cancellation {
 }
 
 const FREE_WINDOW_MINUTES = 2;
-const STANDARD_FEE_CENTS = 550;
+const STANDARD_FEE_CENTS = 560;
 
 export function subtotalCents(quote: Quote): number {
   return quote.baseFareCents + quote.distanceCents + quote.timeCents;
