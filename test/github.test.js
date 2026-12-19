@@ -77,6 +77,25 @@ test("extracts posts, trust, and head SHA from a conversation page", () => {
   assert.equal(picked.active.author, "octocat");
 });
 
+test("tab nav is the PR navigation, never the comment editor tabs", () => {
+  const html = `<!doctype html><html><body>
+  <nav aria-label="Pull request navigation"><div class="TabNavList">
+    <a data-telemetry-action="pull_requests.navigation.conversation" href="/o/r/pull/7">Conversation</a>
+    <a data-telemetry-action="pull_requests.navigation.files" href="/o/r/pull/7/changes">Files changed</a>
+  </div></nav>
+  <tab-container><div class="tabnav-tabs" role="tablist" aria-label="Add a comment">
+    <button class="tabnav-tab">Write</button><button class="tabnav-tab">Preview</button>
+  </div></tab-container>
+  </body></html>`;
+  const w = makeWindow(html, "https://github.com/o/r/pull/7");
+  const nav = w.GPTGitHub.findTabNav(w.document);
+  assert.ok(nav);
+  assert.match(nav.innerHTML, /navigation\.files/);
+  assert.ok(!nav.innerHTML.includes("Write"));
+  assert.equal(w.GPTGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/changes")).page, "files");
+  assert.equal(w.GPTGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/files")).page, "files");
+});
+
 test("indexes diff rows by new line number", () => {
   const w = makeWindow(FILES, "https://github.com/o/r/pull/7/files");
   const files = w.GPTGitHub.findDiffFiles(w.document);

@@ -5,13 +5,13 @@
   var Core = root.GPTCore;
 
   function parsePrUrl(location) {
-    var match = (location.pathname || "").match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/(files|commits|checks))?/);
+    var match = (location.pathname || "").match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/(files|changes|commits|checks))?/);
     if (!match) return null;
     return {
       owner: match[1],
       repo: match[2],
       number: match[3],
-      page: match[4] || "conversation",
+      page: match[4] === "changes" ? "files" : (match[4] || "conversation"),
       key: match[1] + "/" + match[2] + "/" + match[3],
       base: "/" + match[1] + "/" + match[2] + "/pull/" + match[3],
     };
@@ -88,12 +88,24 @@
   }
 
   function findTabNav(doc) {
-    var classic = doc.querySelector('nav.tabnav-tabs[aria-label="Pull request tabs"], nav.tabnav-tabs, .tabnav-tabs');
-    if (classic) return classic;
+    // The PR's own navigation links are the only reliable anchor: the
+    // comment editor also has a .tabnav-tabs (Write/Preview), and a
+    // generic class match once sent our tabs there.
+    var anchor = doc.querySelector(
+      'a[data-telemetry-action*="navigation.files"], a[data-telemetry-action*="navigation.conversation"], ' +
+      'a[data-dd-action-name="pr.navigation.files"], a[data-dd-action-name="pr.navigation.conversation"]'
+    );
+    if (anchor) {
+      var list = anchor.closest("nav") || anchor.parentElement;
+      var container = (list && list.querySelector("div")) || list;
+      // Only accept a container that holds PR navigation, not editor tabs.
+      if (container && container.querySelector('a[href*="/pull/"]')) return container;
+      if (list && list.querySelector('a[href*="/pull/"]')) return list;
+    }
     var reactNav = doc.querySelector('nav[aria-label="Pull request navigation"]');
     if (reactNav) return reactNav.querySelector("div") || reactNav;
-    var anchor = doc.querySelector('a[data-telemetry-action*="navigation.conversation"], a[data-telemetry-action*="navigation.files"]');
-    if (anchor) return anchor.parentElement;
+    var classic = doc.querySelector('nav.tabnav-tabs[aria-label="Pull request tabs"]');
+    if (classic) return classic;
     return null;
   }
 
