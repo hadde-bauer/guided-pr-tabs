@@ -1,0 +1,28 @@
+{
+  "name": "guided-pr-tabs",
+  "version": "1.0.0",
+  "description": "Browser extension that adds Guide and Assets tabs to pull requests, starting with GitHub and Firefox",
+  "main": "index.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "lint": "node --check extension/src/core.js && node --check extension/src/github.js && node --check extension/src/guide.js && node --check extension/src/assets.js && node --check extension/src/main.js && node -e \"JSON.parse(require('fs').readFileSync('extension/manifest.json'))\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hadde-bauer/guided-pr-tabs.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/hadde-bauer/guided-pr-tabs/issues"
+  },
+  "homepage": "https://github.com/hadde-bauer/guided-pr-tabs#readme",
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}
