@@ -21,7 +21,7 @@ export function sampleTrips(count: number): Trip[] {
       id: `trp_${i.toString(36)}`,
       rider: pick(riders, i),
       status,
-      fareCents: 1200 + ((i * 137) % 900),
+      fareCents: 1400 + ((i * 137) % 900),
     });
   }
   return trips;
