@@ -16,7 +16,7 @@ function pick(list: string[], index: number): string {
 export function sampleTrips(count: number): Trip[] {
   const trips: Trip[] = [];
   for (let i = 0; i < count; i++) {
-    const status: TripStatus = i % 9 === 8 ? "cancelled" : "completed";
+    const status: TripStatus = i % 7 === 6 ? "cancelled" : "completed";
     trips.push({
       id: `trp_${i.toString(36)}`,
       rider: pick(riders, i),
