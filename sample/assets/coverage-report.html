@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Coverage report — sample asset</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 40px; color: #17202a; }
+      table { border-collapse: collapse; min-width: 420px; }
+      td, th { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+      button { margin-top: 16px; padding: 8px 14px; }
+    </style>
+  </head>
+  <body>
+    <h1>Coverage report</h1>
+    <p>Sample HTML asset for the Assets tab iframe viewer.</p>
+    <table>
+      <tr><th>Module</th><th>Coverage</th></tr>
+      <tr><td>pricing.ts</td><td>92%</td></tr>
+      <tr><td>history.ts</td><td>84%</td></tr>
+    </table>
+    <button type="button" onclick="document.getElementById('note').textContent = 'Script ran inside the asset.'">
+      Run script
+    </button>
+    <p id="note">Script has not run yet.</p>
+  </body>
+</html>

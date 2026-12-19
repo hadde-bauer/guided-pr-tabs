@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360">
+  <rect width="960" height="360" fill="#f8fafc"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="28" font-weight="700" fill="#17202a">Cancellation flow</text>
+  <g font-family="system-ui, sans-serif" font-size="20" fill="#17202a">
+    <rect x="40" y="110" width="220" height="90" rx="6" fill="#dbeafe"/>
+    <text x="70" y="162">Request trip</text>
+    <rect x="370" y="110" width="220" height="90" rx="6" fill="#fef3c7"/>
+    <text x="400" y="162">Within 2 min?</text>
+    <rect x="700" y="60" width="220" height="90" rx="6" fill="#dcfce7"/>
+    <text x="730" y="112">Free — $0</text>
+    <rect x="700" y="210" width="220" height="90" rx="6" fill="#fee2e2"/>
+    <text x="730" y="262">Charged — $5</text>
+  </g>
+  <g stroke="#475569" stroke-width="3" fill="none">
+    <path d="M260 155 H370"/>
+    <path d="M590 135 C650 120 650 105 700 105"/>
+    <path d="M590 175 C650 200 650 255 700 255"/>
+  </g>
+</svg>

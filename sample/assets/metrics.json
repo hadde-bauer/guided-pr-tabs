@@ -1,0 +1,8 @@
+{
+  "trips": 128,
+  "cancelled": 9,
+  "freeWindow": 4,
+  "charged": 3,
+  "lateCarWaived": 2,
+  "note": "Sample JSON asset — should show as text or a download card."
+}

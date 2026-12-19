@@ -1,0 +1,35 @@
+.sheet {
+  max-width: 420px;
+  margin: 48px auto;
+  font-family: system-ui, sans-serif;
+  color: #17202a;
+}
+
+.rows div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+
+.total {
+  font-weight: 700;
+  text-align: right;
+}
+
+.confirm {
+  width: 100%;
+  padding: 12px;
+  background: #14532d;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+}
+
+.cancel {
+  width: 100%;
+  padding: 12px;
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid #6b7280;
+  border-radius: 6px;
+}
