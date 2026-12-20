@@ -1,12 +1,6 @@
 ---
 name: pr-review-asset
 description: Adds, replaces or removes screenshots, recordings, reports and other files in the Review Assets comment of the current branch's GitHub pull request or GitLab merge request by reposting the complete asset set. Use when asked to attach, update or remove PR review assets, screenshots, videos or reports for the Guided PR Tabs Review Assets tab.
-hooks:
-  PreToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: 'node "$CLAUDE_PROJECT_DIR/.agents/skills/pr-review-asset/scripts/hook.js"'
 ---
 
 # PR Review Asset
@@ -29,13 +23,8 @@ GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
 has two commands, run the one for that platform.
 
 **Posting.** Post only with `assets.js post` (step 7): it checks the
-post and posts it only if it passes. In Claude Code, this skill's hook
-blocks every other `gh` or `glab` command that writes a PR or MR
-comment, note, review or description while the skill runs (`gh pr
-comment`, `gh pr edit`, `gh pr review`, `glab mr note`, `glab mr update`,
-`gh api`/`glab api` writes to comments, notes, discussions, pulls or
-merge requests, …), whatever it posts; reads and `assets.js upload`
-pass.
+post and posts it only if it passes. Never post with `gh` or `glab`
+directly.
 
 ## Flow
 

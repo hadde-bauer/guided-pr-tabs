@@ -114,17 +114,10 @@ test("the helper's prompt carries the skill's Format section", () => {
   assert.doesNotMatch(prompt, /^## Steps$/m, "only the Format section");
 });
 
-test("Claude Code finds each skill, and its hook runs the skill's own script", () => {
+test("Claude Code finds each skill", () => {
   for (const dir of fs.readdirSync(SKILLS)) {
     const link = path.join(__dirname, "..", ".claude", "skills", dir);
     assert.equal(fs.realpathSync(link), fs.realpathSync(path.join(SKILLS, dir)), ".claude/skills/" + dir);
-    const text = fs.readFileSync(path.join(SKILLS, dir, "SKILL.md"), "utf8");
-    const command = /^\s+command: '(.*)'$/m.exec(text.split("\n---\n")[0]);
-    assert.ok(command, dir + " has a hook");
-    // ${CLAUDE_SKILL_DIR} is not expanded in hook commands: a hook using
-    // it never runs. $CLAUDE_PROJECT_DIR is.
-    assert.equal(command[1], 'node "$CLAUDE_PROJECT_DIR/.agents/skills/' + dir + '/scripts/hook.js"');
-    assert.ok(fs.existsSync(path.join(SKILLS, dir, "scripts", "hook.js")));
   }
 });
 
@@ -289,9 +282,8 @@ test("GitLab: platform, Changes links and the assets check", () => {
 });
 
 const ASSETS_JS = path.join(SKILLS, "pr-review-asset", "scripts", "assets.js");
-const HOOKS = ["pr-review-guide", "pr-review-asset"].map((dir) => path.join(SKILLS, dir, "scripts", "hook.js"));
 
-test("guide.js and assets.js share one copy of the GitHub and GitLab code; the hooks differ only in their script", () => {
+test("guide.js and assets.js share one copy of the GitHub and GitLab code", () => {
   const shared = (file) => {
     const text = fs.readFileSync(file, "utf8");
     const m = /\/\* -{10} GitHub and GitLab: the same in guide\.js and assets\.js -{10}[\s\S]*?-{10} end of the part shared by guide\.js and assets\.js -{10} \*\//.exec(text);
@@ -303,8 +295,6 @@ test("guide.js and assets.js share one copy of the GitHub and GitLab code; the h
     assert.match(part, new RegExp("^function " + name + "\\(", "m"), name + " is in the shared part");
   }
   assert.equal(shared(ASSETS_JS), part);
-  const [guideHook, assetHook] = HOOKS.map((f) => fs.readFileSync(f, "utf8"));
-  assert.equal(assetHook, guideHook.replace('path.join(__dirname, "guide.js")', 'path.join(__dirname, "assets.js")'));
 });
 
 /* Runs a skill script with fake gh and glab first on PATH: each prints
@@ -432,93 +422,3 @@ test("previous: the newest trusted Guide or Assets, on GitHub and GitLab", () =>
   assert.equal(none.out, "No earlier Guide.\n");
 });
 
-test("the hooks block every gh and glab write of a comment, note, review or description, and nothing else", () => {
-  const WRITES = [
-    "gh pr comment 14 --body-file d.md",
-    "cat d.md | gh pr comment --body-file -",
-    'gh pr comment --body "$(cat d.md)"',
-    "gh pr comment 14 --body-file ~/d.md",
-    "gh pr edit --body-file d.md",
-    "gh pr create --fill",
-    "gh pr review 14 --comment -b looks-good",
-    "gh pr --repo o/r comment 14 -b x",
-    "gh issue comment 14 -b x",
-    "gh api repos/o/r/issues/14/comments --input d.json",
-    "gh api repos/o/r/issues/14/comments -F body=@d.md",
-    "gh api -X PATCH repos/o/r/issues/comments/5 -F body=@d.md",
-    "gh api --method=PATCH repos/o/r/pulls/14 -f body=x",
-    "gh api repos/o/r/pulls/14/reviews -f event=COMMENT",
-    "gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'",
-    "glab mr note 7 -m hi",
-    "glab mr note create 7 < d.md",
-    "glab mr note draft create 7",
-    "glab mr note 7 --reply abcdef12 -m hi",
-    "glab mr -R g/a note 7 -m hi",
-    'glab mr update 7 --description "$(cat d.md)"',
-    "glab mr create --fill",
-    'glab api -X POST "projects/:id/merge_requests/7/notes" -F body=@d.md',
-    "glab api projects/group%2Fapp/merge_requests/7/notes --raw-field=body=hi",
-    "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@d.md",
-    "glab api -X POST projects/:id/merge_requests/7/discussions --input d.json",
-    "glab api projects/:id/merge_requests/7/draft_notes -F note=@d.md",
-    "glab api -X PUT projects/:id/merge_requests/7 -f description=x",
-    // Wherever the command sits.
-    "git push && /usr/bin/gh pr comment 14 -F d.md",
-    'echo "$(gh pr comment 14 -F d.md)"',
-    "echo `glab mr note 7 -m hi`",
-    "bash -c 'gh pr comment 14 -F d.md'",
-    "bash <<'EOF'\ngh pr comment 14 -F d.md\nEOF",
-    "cat > d.md <<'EOF'\nit's done\nEOF\ngh pr comment 14 -F d.md",
-    'glab api -f "body=a;b" projects/:id/merge_requests/7/notes',
-    'gh api "repos/o/r/issues/14/comments" -f body=hi',
-    "gh api -X 'POST' repos/o/r/issues/14/comments -f body=x",
-    'gh --repo "o/r" pr comment 14 --body-file d.md',
-    "for i in 1; do gh pr comment 14 -F d.md; done",
-    "if true; then gh pr comment 14 -F d.md; fi",
-    "env -u FOO gh pr comment 14 -F d.md",
-    "glab api -X POST projects/:id/merge_requests/7/notes -F body=@/tmp/uploads/g.md",
-    "gh pr close 14 --comment done",
-    "gh issue reopen 14 -c again",
-    "glab mr comment 7 -m hi",
-    "gh api graphql -f query=@m.graphql",
-  ];
-  const READS = [
-    "gh pr view --json number,url,headRefOid,baseRefName",
-    "gh pr view --json author,body,comments --jq .comments",
-    "gh pr diff 14",
-    "gh pr list --search review",
-    "gh api repos/o/r/issues/14/comments | grep -F Guide",
-    "gh api -X GET repos/o/r/issues/14/comments -f per_page=100",
-    "gh api graphql -f query='query { viewer { login } }'",
-    "glab mr view -F json",
-    'glab api --paginate "projects/:id/merge_requests/7/notes?sort=asc&per_page=100"',
-    "glab mr note list 7",
-    "glab api -X POST projects/:id/uploads --form file=@shot.png",
-  ];
-  const OTHER = [
-    "git status && ls",
-    'git commit -m "post it with gh pr comment"',
-    "node .agents/skills/pr-review-guide/scripts/guide.js post /tmp/w/guide.md",
-    "cat > d.md <<'EOF'\nthen gh pr comment 14 -F d.md\nEOF",
-    "# gh pr comment 14\nls",
-    "gh pr close 14",
-    'git commit -m "gh pr create flow fixed"',
-  ];
-  for (const file of HOOKS) {
-    const hook = require(file);
-    const blocks = (command) => hook.commands(command).some(hook.writes);
-    for (const command of WRITES) assert.equal(blocks(command), true, "blocks " + command);
-    for (const command of READS.concat(OTHER)) assert.equal(blocks(command), false, "lets through " + command);
-  }
-  // As Claude Code runs it: exit 2 and the post command; exit 0 for the rest;
-  // blocked when it cannot read what looks like a write.
-  const run = (file, input) => spawnSync(process.execPath, [file], { input, encoding: "utf8" });
-  for (const [file, script] of [[HOOKS[0], "guide.js"], [HOOKS[1], "assets.js"]]) {
-    const blocked = run(file, JSON.stringify({ tool_input: { command: "gh pr comment --body-file d.md" } }));
-    assert.equal(blocked.status, 2);
-    assert.match(blocked.stderr, new RegExp("node \\S+/scripts/" + script.replace(".", "\\.") + " post <file>"));
-    assert.equal(run(file, JSON.stringify({ tool_input: { command: "gh pr view" } })).status, 0);
-    assert.equal(run(file, "{not json gh pr comment").status, 2);
-    assert.equal(run(file, "{not json").status, 0);
-  }
-});

@@ -1,12 +1,6 @@
 ---
 name: pr-review-guide
 description: Writes and posts a Review Guide for the current branch's GitHub pull request or GitLab merge request, a Markdown comment that walks reviewers through the changes in semantic blocks, each linked to its exact lines in Files changed (GitLab: Changes), with every changed line in exactly one block. Use when asked to add, update, refresh or regenerate a PR or MR review guide, walkthrough or Guide comment, or to prepare a pull request or merge request for review with Guided PR Tabs.
-hooks:
-  PreToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: 'node "$CLAUDE_PROJECT_DIR/.agents/skills/pr-review-guide/scripts/hook.js"'
 ---
 
 # PR Review Guide
@@ -31,12 +25,8 @@ GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
 has two commands, run the one for that platform.
 
 **Posting.** Post only with `guide.js post` (step 6): it checks the
-Guide and posts it only if it passes. In Claude Code, this skill's hook
-blocks every other `gh` or `glab` command that writes a PR or MR
-comment, note, review or description while the skill runs (`gh pr
-comment`, `gh pr edit`, `gh pr review`, `glab mr note`, `glab mr update`,
-`gh api`/`glab api` writes to comments, notes, discussions, pulls or
-merge requests, …), whatever it posts; reads pass.
+Guide and posts it only if it passes. Never post with `gh` or `glab`
+directly.
 
 ## Flow
 
