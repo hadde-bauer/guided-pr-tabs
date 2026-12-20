@@ -52,7 +52,11 @@ const TOOLS = [
     // (--safe-mode).
     args: (c) => ["-p", SHORT_PROMPT, "--model", c.model, "--effort", c.effort, "--restricted", "--safe-mode",
       "--setting-sources", "user", "--strict-mcp-config", "--tools", "Read,Grep,Glob",
-      "--allowedTools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--output-format", "text"] },
+      "--allowedTools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"],
+    // One JSON event per line: what the agent does now, and its answer.
+    activity: (line, ctx) => claudeActivity(line, ctx),
+    answer: (output) => claudeAnswer(output),
+    failure: (output) => claudeFailure(output) },
   { id: "agy", label: "Antigravity CLI (agy)", bin: "agy",
     args: (c, ctx) => ["--model", c.model, "--effort", c.effort, "--mode", "accept-edits", "--sandbox",
       "--settings", agySettings(ctx.checkout), "--disable-slash-commands", "--print", SHORT_PROMPT] },
@@ -192,8 +196,8 @@ function run(bin, args, options) {
     if (job) job.children.add(child);
     let out = "";
     let err = "";
-    child.stdout.on("data", (d) => { out += d; if (options.onOutput) options.onOutput(String(d)); });
-    child.stderr.on("data", (d) => { err += d; if (options.onOutput) options.onOutput(String(d)); });
+    child.stdout.on("data", (d) => { out += d; if (options.onOutput) options.onOutput(String(d), "stdout"); });
+    child.stderr.on("data", (d) => { err += d; if (options.onOutput) options.onOutput(String(d), "stderr"); });
     const timer = options.timeout ? setTimeout(() => {
       try { process.kill(-child.pid, "SIGTERM"); } catch (e) {}
     }, options.timeout) : null;
@@ -280,7 +284,7 @@ async function regenerate(message) {
   const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "guided-pr-"));
   job.workdir = workdir;
   const checkout = path.join(workdir, "repo");
-  const progress = (step, text) => send({ type: "progress", step, message: text });
+  const progress = (step, text, extra) => send(Object.assign({ type: "progress", step, message: text }, extra));
 
   // Over HTTPS with gh's own login, whatever protocol gh is set to: an SSH
   // agent may need a confirmation nobody sees from a background helper.
@@ -329,16 +333,48 @@ async function regenerate(message) {
   const ask = async (text, round, status) => {
     fs.writeFileSync(path.join(dir, "PROMPT.md"), text);
     const ctx = { lastMessageFile: path.join(dir, "last-message-" + round + ".md"), checkout };
-    progress("agent", status + " this can take a few minutes.");
-    let lastBeat = 0;
-    const output = await run(toolPath, tool.args(choice, ctx), {
-      cwd: checkout, timeout: AGENT_TIMEOUT_MS, env: agentEnv(),
-      onOutput: () => {
-        const now = Date.now();
-        if (now - lastBeat > 5000) { lastBeat = now; progress("agent", status + " (working)"); }
-      },
-    });
-    const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8") : output;
+    const step = round === 1 ? "agent" : "retry";
+    progress(step, status);
+    // Live: the agent's current action (Claude, from stdout only), at
+    // most every 250 ms but never left stale; else a heartbeat.
+    let pending = "";
+    let latest = null;
+    let lastSent = 0;
+    let timer = null;
+    const flush = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      lastSent = Date.now();
+      progress(step, status, { activity: latest });
+    };
+    let output;
+    try {
+      output = await run(toolPath, tool.args(choice, ctx), {
+        cwd: checkout, timeout: AGENT_TIMEOUT_MS, env: agentEnv(),
+        onOutput: (chunk, stream) => {
+          let activity = null;
+          if (tool.activity && stream === "stdout") {
+            pending += chunk;
+            const parts = pending.split("\n");
+            pending = parts.pop();
+            for (const line of parts) activity = tool.activity(line, ctx) || activity;
+          }
+          const wait = 250 - (Date.now() - lastSent);
+          if (activity && activity !== latest) {
+            latest = activity;
+            if (wait <= 0) flush();
+            else if (!timer) timer = setTimeout(flush, wait);
+          } else if (Date.now() - lastSent > 5000) flush();
+        },
+      });
+    } catch (e) {
+      // Claude's own words for a failed run, not its raw event stream.
+      if (tool.failure && e.stdout) { const why = tool.failure(e.stdout); if (why) { e.message = tool.label + ": " + why; e.detail = why; } }
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8")
+      : tool.answer ? tool.answer(output) : output;
     fs.writeFileSync(path.join(dir, "agent-output-" + round + ".md"), answer);
     return answer;
   };
@@ -358,6 +394,63 @@ async function regenerate(message) {
   const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
   send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
     coverage: { covered: result.coverage.covered, total: result.coverage.total } });
+}
+
+/* What the agent is doing, from one line of Claude's stream-json output:
+   "Reading core.js", "Searching for “ignoredLines”", or null. */
+function claudeActivity(line, ctx) {
+  let event;
+  try { event = JSON.parse(line); } catch (e) { return null; }
+  if (!event || event.type !== "assistant" || !event.message || !Array.isArray(event.message.content)) return null;
+  let out = null;
+  for (const block of event.message.content) {
+    const input = block.input || {};
+    const short = (p) => {
+      // Relative to the checkout, also when the agent reports its real
+      // path (macOS: /private/var/… for /var/…).
+      const file = path.resolve(ctx.checkout, String(p || ""));
+      let rel = path.relative(ctx.checkout, file);
+      if (rel.startsWith("..")) { try { rel = path.relative(fs.realpathSync(ctx.checkout), file); } catch (e) { /* keep it */ } }
+      if (rel === path.join(".guided-pr", "diff-annotated.txt")) return "the numbered diff";
+      if (rel === path.join(".guided-pr", "PROMPT.md")) return "the task";
+      return rel.startsWith("..") ? path.basename(file) : rel || ".";
+    };
+    const clip = (t) => (t.length > 48 ? t.slice(0, 47) + "\u2026" : t);
+    if (block.type === "tool_use" && block.name === "Read") out = "Reading " + short(input.file_path);
+    else if (block.type === "tool_use" && block.name === "Grep") out = "Searching for \u201C" + clip(String(input.pattern || "")) + "\u201D";
+    else if (block.type === "tool_use" && block.name === "Glob") out = "Listing " + clip(String(input.pattern || "files"));
+    else if (block.type === "thinking") out = "Thinking";
+    else if (block.type === "text" && block.text && block.text.trim()) out = "Writing the Guide";
+  }
+  return out;
+}
+
+/* Claude's stream-json output as events, skipping lines that aren't JSON
+   (a line cut off when the output was trimmed). */
+function claudeEvents(output) {
+  return String(output).split("\n").map((line) => { try { return JSON.parse(line); } catch (e) { return null; } }).filter(Boolean);
+}
+
+/* The final answer in Claude's stream-json output: its "result" event, or
+   without one the text of its last message. */
+function claudeAnswer(output) {
+  const events = claudeEvents(output);
+  const result = events.filter((e) => e.type === "result").pop();
+  if (result) {
+    if (result.is_error) throw new Error("The agent stopped: " + (result.result || result.subtype || "error"));
+    return String(result.result || "");
+  }
+  const last = events.filter((e) => e.type === "assistant" && e.message && Array.isArray(e.message.content)
+    && e.message.content.some((b) => b.type === "text")).pop();
+  if (last) return last.message.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  throw new Error("The agent ended without an answer.");
+}
+
+/* Why a Claude run failed, in Claude's words (its "result" event), if it
+   said so. */
+function claudeFailure(output) {
+  const result = claudeEvents(output).filter((e) => e.type === "result").pop();
+  return result && result.result ? String(result.result) : null;
 }
 
 /* The agent's Guide, finished: one round, and if lines are left in no
@@ -526,4 +619,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, problemLines, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, problemLines, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };

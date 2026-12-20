@@ -48,6 +48,50 @@
     return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
   }
 
+  /* ---------- progress: steps and the agent's current action ---------- */
+
+  var STEP_LABELS = {
+    start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the pull request",
+    read: "Read the pull request", agent: "Write the Guide", validate: "Check that every line has a block",
+    retry: "Place the leftover lines", post: "Post the comment",
+  };
+  function seconds(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return s < 60 ? s + " s" : elapsed(ms);
+  }
+
+  /* The job's steps as a list: done ones with their time, the running one
+     with the agent's current action, a failed one in red. Times of the
+     running step update on tick(). */
+  function progressView(doc, state) {
+    var box = el(doc, "div", "gpt-progress");
+    // Inside the dialog's live region: not read out on every update.
+    box.setAttribute("aria-live", "off");
+    var list = el(doc, "ol", "gpt-steps");
+    (state.steps || []).forEach(function (step) {
+      var kind = step.failed ? "failed" : step.endedAt ? "done" : "running";
+      var item = el(doc, "li", "gpt-step gpt-step-" + kind);
+      var mark = el(doc, "span", "gpt-step-mark", kind === "failed" ? "\u2715" : kind === "done" ? "\u2713" : "");
+      if (kind === "running") mark.appendChild(spinner(doc));
+      item.appendChild(mark);
+      item.appendChild(el(doc, "span", "gpt-step-label", STEP_LABELS[step.id] || step.id));
+      var time = el(doc, "span", "gpt-step-time", step.endedAt ? seconds(step.endedAt - step.startedAt) : "");
+      if (!step.endedAt) time.dataset.since = String(step.startedAt);
+      item.appendChild(time);
+      if (kind === "running" && state.activity) item.appendChild(el(doc, "div", "gpt-step-activity", state.activity));
+      list.appendChild(item);
+    });
+    box.appendChild(list);
+    return box;
+  }
+
+  /* Live time of the running step. */
+  function tickProgress(root, now) {
+    Array.prototype.forEach.call(root.querySelectorAll(".gpt-step-time[data-since]"), function (t) {
+      t.textContent = seconds(now - Number(t.dataset.since));
+    });
+  }
+
   /* ---------- brand icons (extension/icons/brands, Dashboard Icons) ---------- */
 
   /* The agent config (config/agents.json, from the background script) as
@@ -179,7 +223,7 @@
     this.doc = doc;
     this.onChange = onChange;
     this.tools = [];
-    this.value = { tool: "claude", model: "haiku", effort: "" };
+    this.value = { tool: "claude", model: "", effort: "" }; // the config's defaults, once it is here
     this.disabled = false;
     this.levels = [];  // open menus: [{ menu, entries, parent }]
     this.trail = [];   // the pointer's last positions (menu aim)
@@ -724,6 +768,7 @@
     function tick() {
       var timeEl = status.querySelector(".gpt-status-time");
       if (timeEl && current && current.startedAt) timeEl.textContent = elapsed(Date.now() - current.startedAt);
+      tickProgress(status, Date.now());
     }
 
     function canStart() {
@@ -747,8 +792,10 @@
         primary.disabled = true;
         primary.textContent = first ? "Generating\u2026" : "Regenerating\u2026";
         secondary.textContent = "Stop";
-        var note = el(doc, "p", "gpt-status-note", "You can close this window: the agent keeps running, and the Guide updates when it is posted.");
-        setStatus("running", state.message || "Working\u2026", note);
+        var running = el(doc, "div");
+        running.appendChild(progressView(doc, state));
+        running.appendChild(el(doc, "p", "gpt-status-note", "You can close this window: the agent keeps running, and the Guide updates when it is posted."));
+        setStatus("running", state.message || "Working\u2026", running);
         tick();
         timer = setInterval(tick, 1000);
       } else if (state.status === "done") {
@@ -758,6 +805,7 @@
         primary.textContent = state.type === "unavailable" ? "Check again" : "Try again";
         secondary.textContent = "Close";
         var more = el(doc, "div");
+        if (state.steps && state.steps.length > 1) more.appendChild(progressView(doc, state));
         if (state.detail) more.appendChild(el(doc, "pre", "gpt-status-detail", state.detail));
         if (state.workdir) more.appendChild(el(doc, "p", "gpt-status-note", "The checkout, prompt and agent output are kept in " + state.workdir + "."));
         setStatus("error", state.message || "Something went wrong.", more);

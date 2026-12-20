@@ -236,3 +236,21 @@ test("the dialog says Generate for a PR without a Guide, Regenerate otherwise", 
     assert.match(dialog.textContent, first ? /Generating the Guide/ : /Regenerating the Guide/);
   }
 });
+
+test("a running job shows its steps and the agent's action; a failed step is red", async () => {
+  const { deliver, q, tick } = setup();
+  await tick();
+  ready(deliver);
+  const now = Date.now();
+  deliver({ type: "state", state: { status: "running", message: "Running Claude CLI…", startedAt: now - 5000, activity: "Reading core.js",
+    steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "agent", startedAt: now - 2000 }] } });
+  const steps = Array.from(document().querySelectorAll(".gpt-step"), (li) => li.className.replace("gpt-step ", "") + " " + li.querySelector(".gpt-step-label").textContent);
+  assert.deepEqual(steps, ["gpt-step-done Clone the repository", "gpt-step-running Write the Guide"]);
+  assert.equal(q(".gpt-step-running .gpt-step-activity").textContent, "Reading core.js");
+  assert.equal(q(".gpt-step-done .gpt-step-time").textContent, "3 s");
+
+  deliver({ type: "state", state: { status: "error", message: "gh failed", startedAt: now - 5000,
+    steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "post", startedAt: now - 2000, endedAt: now, failed: true }] } });
+  assert.match(q(".gpt-step-failed").textContent, /Post the comment/);
+  function document() { return q("body").ownerDocument; }
+});

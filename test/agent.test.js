@@ -284,3 +284,29 @@ test("the retry keeps the answer with fewer problem lines, not fewer entries", a
   const text = fixPrompt("# Task", "## Guide\n\n~~~\ncode\n~~~\n", ["a.js R5 in no block"]);
   assert.match(text, /\n~~~~markdown\n## Guide\n\n~~~\ncode\n~~~\n~~~~\n/);
 });
+
+test("Claude's live output: its current action and its answer", () => {
+  const { claudeActivity, claudeAnswer, claudeFailure } = require("../native/guided-pr-agent.js");
+  const ctx = { checkout: "/tmp/x/repo" };
+  const use = (name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name, input }] } });
+  assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/extension/src/core.js" }), ctx), "Reading extension/src/core.js");
+  assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/.guided-pr/diff-annotated.txt" }), ctx), "Reading the numbered diff");
+  assert.equal(claudeActivity(use("Grep", { pattern: "ignoredLines" }), ctx), "Searching for \u201CignoredLines\u201D");
+  assert.equal(claudeActivity(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "## Guide" }] } }), ctx), "Writing the Guide");
+  assert.equal(claudeActivity("not json", ctx), null);
+  assert.equal(claudeActivity(JSON.stringify({ type: "system", subtype: "init" }), ctx), null);
+
+  const stream = [JSON.stringify({ type: "system" }), use("Read", { file_path: "a" }),
+    JSON.stringify({ type: "result", subtype: "success", result: "## Guide\n" }), ""].join("\n");
+  assert.equal(claudeAnswer(stream), "## Guide\n");
+  assert.throws(() => claudeAnswer(JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), /rate limited/);
+  // No result event: the last message's text, else a clear error.
+  assert.equal(claudeAnswer([use("Read", { file_path: "a" }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "## Guide\n" }] } })].join("\n")), "## Guide\n");
+  assert.throws(() => claudeAnswer(use("Read", { file_path: "a" })), /without an answer/);
+  // A failed run: Claude's own reason, also after a line cut off in front.
+  assert.equal(claudeFailure('ype":"assistant"}\n' + JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), "rate limited");
+  assert.equal(claudeFailure("not json"), null);
+  // A relative path counts from the checkout.
+  assert.equal(claudeActivity(use("Read", { file_path: "src/a/index.js" }), ctx), "Reading src/a/index.js");
+});

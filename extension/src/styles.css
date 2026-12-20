@@ -310,6 +310,16 @@
 .gpt-status-text { flex: 1; }
 .gpt-status-time { font-variant-numeric: tabular-nums; color: var(--fgColor-muted, #59636e); font-weight: 400; }
 .gpt-status-note { margin: 8px 0 0; color: var(--fgColor-muted, #59636e); font-size: 12px; }
+.gpt-steps { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12px; }
+.gpt-step { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; column-gap: 6px; padding: 2px 0; }
+.gpt-step-mark { display: inline-flex; justify-content: center; font-weight: 600; }
+.gpt-step-mark .gpt-spinner { width: 12px; height: 12px; }
+.gpt-step-done .gpt-step-mark { color: var(--fgColor-success, #1a7f37); }
+.gpt-step-done .gpt-step-label { color: var(--fgColor-muted, #59636e); }
+.gpt-step-failed .gpt-step-mark, .gpt-step-failed .gpt-step-label { color: var(--fgColor-danger, #d1242f); }
+.gpt-step-running .gpt-step-label { font-weight: 500; }
+.gpt-step-time { font-variant-numeric: tabular-nums; color: var(--fgColor-muted, #59636e); }
+.gpt-step-activity { grid-column: 2 / 4; color: var(--fgColor-muted, #59636e); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gpt-dialog-status a { display: inline-block; margin-top: 8px; color: var(--fgColor-accent, #0969da); }
 .gpt-status-detail {
   margin: 8px 0 0; max-height: 160px; overflow: auto; padding: 8px; font-size: 12px; white-space: pre-wrap;
