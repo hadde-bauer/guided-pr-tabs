@@ -317,7 +317,12 @@ const LAYOUTS = {
 
 async function act(page, step) {
   const [verb, arg] = step;
-  if (verb === "click") return page.evaluate(clickSelector, arg);
+  if (verb === "click") {
+    // Wait for the target: on Overview, GitHub renders the timeline (and so
+    // our placeholders) after the tabs are in place.
+    await page.waitForSelector(arg, { timeout: 8000 }).catch(() => {});
+    return page.evaluate(clickSelector, arg);
+  }
   if (verb === "native") return page.evaluate(clickNative, arg);
   if (verb === "link") return page.evaluate(clickLink, arg);
   if (verb === "button") return page.evaluate(clickButton, arg);
