@@ -3,10 +3,11 @@
    ext.js). Works on gitlab.com and on self-hosted instances the manifest
    lists (the local test instance on 127.0.0.1:8929).
 
-   Data comes from GitLab's REST API on the page's own origin with the
-   browser session (GitLab accepts the session cookie for GET requests),
-   so private projects work for a signed-in user and public ones signed
-   out. Nothing is read from the rendered page except where the tabs and
+   Data comes from the page's own origin with the browser session, so
+   private projects work for a signed-in user and public ones signed out:
+   the MR and its diff from the REST API and the .diff URL, comments and
+   review threads from discussions.json (what GitLab's MR page loads).
+   Nothing is read from the rendered page except where the tabs and
    placeholders go. */
 (function (root) {
   "use strict";
@@ -17,7 +18,7 @@
      members and collaborators. The MR author counts too, whatever their
      role. */
   var TRUSTED_ACCESS = 30;
-  var ACCESS_NAMES = { 10: "GUEST", 15: "PLANNER", 20: "REPORTER", 30: "DEVELOPER", 40: "MAINTAINER", 50: "OWNER" };
+  var ACCESS_LEVELS = { GUEST: 10, PLANNER: 15, REPORTER: 20, DEVELOPER: 30, MAINTAINER: 40, OWNER: 50 };
 
   /* /<group/sub/project>/-/merge_requests/<iid>[/diffs|/commits|/pipelines|/reports] */
   function parsePrUrl(location) {
@@ -153,28 +154,48 @@
     return getJson(apiBase(pr) + "/merge_requests/" + pr.number).then(function (res) { return prData(res.data); });
   }
 
-  /* The MR's comments: user notes on the Overview (no system notes, no
-     diff notes: those are review threads), oldest first, with the access
-     level of each author (members/all, which includes inherited group
-     membership). Without the members list only the author counts. */
-  function fetchComments(pr) {
-    return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/notes?sort=asc&order_by=created_at").then(function (notes) {
-      var users = {};
-      notes.forEach(function (n) { if (n && n.author && n.author.id) users[n.author.id] = true; });
-      var ids = Object.keys(users);
-      var levels = {};
-      if (!ids.length) return { pr: pr, notes: notes, levels: levels };
-      var query = ids.map(function (id) { return "user_ids[]=" + encodeURIComponent(id); }).join("&");
-      return getAll(apiBase(pr) + "/members/all?" + query).then(function (members) {
-        members.forEach(function (m) { if (m && m.username) levels[m.username] = m.access_level || 0; });
-        return { pr: pr, notes: notes, levels: levels };
-      }, function () { return { pr: pr, notes: notes, levels: levels }; });
-    });
+  /* The MR's discussions as GitLab's own page loads them
+     (/-/merge_requests/N/discussions.json): also signed out on public
+     projects, where the notes API answers 401. Each note has its Markdown
+     source (note), its HTML (note_html) and its author's role in the
+     project (human_access, the badge GitLab shows on the comment).
+     notes_filter=0 asks for every note without changing the user's saved
+     filter. Paged by cursor, up to 20 pages of 100. */
+  function fetchDiscussions(pr) {
+    var url = pr.base + "/discussions.json?notes_filter=0&persist_filter=false&per_page=100";
+    var all = [];
+    function page(cursor, n) {
+      return fetch(url + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(function (res) {
+        if (!res.ok) throw new Error("discussions: HTTP " + res.status);
+        var next = res.headers.get("X-Next-Page-Cursor");
+        return res.json().then(function (items) {
+          if (!Array.isArray(items)) throw new Error("unexpected discussions data");
+          all = all.concat(items);
+          return next && n < 20 ? page(next, n + 1) : all;
+        });
+      });
+    }
+    return page(null, 1);
   }
 
-  /* Only overview comments: no system notes, no notes on diff lines. */
-  function isPostNote(note) {
-    return !!note && !note.system && note.type !== "DiffNote" && typeof note.body === "string";
+  function fetchComments(pr) {
+    return fetchDiscussions(pr).then(function (discussions) { return { pr: pr, discussions: discussions }; });
+  }
+
+  /* Overview comments: every note of a discussion that is not on a diff
+     line (those are review threads), no system notes. */
+  function overviewNotes(discussions) {
+    var out = [];
+    (discussions || []).forEach(function (d) {
+      var notes = (d && d.notes) || [];
+      if (!notes.length || notes[0].type === "DiffNote" || notes[0].position) return;
+      notes.forEach(function (n) { if (n && !n.system && typeof n.note === "string") out.push(n); });
+    });
+    return out;
   }
 
   /* All posts of an MR: the description first (trusted: the author's),
@@ -183,22 +204,20 @@
   function collectPosts(info, comments) {
     var pr = (comments && comments.pr) || parsePrUrl(root.location) || { project: "" };
     var where = { project: pr.project, projectId: info.projectId };
-    var levels = (comments && comments.levels) || {};
-    var notes = ((comments && comments.notes) || []).filter(isPostNote);
     var description = makePost(where, { id: "pr-description", isDescription: true, author: info.author,
       association: "AUTHOR", trusted: true, updatedAt: info.descriptionUpdatedAt }, info.description);
     var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
-    var posts = notes.map(function (note) {
+    var posts = overviewNotes(comments && comments.discussions).map(function (note) {
       var login = (note.author && note.author.username) || "";
-      var level = levels[login] || 0;
-      var isAuthor = !!info.author && login === info.author;
+      var role = String(note.human_access || "").toUpperCase();
+      var isAuthor = (!!info.author && login === info.author) || note.is_noteable_author === true;
       return makePost(where, {
         id: "note_" + note.id,
         author: login,
-        association: isAuthor ? "AUTHOR" : (ACCESS_NAMES[level] || null),
-        trusted: isAuthor || level >= TRUSTED_ACCESS,
+        association: isAuthor ? "AUTHOR" : (role || null),
+        trusted: isAuthor || (ACCESS_LEVELS[role] || 0) >= TRUSTED_ACCESS,
         updatedAt: note.created_at,
-      }, note.body);
+      }, note.note);
     }).sort(function (a, b) { return time(a) - time(b); });
     return [description].concat(posts).map(function (post, i) { post.order = i; return post; });
   }
@@ -505,11 +524,11 @@
   }
 
   /* ---------- review threads without the helper ----------
-     Discussions with a position (diff notes), through the API with the
-     session. Each note remembers its discussion's first note, so replies
-     group under it. */
+     Discussions on diff lines, from discussions.json like the comments.
+     Each note remembers its discussion's first note, so replies group
+     under it. */
   function reviewComments(pr) {
-    return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/discussions").then(function (discussions) {
+    return fetchDiscussions(pr).then(function (discussions) {
       var out = [];
       discussions.forEach(function (d) {
         var notes = (d && d.notes) || [];
@@ -520,7 +539,7 @@
           out.push(Object.assign({}, n, {
             position: n.position || first.position,
             gpt_reply_to: i ? first.id : null,
-            gpt_url: root.location.origin + pr.base + "#note_" + n.id,
+            gpt_url: n.noteable_note_url || (root.location.origin + pr.base + "#note_" + n.id),
           }));
         });
       });
@@ -528,21 +547,23 @@
     });
   }
 
-  /* One GitLab note in the Guide's comment shape. */
+  /* One GitLab note in the Guide's comment shape: from discussions.json
+     (note, note_html) or the REST API (body), e.g. what the helper posted. */
   function reviewComment(n) {
     var pos = n.position || {};
     var onNew = pos.new_line != null;
+    // discussions.json writes ids as strings, the REST API as numbers.
     return {
-      id: n.id,
-      inReplyTo: n.gpt_reply_to || null,
+      id: String(n.id),
+      inReplyTo: n.gpt_reply_to ? String(n.gpt_reply_to) : null,
       path: pos.new_path || pos.old_path || null,
       line: onNew ? pos.new_line : (pos.old_line == null ? null : pos.old_line),
       side: onNew ? "RIGHT" : "LEFT",
       author: (n.author && n.author.username) || "",
-      association: null,
-      body: n.body || "",
-      bodyHtml: n.body_html || null,
-      url: n.gpt_url || n.web_url || null,
+      association: n.human_access ? String(n.human_access).toUpperCase() : null,
+      body: typeof n.note === "string" ? n.note : (n.body || ""),
+      bodyHtml: n.note_html || n.body_html || null,
+      url: n.gpt_url || n.noteable_note_url || n.web_url || null,
       createdAt: n.created_at || null,
     };
   }
@@ -576,6 +597,7 @@
     isOwnHost: isOwnHost,
     // For tests: the parts behind the interface.
     prData: prData,
+    fetchDiscussions: fetchDiscussions,
     diffFromChanges: diffFromChanges,
     nativeTabs: nativeTabs,
     usesRapidDiffs: usesRapidDiffs,

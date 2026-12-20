@@ -13,8 +13,6 @@ const FIXTURES = path.join(__dirname, "fixtures");
 const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), "utf8");
 const json = (name) => JSON.parse(fixture(name));
 const MR = json("gitlab-mr-mr3.json");
-const NOTES = json("gitlab-notes-mr3.json");
-const MEMBERS = json("gitlab-members-mr3.json");
 const DISCUSSIONS = json("gitlab-discussions-mr3.json");
 const DIFF = fixture("gitlab-mr3.diff");
 const URL_MR = "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3";
@@ -43,9 +41,11 @@ function load(page, url, options = {}) {
     });
     const p = url.pathname.replace(/^\/api\/v4\/projects\/root%2Fguided-pr-tabs/, "API");
     if (p === "API/merge_requests/3") return reply(JSON.stringify(MR), "application/json");
-    if (p === "API/merge_requests/3/notes") return reply(JSON.stringify(options.notes || NOTES), "application/json");
-    if (p === "API/members/all") return reply(JSON.stringify(options.members || MEMBERS), "application/json");
-    if (p === "API/merge_requests/3/discussions") return reply(JSON.stringify(DISCUSSIONS), "application/json");
+    if (url.pathname === "/root/guided-pr-tabs/-/merge_requests/3/discussions.json") {
+      assert.equal(url.searchParams.get("notes_filter"), "0", "every note, whatever the user's filter");
+      assert.equal(url.searchParams.get("persist_filter"), "false");
+      return reply(JSON.stringify(DISCUSSIONS), "application/json");
+    }
     if (url.pathname === "/root/guided-pr-tabs/-/merge_requests/3.diff") return reply(DIFF, "text/plain");
     return { ok: false, status: 404, text: async () => "", json: async () => null, headers: { get: () => null } };
   };
@@ -131,24 +131,27 @@ test("posts: description, then comments; trusted are the author and Developer an
   const info = G.prData(MR);
   assert.deepEqual(plain(info.refs), { baseBranch: "main", baseSha: MR.diff_refs.base_sha, headSha: MR.diff_refs.head_sha, startSha: MR.diff_refs.start_sha });
   assert.equal(info.author, "reviewer");
-  const note = (id, username, body, extra) => ({ id, type: null, body, author: { id, username }, created_at: "2026-12-20T13:0" + id + ":00Z", system: false, ...extra });
-  const guide = NOTES.find((n) => /## Guide/.test(n.body)).body;
-  const notes = [
-    note(1, "outsider", guide),
-    note(2, "reporter", guide),
-    note(3, "dev", guide),
-    note(4, "reviewer", "## Assets\n\n![shot](/uploads/abc123/shot.png)\n"),
-    note(5, "root", "assigned to @reviewer", { system: true }),
-    note(6, "dev", guide, { type: "DiffNote" }),
+  const note = (id, username, access, body, extra) => ({ id: String(id), type: null, note: body, author: { id, username },
+    human_access: access, created_at: "2026-12-20T13:0" + id + ":00Z", system: false, ...extra });
+  const guide = DISCUSSIONS[0].notes[0].note;
+  const one = (n) => ({ individual_note: true, notes: [n] });
+  const discussions = [
+    one(note(1, "outsider", null, guide)),
+    one(note(2, "reporter", "Reporter", guide)),
+    // A thread on the Overview: its replies are comments too.
+    { individual_note: false, notes: [note(3, "dev", "Developer", guide), note(7, "outsider", "Guest", guide)] },
+    one(note(4, "reviewer", "Maintainer", "## Assets\n\n![shot](/uploads/abc123/shot.png)\n")),
+    one(note(5, "root", "Owner", "assigned to @reviewer", { system: true })),
+    { individual_note: false, notes: [note(6, "dev", "Developer", guide, { type: "DiffNote", position: { new_line: 3 } })] },
   ];
-  const levels = { reporter: 20, dev: 30, root: 50, reviewer: 40 };
-  const posts = G.collectPosts(info, { pr: G.parsePrUrl({ pathname: "/root/guided-pr-tabs/-/merge_requests/3", host: "x" }), notes, levels });
+  const posts = G.collectPosts(info, { pr: G.parsePrUrl({ pathname: "/root/guided-pr-tabs/-/merge_requests/3", host: "x" }), discussions });
   assert.deepEqual(plain(posts.map((p) => [p.id, p.author, p.trusted, p.association])), [
     ["pr-description", "reviewer", true, "AUTHOR"],
     ["note_1", "outsider", false, null],
     ["note_2", "reporter", false, "REPORTER"],
     ["note_3", "dev", true, "DEVELOPER"],
     ["note_4", "reviewer", true, "AUTHOR"],
+    ["note_7", "outsider", false, "GUEST"],
   ]);
   assert.equal(posts[3].guide.valid, true);
   // Uploads are the project's: /-/project/<id>/uploads/…
@@ -157,7 +160,7 @@ test("posts: description, then comments; trusted are the author and Developer an
 
 test("the captured Guide covers MR !3's diff line by line", async () => {
   const { w, G } = load();
-  const posts = G.collectPosts(G.prData(MR), { notes: NOTES, levels: { reviewer: 40 } });
+  const posts = G.collectPosts(G.prData(MR), { discussions: DISCUSSIONS });
   const sel = w.GPTCore.selectVersion(posts, "guide");
   assert.equal(sel.active.id, "note_2");
   const files = await w.GPTCore.anchorFiles(w.GPTCore.parseUnifiedDiff(DIFF), crypto.webcrypto.subtle, "SHA-1");

@@ -4,9 +4,10 @@
    signed out. The page is trimmed like capture-fixtures.js does for
    GitHub: from the MR's tab list up to <body> every ancestor is kept, its
    other children as empty shells; the tab panes keep the description and
-   the comments (where placeholders go). The MR's API data (merge request,
-   notes, members, discussions) and its .diff are saved too, trimmed to
-   what the adapter reads. The extension is not loaded.
+   the comments (where placeholders go). The MR's data (the merge request
+   from the API, discussions.json as the page loads it) and its .diff are
+   saved too, trimmed to what the adapter reads. The extension is not
+   loaded.
    Usage: node tools/capture-gitlab-fixtures.js (GitLab running and seeded) */
 const path = require("path");
 const fs = require("fs");
@@ -97,20 +98,18 @@ async function api(route, raw) {
 }
 
 const user = (u) => u && { id: u.id, username: u.username, name: u.name };
-const note = (n) => ({ id: n.id, type: n.type, body: n.body, author: user(n.author), created_at: n.created_at, system: n.system,
+const note = (n) => ({ id: n.id, type: n.type, note: n.note, note_html: n.note_html, author: user(n.author), human_access: n.human_access,
+  is_noteable_author: n.is_noteable_author, created_at: n.created_at, system: n.system, noteable_note_url: n.noteable_note_url,
   ...(n.position ? { position: n.position } : {}) });
 
 async function data() {
   const mr = await api(`/merge_requests/${MR}`);
-  const notes = await api(`/merge_requests/${MR}/notes?sort=asc&order_by=created_at&per_page=100`);
-  const members = await api(`/members/all?per_page=100`);
-  const discussions = await api(`/merge_requests/${MR}/discussions?per_page=100`);
+  const discussions = await fetch(`${MR_URL}/discussions.json?notes_filter=0&persist_filter=false&per_page=100`,
+    { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } }).then((r) => r.json());
   const diff = await fetch(`${MR_URL}.diff`, { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } }).then((r) => r.text());
   return {
     mr: { id: mr.id, iid: mr.iid, project_id: mr.project_id, title: mr.title, description: mr.description, author: user(mr.author),
       target_branch: mr.target_branch, source_branch: mr.source_branch, sha: mr.sha, diff_refs: mr.diff_refs, created_at: mr.created_at, web_url: mr.web_url },
-    notes: notes.map(note),
-    members: members.map((m) => ({ id: m.id, username: m.username, access_level: m.access_level })),
     discussions: discussions.map((d) => ({ id: d.id, individual_note: d.individual_note, notes: d.notes.map(note) })),
     diff,
   };
@@ -148,7 +147,7 @@ async function main() {
     }
   }
   const d = await data();
-  for (const name of ["mr", "notes", "members", "discussions"]) write(`gitlab-${name}-mr3.json`, JSON.stringify(d[name], null, 1) + "\n");
+  for (const name of ["mr", "discussions"]) write(`gitlab-${name}-mr3.json`, JSON.stringify(d[name], null, 1) + "\n");
   write("gitlab-mr3.diff", d.diff);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

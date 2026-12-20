@@ -4,16 +4,20 @@
   "individual_note": true,
   "notes": [
    {
-    "id": 2,
+    "id": "2",
     "type": null,
-    "body": "## Guide\n\n<sub>Guide for commit 97fedae290de42efc34d8bb026e33b6b975f48a7</sub>\n\n### Pricing\n\n#### Standard cancellation fee goes up\n\nThe fee after the free window rises from **5.50** to **6.25**.\n\n- [pricing.ts · lines 10–16](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_A13)\n\n### Sample data\n\n#### Sample trips cost a bit more\n\nFares in `sampleTrips` start at 14.00 instead of 12.00.\n\n- [history.ts · lines 21–27](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fhistory.ts#line_d77554fca_A24)",
+    "note": "## Guide\n\n<sub>Guide for commit 97fedae290de42efc34d8bb026e33b6b975f48a7</sub>\n\n### Pricing\n\n#### Standard cancellation fee goes up\n\nThe fee after the free window rises from **5.50** to **6.25**.\n\n- [pricing.ts · lines 10–16](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_A13)\n\n### Sample data\n\n#### Sample trips cost a bit more\n\nFares in `sampleTrips` start at 14.00 instead of 12.00.\n\n- [history.ts · lines 21–27](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fhistory.ts#line_d77554fca_A24)",
+    "note_html": "<h2 data-sourcepos=\"1:1-1:8\" dir=\"auto\">Guide</h2>\n<p data-sourcepos=\"3:1-3:68\" dir=\"auto\"><sub>Guide for commit <a href=\"/root/guided-pr-tabs/-/merge_requests/3/diffs?commit_id=97fedae290de42efc34d8bb026e33b6b975f48a7\" title=\"[TEST] Changes for inline review comments\" class=\"gfm gfm-commit has-tooltip\" data-original=\"97fedae290de42efc34d8bb026e33b6b975f48a7\" data-link=\"false\" data-link-reference=\"false\" data-commit=\"97fedae290de42efc34d8bb026e33b6b975f48a7\" data-project=\"1\" data-project-path=\"root/guided-pr-tabs\" data-container=\"body\" data-placement=\"top\" data-reference-type=\"commit\">97fedae2</a></sub></p>\n<h3 data-sourcepos=\"5:1-5:11\" dir=\"auto\">Pricing</h3>\n<h4 data-sourcepos=\"7:1-7:38\" dir=\"auto\">Standard cancellation fee goes up</h4>\n<p data-sourcepos=\"9:1-9:62\" dir=\"auto\">The fee after the free window rises from <strong data-sourcepos=\"9:42-9:49\">5.50</strong> to <strong data-sourcepos=\"9:54-9:61\">6.25</strong>.</p>\n<ul data-sourcepos=\"11:1-11:154\" dir=\"auto\">\n<li data-sourcepos=\"11:1-11:154\"><a data-sourcepos=\"11:3-11:154\" href=\"http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_A13\">pricing.ts · lines 10–16</a></li>\n</ul>\n<h3 data-sourcepos=\"13:1-13:15\" dir=\"auto\">Sample data</h3>\n<h4 data-sourcepos=\"15:1-15:33\" dir=\"auto\">Sample trips cost a bit more</h4>\n<p data-sourcepos=\"17:1-17:55\" dir=\"auto\">Fares in <code data-sourcepos=\"17:10-17:22\">sampleTrips</code> start at 14.00 instead of 12.00.</p>\n<ul data-sourcepos=\"19:1-19:154\" dir=\"auto\">\n<li data-sourcepos=\"19:1-19:154\"><a data-sourcepos=\"19:3-19:154\" href=\"http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fhistory.ts#line_d77554fca_A24\">history.ts · lines 21–27</a></li>\n</ul>",
     "author": {
      "id": 2,
      "username": "reviewer",
      "name": "Test Reviewer"
     },
+    "human_access": "Maintainer",
+    "is_noteable_author": true,
     "created_at": "2026-12-20T13:31:50.527Z",
-    "system": false
+    "system": false,
+    "noteable_note_url": "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3#note_2"
    }
   ]
  },
@@ -22,16 +26,20 @@
   "individual_note": true,
   "notes": [
    {
-    "id": 3,
+    "id": "3",
     "type": null,
-    "body": "## Assets\n\n### Screenshots\n\n![Review Guide empty state](/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png)\n\nThe empty Guide tab on a merge request.",
+    "note": "## Assets\n\n### Screenshots\n\n![Review Guide empty state](/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png)\n\nThe empty Guide tab on a merge request.",
+    "note_html": "<h2 data-sourcepos=\"1:1-1:9\" dir=\"auto\">Assets</h2>\n<h3 data-sourcepos=\"3:1-3:15\" dir=\"auto\">Screenshots</h3>\n<p data-sourcepos=\"5:1-5:77\" dir=\"auto\"><a class=\"no-attachment-icon gfm\" href=\"http://127.0.0.1:8929/-/project/1/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png\" target=\"_blank\" rel=\"noopener noreferrer\" data-canonical-src=\"/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png\" data-link=\"true\"><img data-sourcepos=\"5:1-5:77\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==\" alt=\"Review Guide empty state\" decoding=\"async\" class=\"lazy gfm\" data-src=\"http://127.0.0.1:8929/-/project/1/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png\" data-canonical-src=\"/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png\"></a></p>\n<p data-sourcepos=\"7:1-7:39\" dir=\"auto\">The empty Guide tab on a merge request.</p>",
     "author": {
      "id": 2,
      "username": "reviewer",
      "name": "Test Reviewer"
     },
+    "human_access": "Maintainer",
+    "is_noteable_author": true,
     "created_at": "2026-12-20T13:31:50.877Z",
-    "system": false
+    "system": false,
+    "noteable_note_url": "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3#note_3"
    }
   ]
  },
@@ -40,16 +48,20 @@
   "individual_note": false,
   "notes": [
    {
-    "id": 4,
+    "id": "4",
     "type": "DiffNote",
-    "body": "Is 6.25 agreed with finance?",
+    "note": "Is 6.25 agreed with finance?",
+    "note_html": "<p data-sourcepos=\"1:1-1:28\" dir=\"auto\">Is 6.25 agreed with finance?</p>",
     "author": {
      "id": 2,
      "username": "reviewer",
      "name": "Test Reviewer"
     },
+    "human_access": "Maintainer",
+    "is_noteable_author": true,
     "created_at": "2026-12-20T13:36:59.681Z",
     "system": false,
+    "noteable_note_url": "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3#note_4",
     "position": {
      "base_sha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
      "start_sha": "16c3765421ae7dd7bdd6b92118e42d4d918a1183",
@@ -63,16 +75,20 @@
     }
    },
    {
-    "id": 5,
+    "id": "5",
     "type": "DiffNote",
-    "body": "Yes, see the pricing sheet.",
+    "note": "Yes, see the pricing sheet.",
+    "note_html": "<p data-sourcepos=\"1:1-1:27\" dir=\"auto\">Yes, see the pricing sheet.</p>",
     "author": {
      "id": 2,
      "username": "reviewer",
      "name": "Test Reviewer"
     },
+    "human_access": "Maintainer",
+    "is_noteable_author": true,
     "created_at": "2026-12-20T13:37:00.012Z",
     "system": false,
+    "noteable_note_url": "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3#note_5",
     "position": {
      "base_sha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
      "start_sha": "16c3765421ae7dd7bdd6b92118e42d4d918a1183",
