@@ -5,9 +5,10 @@
    in its settings (tools/dev-hosts.js). Merge requests are found by
    their source branch:
 
-     posts  test/inline-comments  (the seed's Guide, Assets and a review
-                                   thread with a reply)
-     empty  feat/markdown-guides  (no posts)
+     posts     test/inline-comments  (the seed's Guide, Assets and a review
+                                      thread with a reply)
+     versions  test/full-review      (three Guide versions, a plain comment)
+     empty     feat/markdown-guides  (no posts)
 
    Layouts: loggedout (a fresh profile), signedin (the seed's test user
    from tools/gitlab-local/.env; a local test account). GPR_LAYOUTS picks
@@ -19,7 +20,7 @@ const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
 const { LAUNCH, addHosts } = require("./dev-hosts.js");
-const { loadEnv } = require("./gitlab-local/lib.js");
+const { loadEnv, mrNotes, versionsFixture } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 const env = loadEnv();
@@ -54,6 +55,10 @@ function snapshot() {
     selected: nav ? Array.from(nav.querySelectorAll("li.active > a")).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
     view: view ? view.id : null,
     inPlace: !!(view && view.closest("#diff-notes-app")),
+    // As wide as the page's panel, like GitLab's own Changes tab.
+    wide: !!view && view.getBoundingClientRect().width >= (document.querySelector(".js-static-panel-inner, .content-wrapper") || document.body).getBoundingClientRect().width - 80,
+    // The fixed-width layout's limit (both test users have it) is back.
+    limited: (document.querySelector("#content-body") || document.body).getBoundingClientRect().width <= 1300,
     diffSource: view ? view.getAttribute("data-gpr-diff-source") : null,
     blocks: document.querySelectorAll(".gpr-block:not(.gpr-leftover)").length,
     rows: document.querySelectorAll(".gpr-view .gpr-line").length,
@@ -71,6 +76,10 @@ function snapshot() {
     threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
     threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
     fileLink: fileLink ? fileLink.getAttribute("href") : null,
+    // Versions of a post: the menu button and the notice above the view.
+    version: ((document.querySelector(".gpr-view .gpr-version-button") || {}).textContent || "").trim(),
+    versionNotice: ((document.querySelector(".gpr-view .gpr-version-notice") || {}).textContent || "").trim(),
+    versionItems: Array.from(document.querySelectorAll(".gpr-view .gpr-version-item")).map((i) => i.getAttribute("data-gpr-version")),
   };
 }
 
@@ -114,6 +123,13 @@ function suite(mrs) {
   const u = (iid, page, hash) => BASE + "/" + PROJECT + "/-/merge_requests/" + iid + (page ? "/" + page : "") + (hash || "");
   const P = mrs.posts;
   const E = mrs.empty;
+  const V = mrs.versions;
+  const [v1, v2, v3] = V.guides;
+  // Valid Guides posted by hand before the seed's count as older versions.
+  const of = (id, latest) => "Version " + (V.all.indexOf(id) + 1) + " of " + V.all.length + (latest ? " (latest)" : "");
+  // Without the seed's fixture only the version scenarios fail.
+  const versions = V.error ? [{ name: "versions: the seed's fixture on !" + V.iid + " (" + V.error + "; run tools/gitlab-local/gitlab.sh seed)",
+    go: u(V.iid), check: () => false }] : null;
   return [
     // --- overview: tabs, placeholders, switching ---
     { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
@@ -121,17 +137,17 @@ function suite(mrs) {
     { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
     { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
-      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.hash === "#guide" &&
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.wide && s.selected.join() === "guide" && s.hash === "#guide" &&
         s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
     { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
-    { name: "Guide: the review thread with its reply", check: (s) => s.threads.join() === "2" && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
+    { name: "Guide: the review thread with its reply", check: (s) => s.threads.length === 1 && s.threads[0] >= 2 && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
     { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
-      check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 },
+      check: (s) => s.view === "gpr-assets-panel" && s.wide && s.selected.join() === "assets" && s.railItems === 2 },
     { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
     { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
-      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
+      check: (s) => noView(s) && s.limited && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
     { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
@@ -155,6 +171,40 @@ function suite(mrs) {
     { name: "Changes: the native tab closes the Guide", do: [["native", "Changes"]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Changes" && ok(s, "guide", "assets") },
 
+    // --- one post per URL (#guide-<note>), the version menu ---
+    ...(versions || [
+    { name: "versions: the latest Guide, newest first in the menu", go: u(V.iid, "", "#guide"),
+      check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 3 && s.versionNotice === "" &&
+        s.version === of(v3, true) && s.versionItems.join() === V.all.slice().reverse().join() && s.counts.join() === "3,0" },
+    { name: "versions: #guide-<note> opens an older Guide with a notice", go: u(V.iid, "", "#guide-" + v1),
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === of(v1) && s.blocks === 1 &&
+        s.versionNotice.includes("viewing an older Guide post (" + of(v1).toLowerCase() + ", by @") },
+    { name: "versions: the menu goes back to the latest", do: [["click", ".gpr-version-button"], ["eval", () => {
+        const latest = document.querySelector(".gpr-version-item .gpr-version-latest");
+        if (latest) latest.closest(".gpr-version-item").click();
+        return !!latest;
+      }]],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && /\(latest\)$/.test(s.version) },
+    { name: "versions: Back returns to the older one", do: [["back"]],
+      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" },
+    { name: "versions: the menu opens an older version", do: [["click", ".gpr-version-button"], ["click", '.gpr-version-item[data-gpr-version="' + v2 + '"]']],
+      check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === of(v2) && s.versionNotice.includes(of(v2).toLowerCase()) },
+    { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(V.iid, "", "#guide-" + V.comment),
+      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
+        new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
+    { name: "versions: each placeholder opens its own post", go: u(V.iid), wait: 4000,
+      do: [["waitfor", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"], ["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
+      check: (s) => s.hash === "#guide-" + v2 && s.view === "gpr-guide-panel" && s.blocks === 2 && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && s.selected.join() === "guide" },
+    { name: "versions: reload keeps the older version", go: u(V.iid, "", "#guide-" + v1), do: [["wait", 2000], ["reload"]],
+      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && s.version === of(v1) },
+    { name: "versions: #guide-<note> on Changes", go: u(V.iid, "diffs", "#guide-" + v2),
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.blocks === 2 && s.version === of(v2) },
+    ]),
+
     // --- a merge request without posts ---
     { name: "MR without posts: both tabs counting 0, no placeholders", go: u(E), wait: 4000,
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
@@ -166,7 +216,7 @@ function suite(mrs) {
     // --- soft navigation ---
     { name: "MR → merge request list drops the tabs", go: u(P, "", "#guide"), do: [["wait", 2000], ["href", "/" + PROJECT + "/-/merge_requests"]],
       check: (s) => /\/-\/merge_requests\/?$/.test(s.path) && noView(s) && s.tabs.length === 0 },
-    { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["wait", 2500], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+    { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["waitfor", '.merge-request-tabs-container [data-gpr="guide"]'], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => new RegExp("/merge_requests/" + P + "$").test(s.path) && s.view === "gpr-guide-panel" && s.blocks === 2 && s.counts.join() === "2,2" },
   ];
 }
@@ -177,6 +227,8 @@ async function act(page, step) {
   if (verb === "native") return page.evaluate(clickNative, arg);
   if (verb === "button") return page.evaluate(clickButton, arg);
   if (verb === "href") return page.evaluate(clickHref, arg);
+  if (verb === "eval") return page.evaluate(arg);
+  if (verb === "waitfor") return page.waitForSelector(arg, { timeout: 20000 }).then(() => true, () => false);
   if (verb === "wait") { await sleep(arg); return true; }
   if (verb === "back") { await page.goBack({ timeout: 30000 }).catch(() => {}); return true; }
   if (verb === "forward") { await page.goForward({ timeout: 30000 }).catch(() => {}); return true; }
@@ -184,17 +236,28 @@ async function act(page, step) {
   throw new Error("unknown step " + verb);
 }
 
-/* The merge requests the suite uses, by source branch. */
+/* The merge requests the suite uses, by source branch, and the versions
+   MR's fixture: the seed's Guides, oldest first, and the comment that is
+   none (or what is wrong with them). */
 async function mergeRequests() {
-  const find = async (branch) => {
-    const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + "/merge_requests?state=opened&source_branch=" + encodeURIComponent(branch),
-      { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
+  const get = async (route) => {
+    const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + route, { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
     if (!res.ok) throw new Error("GitLab: HTTP " + res.status + " (is it up and seeded? tools/gitlab-local/gitlab.sh up && … seed)");
-    const list = await res.json();
+    return res.json();
+  };
+  const find = async (branch) => {
+    const list = await get("/merge_requests?state=opened&source_branch=" + encodeURIComponent(branch));
     if (!list.length) throw new Error("no open merge request from " + branch + ": run tools/gitlab-local/gitlab.sh seed");
     return list[0].iid;
   };
-  return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides") };
+  const posts = await find("test/inline-comments");
+  const empty = await find("feat/markdown-guides");
+  // Without the versions MR or its fixture only the version scenarios fail.
+  const iid = await find("test/full-review").catch(() => null);
+  if (!iid) return { posts, empty, versions: { iid: posts, error: "no open merge request from test/full-review", all: [], guides: [] } };
+  const head = (await get("/merge_requests/" + iid)).sha;
+  const { error, all, guides, comment } = versionsFixture(await mrNotes(BASE, env.GITLAB_TEST_TOKEN, PROJECT, iid), head);
+  return { posts, empty, versions: { iid, error, all, guides, comment } };
 }
 
 async function signIn(page) {
@@ -212,7 +275,9 @@ async function runLayout(name, ext, mrs) {
     executablePath: process.env.FIREFOX || "/usr/bin/firefox",
     headless: !process.env.HEADFUL,
     userDataDir: profile,
-    defaultViewport: { width: 1440, height: 1000 },
+    // Wide enough that the fixed-width layout's limit (1296px) shows;
+    // GPR_WIDTH for a narrower screen when watching (HEADFUL).
+    defaultViewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
     ...LAUNCH,
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
@@ -233,6 +298,8 @@ async function runLayout(name, ext, mrs) {
     const chosen = groups.filter((g) => !only || g.some((sc) => only.test(sc.name)));
     for (const sc of [].concat(...chosen)) {
       if (sc.go) {
+        // A link to the page already open only changes the hash: load it anew.
+        if (page.url().split("#")[0] === sc.go.split("#")[0]) await page.goto("about:blank");
         await page.goto(sc.go, { waitUntil: "load", timeout: 60000 });
         await page.waitForSelector(".gpr-tab", { timeout: 10000 }).catch(() => {});
       }

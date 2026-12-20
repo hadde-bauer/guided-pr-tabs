@@ -19,7 +19,7 @@ feature by feature.
 | Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ✅ |
 | Every page layout (GitHub: logged out, React, Overview preview; GitLab: signed in and out, the sticky tab bar, Rapid Diffs and the older Changes view) | ✅ | ⚠️ |
 | Links that open a tab (`#guide`, `#assets`), Back/Forward, reload | ✅ | ✅ |
-| Every post on its own: `#guide-<comment number>`, a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ⚠️ |
+| Every post on its own: `#guide-<comment number>` (GitLab: the note number), a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ✅ |
 | Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ✅ |
 | Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ✅ |
 | Only trusted authors count (GitHub: author, owner, member, collaborator; GitLab: author, Developer and up); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ✅ |
