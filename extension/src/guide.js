@@ -352,7 +352,30 @@
     return tr;
   };
 
+  /* The textarea being typed in, if it is in this card: renders rebuild
+     the card (threads arrive, highlighting loads), so focus and caret are
+     put back. */
+  DiffCard.prototype.focusedDraft = function () {
+    var active = this.doc.activeElement;
+    if (!active || active.tagName !== "TEXTAREA" || !this.body.contains(active)) return null;
+    var thread = active.closest("[data-thread]");
+    return {
+      selector: thread ? '[data-thread="' + thread.getAttribute("data-thread") + '"] textarea' : ".gpr-thread-new textarea",
+      start: active.selectionStart, end: active.selectionEnd,
+    };
+  };
+
   DiffCard.prototype.render = function () {
+    var focused = this.focusedDraft();
+    this.draw();
+    if (!focused) return;
+    var area = this.body.querySelector(focused.selector);
+    if (!area) return;
+    area.focus();
+    try { area.setSelectionRange(focused.start, focused.end); } catch (e) {}
+  };
+
+  DiffCard.prototype.draw = function () {
     var doc = this.doc;
     var self = this;
     this.body.textContent = "";
@@ -1004,7 +1027,7 @@
     if (platform && platform.highlightedLines && options.pr) {
       var alive = true;
       disposers.push(function () { alive = false; });
-      platform.highlightedLines(options.pr).then(function (lines) {
+      platform.highlightedLines(options.pr, options.headSha).then(function (lines) {
         if (!alive) return;
         highlights = lines;
         cards.forEach(function (c) { c.render(); });

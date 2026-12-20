@@ -196,7 +196,8 @@ test("review threads: diff notes in the Guide's shape, replies under their first
   assert.deepEqual(plain(items.map((c) => [c.path, c.line, c.side, c.inReplyTo === items[0].id])),
     [["sample/app/pricing.ts", 13, "RIGHT", false], ["sample/app/pricing.ts", 13, "RIGHT", true]]);
   assert.match(items[0].url, /\/-\/merge_requests\/3#note_\d+$/);
-  assert.equal(items[0].author, "reviewer");  // As GitLab shows a note: name, avatar, Author and role badges.
+  assert.equal(items[0].author, "reviewer");
+  // As GitLab shows a note: name, Author and role badges.
   assert.equal(items[0].authorName, "Test Reviewer");
   assert.deepEqual(plain(items[0].badges), ["Author", "Maintainer"]);
 });
@@ -361,4 +362,21 @@ test("a text range takes the anchor's old side only when that side holds the anc
   // its old number) stays on the new side, deletions counting with it.
   assert.deepEqual(plain(claim("a.ts · lines 11–13", "11")), ["eleven", "twelve", "ELEVEN", "thirteen", "fourteen"]);
   assert.deepEqual(plain(claim("a.ts · line 11", "A11")), ["eleven", "twelve", "ELEVEN"]);
+});
+
+test("the page's user: from GitLab's page data, none when signed out", async () => {
+  const { w, G } = load();
+  const gon = (text) => {
+    w.document.querySelectorAll("script.gon").forEach((s) => s.remove());
+    const s = w.document.createElement("script");
+    s.className = "gon";
+    s.type = "text/plain"; // jsdom runs no scripts here anyway
+    s.textContent = text;
+    w.document.head.appendChild(s);
+  };
+  gon('window.gon={};gon.api_version="v4";gon.current_user_id=2;gon.current_username="reviewer";');
+  assert.equal(await G.pageUser(), "reviewer");
+  gon('window.gon={};gon.api_version="v4";gon.current_organization={"id":1};');
+  assert.equal(await G.pageUser(), null);
+  assert.equal(G.signInUrl(), "http://127.0.0.1:8929/users/sign_in?redirect_to_referer=yes");
 });

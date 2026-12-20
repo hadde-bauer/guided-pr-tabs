@@ -123,9 +123,6 @@
     return node;
   }
 
-  /* Rendered HTML from a platform's JSON as an element of doc, in a
-     <div>, minus anything active. DOMParser never runs scripts or loads
-     resources. */
   /* A platform's highlighted diff line (token spans, word-diff marks) as
      a fragment of doc: only spans and their class names, and text; any
      other element gives just its text. The leading +/-/space sign and the
@@ -153,6 +150,9 @@
     return out;
   }
 
+  /* Rendered HTML from a platform's JSON as an element of doc, in a
+     <div>, minus anything active. DOMParser never runs scripts or loads
+     resources. */
   function sanitizeHtml(doc, html) {
     var box = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html").body.firstChild;
     box.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea, select, link, meta, base")

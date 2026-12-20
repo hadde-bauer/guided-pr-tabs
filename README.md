@@ -39,7 +39,8 @@ feature by feature.
 | Warning when the Guide is for an older commit | ✅ | ⚠️ |
 | Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ✅ |
 | Review threads under their lines | ✅ | ✅ |
-| Comment on a line and reply to threads (through the local helper) | ✅ | ✅ |
+| Comment on a line and reply to threads (through the local helper), only as the user the page is signed in as | ✅ | ✅ |
+| Diff lines and threads in the platform's own look (syntax highlighting, word diff, avatars, role badges) | — | ✅ |
 
 ### Review Assets tab
 
@@ -156,9 +157,17 @@ Inline review threads show under the lines they belong to, in both the
 Unified and Split layouts. Hover a diff line and click **+** to comment
 on it, or **Reply…** under a thread; ⌘/Ctrl+Enter sends, Esc cancels.
 Comments are posted with your `gh` or `glab` login through the local
-helper (see below), so no token passes through the page. Without the
-helper the threads still show (public repositories), and the form links
-to the line in Files changed (GitLab: Changes) instead.
+helper (see below), so no token passes through the page. They go out
+as that CLI user, so the Guide offers them only when the page is signed
+in as the same user: signed out it shows **Please sign in to reply**
+and no **+**, and with a different user it says which two differ (the
+helper refuses such a post too). Without the helper the threads still
+show (public repositories), and the form links to the line in Files
+changed (GitLab: Changes) instead.
+
+On GitLab the diff takes GitLab's own syntax highlighting and word diff
+(the data its Changes tab renders) and its theme's colours, and threads
+show names, avatars and the Author / role badges as GitLab does.
 
 ## Install for testing
 

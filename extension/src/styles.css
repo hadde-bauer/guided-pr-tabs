@@ -645,7 +645,11 @@ html.gpr-on-gitlab .gpr-file-header {
 html.gpr-on-gitlab .gpr-file-path { font-family: inherit; color: var(--gl-text-color-default); }
 html.gpr-on-gitlab .gpr-add { color: var(--gl-text-color-success); }
 html.gpr-on-gitlab .gpr-del { color: var(--gl-text-color-danger); }
-html.gpr-on-gitlab .gpr-diff-scroll.rd-text-view-content { display: block; margin: 0; }
+html.gpr-on-gitlab .gpr-diff-scroll.rd-text-view-content {
+  display: block; margin: 0;
+  /* What GitLab sets on its .rd-diff-file, which the Guide does not use. */
+  --rd-body-font-size: .78125rem; --rd-body-font-line-height: 1.6;
+}
 html.gpr-on-gitlab .gpr-diff {
   font-family: var(--default-mono-font, "GitLab Mono"), "JetBrains Mono", Menlo, "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
   font-size: var(--rd-body-font-size, .78125rem); line-height: var(--rd-body-font-line-height, 1.6);

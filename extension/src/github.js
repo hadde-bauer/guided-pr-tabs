@@ -237,8 +237,6 @@
     return page(url, 1);
   }
 
-  /* One review comment (GitHub REST, from the API or the helper) in the
-     Guide's shape. */
   /* Who the page is signed in as (GitHub's user-login meta), or null. */
   function pageUser() {
     var meta = root.document && root.document.querySelector('meta[name="user-login"]');
@@ -249,6 +247,8 @@
     return "https://github.com/login?return_to=" + encodeURIComponent(root.location.pathname + root.location.search);
   }
 
+  /* One review comment (GitHub REST, from the API or the helper) in the
+     Guide's shape. */
   function reviewComment(c) {
     return {
       id: c.id,

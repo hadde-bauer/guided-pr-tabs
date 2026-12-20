@@ -558,8 +558,10 @@
   var HIGHLIGHT_BATCH = 30;
   var MAX_HIGHLIGHT_FILES = 300;
   var highlightCache = {};
-  function highlightedLines(pr) {
-    if (highlightCache[pr.key]) return highlightCache[pr.key];
+  /* headSha: the diff these lines are for (a new push reads them again). */
+  function highlightedLines(pr, headSha) {
+    var key = pr.key + "@" + (headSha || "");
+    if (highlightCache[key]) return highlightCache[key];
     var out = {};
     function add(file) {
       var lines = file.highlighted_diff_lines;
@@ -586,9 +588,9 @@
         return batch(next);
       });
     }
-    highlightCache[pr.key] = batch(0);
-    highlightCache[pr.key].catch(function () { delete highlightCache[pr.key]; });
-    return highlightCache[pr.key];
+    highlightCache[key] = batch(0);
+    highlightCache[key].catch(function () { delete highlightCache[key]; });
+    return highlightCache[key];
   }
   function getJsonSameOrigin(url) {
     return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } }).then(function (res) {
@@ -597,9 +599,19 @@
     });
   }
 
-  /* Who the page is signed in as: GitLab's API answers the session's
-     user (401 signed out). */
+  /* Who the page is signed in as: GitLab's page data (gon, an inline
+     script on every page) names the signed-in user and leaves it out when
+     signed out. Without it, the API answers for the session (401 signed
+     out). */
   function pageUser() {
+    var doc = root.document;
+    var scripts = doc ? doc.querySelectorAll("script:not([src])") : [];
+    for (var i = 0; i < scripts.length; i++) {
+      var text = scripts[i].textContent || "";
+      if (!/\bgon\.api_version\b/.test(text)) continue;
+      var match = /\bgon\.current_username\s*=\s*"([A-Za-z0-9_.-]+)"/.exec(text);
+      return Promise.resolve(match ? match[1] : null);
+    }
     return getJsonSameOrigin(root.location.origin + "/api/v4/user").then(function (user) {
       return (user && user.username) || null;
     }, function () { return null; });
@@ -651,9 +663,10 @@
     pageUser: pageUser,
     signInUrl: signInUrl,
     highlightedLines: highlightedLines,
-    // GitLab's own diff classes on the Guide's diff: its theme's colours,
-    // syntax colours and Rapid Diffs variables apply (styles.css).
-    diffClasses: "rd-diff-file code-syntax-highlight-theme rd-text-view-content",
+    // GitLab's own diff classes on the Guide's diff: its theme's colours
+    // and syntax colours (code-syntax-highlight-theme) and the Rapid Diffs
+    // line variables (rd-text-view-content) apply (styles.css).
+    diffClasses: "code-syntax-highlight-theme rd-text-view-content",
     findTabNav: findTabNav,
     contentMount: contentMount,
     liveCommentIds: liveCommentIds,

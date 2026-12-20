@@ -88,6 +88,8 @@ function snapshot() {
     threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
     threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
     addButtons: document.querySelectorAll(".gpr-view .gpr-add-comment").length,
+    replyButtons: document.querySelectorAll(".gpr-view .gpr-reply").length,
+    signInNotes: document.querySelectorAll(".gpr-view .gpr-thread-signin").length,
     commentForm: !!document.querySelector(".gpr-view .gpr-thread-new textarea"),
     commentError: ((document.querySelector(".gpr-view .gpr-comment-error") || {}).textContent || "").trim(),
     // Versions of a post: the menu button and the notice above the view.
@@ -274,10 +276,17 @@ function suite(L) {
       check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" && s.selected.join() === "guide" },
 
     // --- review comments in the Guide (threads under their lines: test/) ---
-    { name: "the + opens a comment form", go: u(12, "", "#guide"),
-      do: [["wait", 2500], ["click", ".gpr-view tr.gpr-addition .gpr-add-comment"]],
-      check: (s) => s.view === "gpr-guide-panel" && s.addButtons > 0 && s.commentForm },
-    { name: "comment form: Escape closes it", do: [["eval", pressEscape]], check: (s) => !s.commentForm },
+    // Posting goes out as the helper's gh user, so only a signed-in page
+    // gets the "+" (and reply boxes); signed out, GitHub's own sign-in.
+    ...(L.signedIn ? [
+      { name: "the + opens a comment form", go: u(12, "", "#guide"),
+        do: [["wait", 2500], ["click", ".gpr-view tr.gpr-addition .gpr-add-comment"]],
+        check: (s) => s.view === "gpr-guide-panel" && s.addButtons > 0 && s.commentForm },
+      { name: "comment form: Escape closes it", do: [["eval", pressEscape]], check: (s) => !s.commentForm },
+    ] : [
+      { name: "signed out: no + and no reply box, a sign-in link", go: u(12, "", "#guide"), do: [["wait", 2500]],
+        check: (s) => s.view === "gpr-guide-panel" && s.addButtons === 0 && s.replyButtons === 0 && s.signInNotes === s.threads.length },
+    ]),
     ...(L.writes ? [
       { name: "posting a comment from the Guide (PR 12)", go: u(12, "", "#guide"),
         do: [["wait", 2500], ["click", ".gpr-view tr.gpr-addition .gpr-add-comment"], ["eval", writeComment, MARKER + " comment"]],

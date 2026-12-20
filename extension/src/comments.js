@@ -75,7 +75,10 @@
             .then(function (reply) {
               model.helper = true;
               model.viewer = reply.viewer || null;
-              return platform.readsPageComments ? platform.reviewComments(pr) : reply.comments;
+              if (!platform.readsPageComments) return reply.comments;
+              // The page's data shows comments as the page does; the
+              // helper's list if it cannot be read.
+              return platform.reviewComments(pr).then(null, function () { return reply.comments; });
             }, function (error) {
               model.helper = !error.unavailable;
               return platform.reviewComments(pr);
@@ -84,10 +87,9 @@
             .then(function () { return user; })
             .then(function (login) { model.pageUser = login; })
             .then(function () {
-              // Only cards with threads need to render again; all of them
-              // without the helper (an open form becomes a note).
-              if (model.helper === false || !model.posting().ok) changed(null);
-              else if (comments.length) changed(comments.map(function (c) { return c.path; }));
+              // Every card renders again: whether it may post (its "+",
+              // the reply boxes) is known only now.
+              changed(null);
               return model;
             });
         }
@@ -102,6 +104,7 @@
       },
     };
 
+    var refreshes = 0;
     function changed(paths) {
       model.threads = new Threads(comments);
       listeners.slice().forEach(function (fn) { try { fn(model, paths); } catch (e) {} });
@@ -113,9 +116,12 @@
         var comment = platform.reviewComment(reply.comment);
         comments = comments.concat([comment]);
         changed([comment.path]);
-        // Read from the page: show the new comment as the page does.
+        // Read from the page: show the new comment as the page does. Only
+        // the newest read counts (an older one lacks later posts).
         if (platform.readsPageComments) {
+          var read = ++refreshes;
           platform.reviewComments(pr, true).then(function (items) {
+            if (read !== refreshes) return;
             comments = (items || []).map(platform.reviewComment);
             changed([comment.path]);
           }, function () {});
