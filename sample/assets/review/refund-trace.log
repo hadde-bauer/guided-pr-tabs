@@ -1,0 +1,6 @@
+2026-12-14T09:12:03Z INFO  refunds  trp_a1 cancel minutes=2 eta=6 assigned=true -> fee=0 refund=1530 reason=cancelled_free
+2026-12-14T09:13:41Z INFO  refunds  trp_a2 cancel minutes=9 eta=4 assigned=true -> fee=550 refund=980 reason=cancelled_fee
+2026-12-14T09:15:10Z INFO  refunds  trp_a3 cancel minutes=12 eta=11 assigned=true -> fee=0 refund=1640 reason=late_car
+2026-12-14T09:17:55Z WARN  refunds  trp_a4 service refund requested=99999 capped=1420
+2026-12-14T09:18:02Z INFO  refunds  trp_a5 cancel minutes=20 eta=3 assigned=false -> fee=0 refund=1210 reason=cancelled_free
+2026-12-14T09:20:44Z ERROR payments trp_a6 refund 1300 declined: card_expired (retry scheduled)

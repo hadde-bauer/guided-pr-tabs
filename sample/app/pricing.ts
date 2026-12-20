@@ -18,6 +18,7 @@ export interface FeeTier {
 }
 
 const FREE_WINDOW_MINUTES = 3;
+const TAX_RATE = 0.0825;
 const LATE_CAR_GRACE_MINUTES = 8;
 
 export const FEE_TIERS: FeeTier[] = [
@@ -36,8 +37,16 @@ export function formatUsd(cents: number): string {
   return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
 }
 
+export function taxCents(quote: Quote): number {
+  return Math.round(subtotalCents(quote) * TAX_RATE);
+}
+
+export function totalCents(quote: Quote): number {
+  return subtotalCents(quote) + taxCents(quote);
+}
+
 export function totalLabel(quote: Quote): string {
-  return `Total ${formatUsd(subtotalCents(quote))}`;
+  return `Total ${formatUsd(totalCents(quote))} incl. ${formatUsd(taxCents(quote))} tax`;
 }
 
 export function cancellationFeeCents(cancel: Cancellation): number {

@@ -1,0 +1,10 @@
+{
+  "freeWindowMinutes": 3,
+  "lateCarGraceMinutes": 8,
+  "taxRate": 0.0825,
+  "tiers": [
+    { "upToMinutes": 5, "feeCents": 300 },
+    { "upToMinutes": 15, "feeCents": 550 },
+    { "upToMinutes": null, "feeCents": 800 }
+  ]
+}
