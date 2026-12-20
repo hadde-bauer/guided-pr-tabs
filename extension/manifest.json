@@ -3,6 +3,13 @@
   "name": "Guided PR Tabs",
   "version": "0.2.0",
   "description": "Adds Review Guide and Review Assets tabs to pull requests from Markdown-first PR comments.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
   "browser_specific_settings": {
     "gecko": {
       "id": "guided-pr-tabs@hadde-bauer.github.io",

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="84 82 860 860" width="128" height="128">
+  <defs>
+    <linearGradient id="orbit" gradientUnits="userSpaceOnUse" x1="126.0" y1="638.0" x2="931.0" y2="338.0"><stop offset="0" stop-color="#8ee857"/><stop offset="0.65" stop-color="#85ea66"/><stop offset="1" stop-color="#5ad673"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="260.0" y1="375.0" x2="640.0" y2="715.0"><stop offset="0" stop-color="#e4eaf1"/><stop offset="0.5625" stop-color="#c4d0db"/><stop offset="1" stop-color="#a8b8c7"/></linearGradient>
+    <linearGradient id="bevel" gradientUnits="userSpaceOnUse" x1="390.0" y1="340.0" x2="645.0" y2="700"><stop offset="0" stop-color="#aebfce"/><stop offset="0.55" stop-color="#cad3e0"/><stop offset="1" stop-color="#e0e8f1"/></linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="837.0" cy="501.0" r="75"><stop offset="0.45" stop-color="#83f28f" stop-opacity="0.4"/><stop offset="0.6" stop-color="#83f28f" stop-opacity="0.22"/><stop offset="0.8" stop-color="#83f28f" stop-opacity="0.07"/><stop offset="1" stop-color="#83f28f" stop-opacity="0.01"/></radialGradient>
+    <radialGradient id="occL" gradientUnits="userSpaceOnUse" cx="275.0" cy="362.0" r="205.0"><stop offset="0" stop-color="#40c483" stop-opacity="1"/><stop offset="0.3" stop-color="#40c483" stop-opacity="0.61"/><stop offset="0.63" stop-color="#40c483" stop-opacity="0.26"/><stop offset="0.97" stop-color="#40c483" stop-opacity="0.0"/></radialGradient>
+    <radialGradient id="occR" gradientUnits="userSpaceOnUse" cx="892.0" cy="314.0" r="175.0"><stop offset="0" stop-color="#40c483" stop-opacity="1"/><stop offset="0.3" stop-color="#40c483" stop-opacity="0.98"/><stop offset="0.72" stop-color="#40c483" stop-opacity="0.11"/><stop offset="0.95" stop-color="#40c483" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="513.4" cy="502.7" rx="430.4" ry="172.9" transform="rotate(-22.5 513.4 502.7)" fill="none" stroke="url(#orbit)" stroke-width="18.5"/>
+  <ellipse cx="513.4" cy="502.7" rx="430.4" ry="172.9" transform="rotate(-22.5 513.4 502.7)" fill="none" stroke="url(#occL)" stroke-width="18.5"/>
+  <ellipse cx="513.4" cy="502.7" rx="430.4" ry="172.9" transform="rotate(-22.5 513.4 502.7)" fill="none" stroke="url(#occR)" stroke-width="18.5"/>
+  <path d="M512 188 L771.8 276.6 L771.8 545.3 C771.8 674.9 639.2 789.7 512 836.5 C384.8 789.7 252.2 674.9 252.2 545.3 L252.2 276.6Z" fill="#546477"/>
+  <path d="M512 199.1 L761.2 284.1 L761.2 545.3 C761.2 670.1 633.8 780.5 512 825.3 C390.2 780.5 262.8 670.1 262.8 545.3 L262.8 284.1Z" fill="url(#rim)"/>
+  <path d="M512 221.3 L740.2 299.2 L740.2 545.3 C740.2 660.5 622.9 762.1 512 802.9 C401.1 762.1 283.8 660.5 283.8 545.3 L283.8 299.2Z" fill="url(#bevel)"/>
+  <path d="M512 228.2 L733.8 303.8 L733.8 545.3 C733.8 657.5 619.6 756.4 512 796 C404.4 756.4 290.2 657.5 290.2 545.3 L290.2 303.8Z" fill="#1e2b3b"/>
+  <g stroke-width="22.5" stroke-linecap="round"><line x1="350.5" y1="384.5" x2="448.0" y2="384.5" stroke="#f4585c"/><line x1="421.5" y1="438.5" x2="521.25" y2="438.5" stroke="#53cf7d"/><line x1="566.0" y1="438.5" x2="671.0" y2="438.5" stroke="#53cf7d"/><line x1="421.5" y1="492.0" x2="521.25" y2="492.0" stroke="#f4585c"/><line x1="562.75" y1="492.0" x2="625.5" y2="492.0" stroke="#f4585c"/><line x1="421.25" y1="548.25" x2="564.5" y2="548.25" stroke="#53cf7d"/><line x1="350.5" y1="600.0" x2="439.0" y2="600.0" stroke="#f4585c"/></g>
+  <path d="M115.9 667.6 A430.4 172.9 -22.5 0 0 910.9 337.8" fill="none" stroke="url(#orbit)" stroke-width="18.5" stroke-linecap="butt"/>
+  <circle cx="837.0" cy="501.0" r="75" fill="url(#glow)"/>
+  <circle cx="837.0" cy="501.0" r="36.5" fill="#8af356"/>
+</svg>

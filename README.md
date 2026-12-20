@@ -1,3 +1,5 @@
+<img src="extension/icons/logo.svg" width="96" height="96" alt="Guided PR Tabs logo" align="right">
+
 # guided-pr-tabs
 
 Browser extension that adds **Review Guide** and **Review Assets** tabs to pull requests,
@@ -249,6 +251,7 @@ output and the temporary folder with the prompt and diff it was given.
 npm test                 # parsers, the content script on captured pages of every layout, comments, helper
 npm run lint             # syntax + manifest check
 sh tools/package.sh      # build dist/guided-pr-tabs.xpi
+sh tools/icons.sh        # render the PNG icons from extension/icons/logo.svg
 GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
 GPR_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
 node tools/capture-gitlab-fixtures.js            # refresh test/fixtures/gitlab-* from the local GitLab
