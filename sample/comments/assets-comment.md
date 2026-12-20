@@ -28,15 +28,3 @@ Recording of the cancellation flow.
 [Trace log](<UPLOAD_URL_trace.log>) ·
 [Sample PDF](<UPLOAD_URL_notes.pdf>) ·
 [Bundle](<UPLOAD_URL_bundle.zip>)
-
-<details>
-<summary>Plugin metadata — Assets</summary>
-
-```xml
-<assets version="1">
-  <asset src="<UPLOAD_URL_cancellation-flow.mp4>" type="video" title="Cancellation flow"/>
-  <asset src="<UPLOAD_URL_coverage-report.html>" type="html" title="Coverage report"/>
-</assets>
-```
-
-</details>

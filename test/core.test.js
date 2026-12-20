@@ -1,99 +1,111 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { JSDOM } = require("jsdom");
+const crypto = require("node:crypto");
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>");
-global.DOMParser = dom.window.DOMParser;
 const core = require("../extension/src/core.js");
 
-function body(html) {
-  const el = dom.window.document.createElement("div");
-  el.innerHTML = html;
-  return el;
-}
+const PR = "https://github.com/o/r/pull/1/files";
+const anchor = (p) => crypto.createHash("sha256").update(p).digest("hex");
 
-const GUIDE_HTML = `
-  <h2>Guide</h2>
-  <h3>Define cancellation fees</h3>
-  <h4>Cancellation fee amount</h4>
-  <p>The standard fee rises.</p>
-  <p>Changes:</p>
-  <ul><li><a href="https://github.com/o/r/pull/1/files">pricing.ts</a></li></ul>
-  <h4>Fee scenarios in fixtures</h4>
-  <p>Cancelled trips appear more often.</p>
-  <ul><li><a href="https://github.com/o/r/pull/1/files">history.ts · lines 16–28</a></li></ul>
-  <details><summary>Plugin metadata — Guide</summary>
-  <pre><code>&lt;semantic-analysis version="1" commit="abc123"&gt;
-    &lt;block title="Cancellation fee amount"&gt;
-      &lt;diff file="sample/app/pricing.ts" start="8" end="14"/&gt;
-    &lt;/block&gt;
-    &lt;block title="Fee scenarios in fixtures"&gt;
-      &lt;diff file="sample/app/history.ts" start="16" end="28"/&gt;
-    &lt;/block&gt;
-  &lt;/semantic-analysis&gt;</code></pre></details>`;
+const GUIDE_MD = `## Guide
 
-const ASSETS_HTML = `
-  <h2>Assets</h2>
-  <h3>Checkout flow</h3>
-  <p><img src="https://example.com/after.png" alt="Checkout after"></p>
-  <p>After: the fee appears.</p>
-  <p><a href="https://example.com/flow.mp4">https://example.com/flow.mp4</a></p>
-  <p>See <a href="https://example.com/docs">the docs</a> for background.</p>
-  <p><a href="https://example.com/report.html">Coverage report</a> ·
-     <a href="https://example.com/bundle.zip">Bundle</a></p>
-  <details><summary>Plugin metadata — Assets</summary>
-  <pre><code>&lt;assets version="1"&gt;
-    &lt;asset src="https://example.com/flow.mp4" type="video" title="Cancellation flow" loop="true"/&gt;
-  &lt;/assets&gt;</code></pre></details>`;
+### Define cancellation fees
 
-test("parses a Markdown-first Guide with metadata ranges", () => {
-  const guide = core.parseGuideBody(body(GUIDE_HTML));
+#### Cancellation fee amount
+
+The standard fee rises.
+
+Changes:
+
+- [pricing.ts](${PR})
+
+#### Fee scenarios in fixtures
+
+Cancelled trips appear *more* often.
+
+* [history.ts · lines 16–28](${PR})
+
+<sub>Guide for commit abc1234</sub>
+`;
+
+const ASSETS_MD = `## Assets
+
+### Checkout flow
+
+![Checkout after](https://example.com/after.png)
+
+After: the fee appears.
+
+[https://example.com/flow.mp4](https://example.com/flow.mp4)
+
+See [the docs](https://example.com/docs) for background.
+
+[Coverage report](https://example.com/report.html) ·
+[Bundle](https://example.com/bundle.zip)
+`;
+
+test("parses a Guide: chapters, blocks, descriptions, link references, commit", () => {
+  const { guide } = core.parsePost(GUIDE_MD);
   assert.equal(guide.valid, true);
-  assert.equal(guide.commit, "abc123");
+  assert.equal(guide.commit, "abc1234");
   assert.equal(guide.blocks.length, 2);
   assert.equal(guide.blocks[0].chapter, "Define cancellation fees");
-  assert.match(guide.blocks[0].description, /standard fee rises/);
-  assert.deepEqual(guide.blocks[0].refs, [
-    { file: "sample/app/pricing.ts", start: 8, end: 14 },
-  ]);
-  assert.deepEqual(guide.blocks[1].refs, [
-    { file: "sample/app/history.ts", start: 16, end: 28 },
-  ]);
+  assert.equal(guide.blocks[0].description, "The standard fee rises.");
+  assert.equal(guide.blocks[1].description, "Cancelled trips appear *more* often.", "inline Markdown is kept for display");
+  assert.deepEqual(guide.blocks[0].refs.map((r) => [r.file, r.start, r.end, !!r.wholeFile]), [["pricing.ts", 1, Infinity, true]]);
+  assert.deepEqual(guide.blocks[1].refs.map((r) => [r.file, r.start, r.end, r.side]), [["history.ts", 16, 28, "new"]]);
 });
 
-test("parses a Guide from Markdown links alone", () => {
-  const html = GUIDE_HTML.replace(/<details>[\s\S]*<\/details>/, "");
-  const guide = core.parseGuideBody(body(html));
-  assert.equal(guide.valid, true);
-  assert.equal(guide.blocks[1].refs[0].start, 16);
-  assert.equal(guide.blocks[1].refs[0].fromLink, true);
+test("a link's diff anchor names its file and range exactly", () => {
+  const a = anchor("src/a/index.ts");
+  const md = "## Guide\n\n#### X\n\n- [index.ts · lines 1–2](" + PR + "#diff-" + a + "R8-R14)\n- [old.ts](" + PR + "#diff-" + anchor("old.ts") + "L3-L5)\n";
+  const refs = core.parsePost(md).guide.blocks[0].refs;
+  assert.deepEqual(refs.map((r) => [r.anchor, r.start, r.end, r.side]), [[a, 8, 14, "new"], [anchor("old.ts"), 3, 5, "old"]]);
+  // Resolving: the anchor wins over an ambiguous file name.
+  const files = [{ path: "src/b/index.ts", index: 0 }, { path: "src/a/index.ts", index: 1 }];
+  files.forEach((f) => { f.anchor = anchor(f.path); });
+  assert.equal(core.resolveRefFile(files, refs[0]).path, "src/a/index.ts");
+  assert.equal(core.resolveRefFile(files, { file: "index.ts" }), null, "a name two files share resolves to neither");
 });
 
-test("malformed Guide metadata is invalid, not fatal", () => {
-  const html = GUIDE_HTML.replace('commit="abc123"', 'commit="abc123"><oops');
-  const guide = core.parseGuideBody(body(html));
+test("anchorFiles hashes each path like GitHub's Files changed anchors", async () => {
+  const files = [{ path: "sample/app/pricing.ts" }];
+  await core.anchorFiles(files, crypto.webcrypto.subtle);
+  assert.equal(files[0].anchor.slice(0, 16), "365924b4d7bb83e8");
+});
+
+test("code, details and HTML comments are never part of a Guide", () => {
+  const md = GUIDE_MD + "\n<details>\n<summary>Old metadata</summary>\n\n```xml\n<semantic-analysis commit=\"zzz\">\n#### Not a block\n</semantic-analysis>\n```\n\n</details>\n\n```\n#### Not a block either\n```\n<!-- #### hidden -->\n";
+  const { guide } = core.parsePost(md);
+  assert.deepEqual(guide.blocks.map((b) => b.title), ["Cancellation fee amount", "Fee scenarios in fixtures"]);
+  assert.equal(guide.commit, "abc1234");
+});
+
+test("a Guide without any usable reference is invalid, not fatal", () => {
+  const guide = core.parsePost("## Guide\n\n#### Broken\n\nNo links here.\n").guide;
   assert.equal(guide.present, true);
   assert.equal(guide.valid, false);
   assert.ok(guide.errors.length >= 1);
 });
 
-test("parses Assets, ignores prose links, applies metadata overrides", () => {
-  const assets = core.parseAssetsBody(body(ASSETS_HTML));
+test("parses Assets: images, videos, files; prose links are not assets", () => {
+  const { assets } = core.parsePost(ASSETS_MD);
   assert.equal(assets.valid, true);
-  const kinds = assets.assets.map((a) => a.kind);
-  assert.deepEqual(kinds, ["image", "video", "html", "other"]);
-  const video = assets.assets[1];
-  assert.equal(video.title, "Cancellation flow");
-  assert.equal(video.loop, true);
+  assert.deepEqual(assets.assets.map((a) => a.kind), ["image", "video", "html", "other"]);
   assert.equal(assets.assets[0].caption, "After: the fee appears.");
   assert.equal(assets.assets[0].group, "Checkout flow");
+  assert.equal(assets.assets[2].title, "Coverage report");
+});
+
+test("uploads: <img> tags and bare upload URLs (videos)", () => {
+  const md = '## Assets\n\n<img width="600" alt="Shot &amp; more" src="https://github.com/user-attachments/assets/1234-abcd" />\n\nhttps://github.com/user-attachments/assets/5678-ef01\n\nThe recording.\n';
+  const list = core.parsePost(md).assets.assets;
+  assert.deepEqual(list.map((a) => [a.kind, a.title, a.caption]), [
+    ["image", "Shot & more", ""], ["video", "5678-ef01", "The recording."]]);
 });
 
 test("a stray image in a normal comment is not an Assets post", () => {
-  const assets = core.parseAssetsBody(
-    body(`<p>Look:</p><p><img src="https://example.com/x.png" alt="x"></p>`)
-  );
-  assert.equal(assets, null);
+  assert.equal(core.parsePost("Look:\n\n![x](https://example.com/x.png)\n").assets, null);
 });
 
 test("trust check only accepts the agreed associations", () => {
@@ -119,39 +131,61 @@ test("latest valid wins, broken newer keeps last good with warning", () => {
 });
 
 test("reposting an Assets set replaces it wholesale", () => {
-  const v1 = core.parseAssetsBody(body(ASSETS_HTML));
-  const v2 = core.parseAssetsBody(
-    body(ASSETS_HTML.replace("after.png", "after-v2.png"))
-  );
-  const posts = [
-    { assets: v1, trusted: true, order: 0 },
-    { assets: v2, trusted: true, order: 1 },
-  ];
-  const picked = core.selectVersion(posts, "assets");
+  const v1 = core.parsePost(ASSETS_MD).assets;
+  const v2 = core.parsePost(ASSETS_MD.replace("after.png", "after-v2.png")).assets;
+  const picked = core.selectVersion([{ assets: v1, trusted: true, order: 0 }, { assets: v2, trusted: true, order: 1 }], "assets");
   assert.equal(picked.active.assets.assets[0].src, "https://example.com/after-v2.png");
   assert.equal(picked.active.assets.assets.length, 4);
 });
 
-test("link ranges come from link text or diff anchors, never the PR number", () => {
-  assert.deepEqual(core.parseRangeFromLink("history.ts · lines 16–28", "https://github.com/o/r/pull/7/files"), { start: 16, end: 28 });
-  assert.deepEqual(core.parseRangeFromLink("pricing.ts", "https://github.com/o/r/pull/7/files#diff-abcR8-R14"), { start: 8, end: 14 });
-  const whole = core.parseRangeFromLink("pricing.ts", "https://github.com/o/r/pull/7/files");
-  assert.equal(whole.wholeFile, true);
-  assert.equal(whole.end, Infinity);
+test("link ranges come from the anchor or the link text, never the PR number", () => {
+  const range = (text, href) => { const r = core.refFromLink(text, href); return r && [r.start, r.end]; };
+  assert.deepEqual(range("history.ts · lines 16–28", "https://github.com/o/r/pull/7/files"), [16, 28]);
+  assert.deepEqual(range("history.ts · line 5", "https://github.com/o/r/pull/7/files"), [5, 5]);
+  assert.deepEqual(range("pricing.ts", "https://github.com/o/r/pull/7/files#diff-" + anchor("x") + "R8-R14"), [8, 14]);
+  assert.deepEqual(range("pricing.ts", "https://github.com/o/r/pull/7/files"), [1, Infinity]);
+  assert.equal(core.refFromLink("the docs", "https://example.com/docs"), null);
 });
 
 test("Guide and Assets sections of one post do not bleed into each other", () => {
-  const post = body(`
-    <h2>Guide</h2><h4>Confirm button colour</h4><p>The colour changes.</p>
-    <p>Changes:</p><ul><li><a href="https://github.com/o/r/pull/9/files">checkout.css · lines 20–30</a></li></ul>
-    <hr><h2>Assets</h2>
-    <p><a href="https://camo.githubusercontent.com/abc"><img src="https://camo.githubusercontent.com/abc" alt="Checkout after"></a></p>
-    <p>Notes — <a href="https://example.com/notes.md">Test notes</a>.</p>`);
-  const parsed = core.parsePost(post);
+  const md = `## Guide
+
+#### Confirm button colour
+
+The colour changes.
+
+Changes:
+
+- [checkout.css · lines 20–30](https://github.com/o/r/pull/9/files)
+
+---
+
+## Assets
+
+[![Checkout after](https://camo.githubusercontent.com/abc)](https://camo.githubusercontent.com/abc)
+
+Notes — [Test notes](https://example.com/notes.md).
+`;
+  const parsed = core.parsePost(md);
   assert.equal(parsed.guide.blocks.length, 1);
   assert.equal(parsed.guide.blocks[0].description, "The colour changes.");
-  assert.deepEqual(parsed.guide.blocks[0].refs[0], { file: "checkout.css", start: 20, end: 30, fromLink: true });
+  assert.deepEqual(parsed.guide.blocks[0].refs.map((r) => [r.file, r.start, r.end]), [["checkout.css", 20, 30]]);
   assert.equal(parsed.assets.assets.length, 2);
   assert.equal(parsed.assets.assets[0].kind, "image");
+  assert.equal(parsed.assets.assets[0].title, "Checkout after");
   assert.equal(parsed.assets.assets[0].group, "");
+});
+
+test("<details> and comments mentioned in text or code are text, not sections", () => {
+  // PR 14's generated Guide: a description mentioning `<details>` hid
+  // every block after it.
+  const md = "## Guide\n\n### A\n\n#### First\n\nIt skips fenced code, HTML comments and `<details>` sections, and `<!--` too.\n\nChanges:\n\n" +
+    "- [a.ts · line 1](" + PR + "#diff-" + anchor("a.ts") + "R1)\n\n#### Second\n\nMore.\n\nChanges:\n\n" +
+    "- [b.ts · line 2](" + PR + "#diff-" + anchor("b.ts") + "R2)\n\n" +
+    "<details>\n<summary>Extra</summary>\n\n#### Hidden\n\n</details>\n\n<!--\n#### Also hidden\n-->\n\n<sub>Guide for commit abcdef1</sub>\n";
+  const guide = core.parsePost(md).guide;
+  assert.deepEqual(guide.blocks.map((b) => b.title), ["First", "Second"]);
+  assert.match(guide.blocks[0].description, /`<details>` sections/);
+  assert.equal(guide.blocks[1].refs.length, 1);
+  assert.equal(guide.commit, "abcdef1");
 });

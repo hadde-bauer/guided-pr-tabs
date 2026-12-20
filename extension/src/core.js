@@ -6,23 +6,6 @@
 
   var TRUSTED_ASSOCIATIONS = ["AUTHOR", "OWNER", "MEMBER", "COLLABORATOR"];
 
-  /* The elements (matching selector, plus h2s) of a post's "## <title>"
-     section, from its heading to the next h2; the whole post when it has
-     no such section. Metadata in <details> is never part of it. */
-  function sectionElements(body, title, selector) {
-    var all = Array.prototype.filter.call(body.querySelectorAll("h2, " + selector), function (el) {
-      return !el.closest("details");
-    });
-    var scoped = all.some(function (el) { return el.tagName === "H2" && normalizeTitle(text(el)) === title; });
-    var inside = false;
-    var out = !scoped ? all : all.filter(function (el) {
-      if (el.tagName === "H2") inside = normalizeTitle(text(el)) === title;
-      return inside;
-    });
-    out.hasHeading = scoped; // the post has a "## <title>" heading
-    return out;
-  }
-
   function isTrusted(association) {
     if (!association) return false;
     return TRUSTED_ASSOCIATIONS.indexOf(String(association).toUpperCase()) !== -1;
@@ -36,144 +19,232 @@
     return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
-  function parseXml(textContent, rootName) {
-    var Parser = root.DOMParser || (typeof DOMParser !== "undefined" ? DOMParser : null);
-    if (!Parser) return { error: "DOMParser unavailable" };
-    var doc = new Parser().parseFromString(textContent, "text/xml");
-    if (doc.querySelector("parsererror")) return { error: "Malformed XML metadata block" };
-    var rootEl = doc.querySelector(rootName);
-    if (!rootEl) return { error: "Missing <" + rootName + "> root element" };
-    return { root: rootEl };
-  }
-
-  function metadataBlocks(body, rootName) {
-    var found = [];
-    var pres = body.querySelectorAll("pre");
-    for (var i = 0; i < pres.length; i++) {
-      var content = pres[i].textContent || "";
-      if (content.indexOf("<" + rootName) !== -1) found.push(content);
-    }
-    return found;
-  }
-
-  /* Line range of a "Changes:" link. Only the link text ("lines 16–28",
-     "line 5") and GitHub's diff anchors (#diff-…R16-R28) count: other digits
-     in the URL, like the PR number, are not line numbers. No range means the
-     whole file's changes. */
-  function parseRangeFromLink(linkText, href) {
-    var textMatch = String(linkText || "").match(/\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i);
-    if (textMatch) {
-      var start = parseInt(textMatch[1], 10);
-      return { start: start, end: textMatch[2] ? parseInt(textMatch[2], 10) : start };
-    }
-    var hash = String(href || "").split("#")[1] || "";
-    var anchor = hash.match(/R(\d+)(?:-R(\d+))?$/);
-    if (anchor) {
-      var from = parseInt(anchor[1], 10);
-      return { start: from, end: anchor[2] ? parseInt(anchor[2], 10) : from };
-    }
-    return { start: 1, end: Infinity, wholeFile: true };
-  }
-
-  function parseGuideBody(body) {
-    var metaTexts = metadataBlocks(body, "semantic-analysis");
-    var meta = null;
-    var errors = [];
-    if (metaTexts.length > 1) errors.push("Multiple Guide metadata blocks in one post");
-    if (metaTexts.length) {
-      var parsed = parseXml(metaTexts[0], "semantic-analysis");
-      if (parsed.error) errors.push(parsed.error);
-      else meta = parsed.root;
-    }
-    var metaByTitle = {};
-    var commit = null;
-    if (meta) {
-      commit = meta.getAttribute("commit");
-      var metaBlocks = meta.querySelectorAll("block");
-      for (var i = 0; i < metaBlocks.length; i++) {
-        var refs = [];
-        var diffs = metaBlocks[i].querySelectorAll("diff");
-        for (var j = 0; j < diffs.length; j++) {
-          refs.push({
-            file: diffs[j].getAttribute("file"),
-            start: parseInt(diffs[j].getAttribute("start"), 10),
-            end: parseInt(diffs[j].getAttribute("end"), 10),
-          });
-        }
-        metaByTitle[normalizeTitle(metaBlocks[i].getAttribute("title"))] = refs;
-      }
-    }
-    var blocks = [];
-    var currentChapter = "";
+  /* ---------- Markdown ----------
+     Posts are read from their Markdown source (GitHub's comment JSON
+     carries it), never from rendered HTML. Only what Guides and Assets use
+     is understood: ATX headings, paragraphs, list items, links, images and
+     <img>/<video> tags. Fenced code, HTML comments and <details> sections
+     (collapsed extras, old metadata) are skipped. As on GitHub, such a
+     section starts only at the beginning of a line: one mentioned in text
+     or in `code` is text. */
+  function markdownBlocks(markdown) {
+    var lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+    var out = [];
     var current = null;
-    var elements = sectionElements(body, "guide", "h3, h4, p, ul, ol");
-    for (var k = 0; k < elements.length; k++) {
-      var el = elements[k];
-      var tag = el.tagName.toLowerCase();
-      if (tag === "h2") { current = null; continue; }
-      if (tag === "h3") { currentChapter = text(el); current = null; }
-      else if (tag === "h4") {
-        current = {
-          title: text(el),
-          chapter: currentChapter,
-          descriptionParts: [],
-          refs: (metaByTitle[normalizeTitle(text(el))] || []).slice(),
-        };
-        blocks.push(current);
-      } else if (tag === "p" && current) {
-        if (el.closest("li")) continue;
-        var para = text(el);
-        if (para && !/^changes:?$/i.test(para)) current.descriptionParts.push(para);
-      } else if ((tag === "ul" || tag === "ol") && current) {
-        var links = el.querySelectorAll("a[href]");
-        for (var m = 0; m < links.length; m++) {
-          if (current.refs.length) continue;
-          var href = links[m].getAttribute("href") || "";
-          var range = parseRangeFromLink(text(links[m]), href);
-          // A link without lines is a whole-file reference only when it
-          // points into the PR's diff or at a file: not "[docs](https://…)".
-          if (range.wholeFile && !/\/pull\/\d+\/(files|changes)\b|\/blob\//.test(href)) continue;
-          var label = text(links[m]).split("\u00B7")[0].trim();
-          // A file name (pricing.ts, src/x, Makefile), not prose like "see the docs".
-          if (!label || (/\s/.test(label) && !/\.[A-Za-z0-9]+$|\//.test(label))) continue;
-          current.refs.push({ file: label, start: range.start, end: range.end, fromLink: true });
+    var fence = null;
+    var details = 0;
+    var comment = false;
+    function flush() { if (current) out.push(current); current = null; }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (fence) {
+        var close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+        if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+        continue;
+      }
+      if (comment) { comment = line.indexOf("-->") === -1; continue; }
+      if (/^ {0,3}<!--/.test(line)) { flush(); comment = line.indexOf("-->") === -1; continue; }
+      var open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (open) { flush(); fence = open[1]; continue; }
+      if (details || /^ {0,3}<details\b/i.test(line)) {
+        flush();
+        // Nested sections count; tags in `code` do not.
+        var tags = line.replace(/`+[^`]*`+/g, "");
+        details = Math.max(0, details + (tags.match(/<details\b/gi) || []).length - (tags.match(/<\/details>/gi) || []).length);
+        continue;
+      }
+      var heading = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/.exec(line);
+      if (heading) { flush(); out.push({ type: "heading", level: heading[1].length, text: heading[2] || "" }); continue; }
+      if (/^\s*$/.test(line) || /^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); continue; }
+      var item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+      if (item) { flush(); current = { type: "item", text: item[1] }; continue; }
+      var content = line.replace(/^\s*>\s?/, "").trim();
+      if (current) current.text += "\n" + content;
+      else current = { type: "para", text: content };
+    }
+    flush();
+    return out;
+  }
+
+  /* The blocks of a post's "## <title>" section, up to the next "##";
+     the whole post when it has no such heading (.hasHeading says which). */
+  function section(blocks, title) {
+    var scoped = blocks.some(function (b) { return b.type === "heading" && b.level === 2 && normalizeTitle(plain(b.text)) === title; });
+    var inside = false;
+    var out = !scoped ? blocks.slice() : blocks.filter(function (b) {
+      if (b.type === "heading" && b.level <= 2) inside = b.level === 2 && normalizeTitle(plain(b.text)) === title;
+      return inside;
+    });
+    out.hasHeading = scoped;
+    return out;
+  }
+
+  var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: "\u00a0" };
+  function decodeEntities(value) {
+    return String(value || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, function (all, name) {
+      if (name[0] === "#") {
+        var code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+        return code ? String.fromCodePoint(code) : all;
+      }
+      return ENTITIES[name.toLowerCase()] || all;
+    });
+  }
+
+  var IMAGE_RE = /!\[((?:\\.|[^\]\\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+  var LINK_RE = /\[((?:\\.|[^[\]\\]|\[(?:\\.|[^\]\\])*\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+
+  /* Inline Markdown as plain text: link and image text, code without its
+     backticks, no emphasis markers or tags. */
+  function plain(value, keepSpaces) {
+    var out = decodeEntities(String(value || "")
+      .replace(IMAGE_RE, "$1")
+      .replace(LINK_RE, "$1")
+      .replace(/<\/?[a-z][^>]*>/gi, "")
+      .replace(/(`+)([\s\S]*?)\1/g, "$2")
+      .replace(/(\*\*|__|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
+      .replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, "$1"));
+    // keepSpaces: a piece of a longer text (its edges are word gaps).
+    return keepSpaces ? out.replace(/\s+/g, " ") : out.replace(/\s+/g, " ").trim();
+  }
+
+  function attributes(tag) {
+    var out = {};
+    var re = /([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+    var m;
+    while ((m = re.exec(tag))) out[m[1].toLowerCase()] = decodeEntities(m[2] != null ? m[2] : m[3] != null ? m[3] : m[4]);
+    return out;
+  }
+
+  /* Links, images and <img>/<video> tags of a block, in order. A link
+     around an image is that image; a paragraph that is only a URL is a
+     link to it (GitHub embeds such uploads). */
+  function inlineItems(textValue) {
+    var found = [];
+    var m;
+    // Own instances: plain() uses the shared ones (and resets them).
+    var images = new RegExp(IMAGE_RE.source, "g");
+    var links = new RegExp(LINK_RE.source, "g");
+    while ((m = images.exec(textValue))) found.push({ at: m.index, kind: "img", src: m[2], title: plain(m[1]) });
+    while ((m = links.exec(textValue))) {
+      if (textValue[m.index - 1] === "!") continue;
+      if (/!\[|<img\b|<video\b/i.test(m[1])) continue;
+      found.push({ at: m.index, kind: "a", src: m[2], title: plain(m[1]) });
+    }
+    var tagRe = /<(img|video|source)\b[^>]*>/gi;
+    while ((m = tagRe.exec(textValue))) {
+      var attrs = attributes(m[0]);
+      if (!attrs.src) continue;
+      found.push({ at: m.index, kind: m[1].toLowerCase() === "img" ? "img" : "video", src: attrs.src, title: attrs.alt || attrs.title || "" });
+    }
+    var bare = /^<?(https?:\/\/[^\s<>]+?)>?$/.exec(textValue.trim());
+    if (bare && !found.length) found.push({ at: 0, kind: "url", src: bare[1], title: "" });
+    found.forEach(function (f) { f.src = decodeEntities(f.src); });
+    return found.sort(function (x, y) { return x.at - y.at; });
+  }
+
+  /* ---------- Guide ----------
+     ## Guide, ### chapters, #### blocks; a block's paragraphs describe it
+     and its list of links ("Changes:") points into the diff. A link's
+     #diff-<sha256 of the path>R8-R20 anchor (GitHub's own Files changed
+     link) names the file and range exactly; without one, the link text
+     ("pricing.ts · lines 8–20") does. A "Guide for commit <sha>" line
+     records the commit the Guide was written for. */
+  var ANCHOR_RE = /#diff-([0-9a-f]{64})(?:([LR])(\d+)(?:-([LR])(\d+))?)?$/i;
+  var COMMIT_RE = /^(?:<sub>\s*)?guide (?:for|written for) commit\s+`?([0-9a-f]{7,40})\b/i;
+
+  function refFromLink(linkText, href) {
+    var anchor = ANCHOR_RE.exec(href);
+    var label = plain(linkText).split("\u00B7")[0].trim();
+    var range = null;
+    if (anchor && anchor[3]) {
+      var start = parseInt(anchor[3], 10);
+      var end = anchor[5] ? parseInt(anchor[5], 10) : start;
+      var old = anchor[2].toUpperCase() === "L" && (!anchor[4] || anchor[4].toUpperCase() === "L");
+      range = { start: Math.min(start, end), end: Math.max(start, end), side: old ? "old" : "new" };
+    } else {
+      var textMatch = plain(linkText).match(/\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i);
+      if (textMatch) {
+        var from = parseInt(textMatch[1], 10);
+        range = { start: from, end: textMatch[2] ? parseInt(textMatch[2], 10) : from, side: "new" };
+      }
+    }
+    if (!anchor) {
+      // Without an anchor: a link without lines must point into the PR's
+      // diff or at a file, and the text must name a file (pricing.ts,
+      // src/x, Makefile), not prose like "see the docs".
+      if (!range && !/\/pull\/\d+\/(files|changes)\b|\/blob\//.test(href)) return null;
+      if (!label || (/\s/.test(label) && !/\.[A-Za-z0-9]+$|\//.test(label))) return null;
+    }
+    var ref = range || { start: 1, end: Infinity, side: "new", wholeFile: true };
+    ref.file = label;
+    ref.anchor = anchor ? anchor[1].toLowerCase() : null;
+    ref.fromLink = true;
+    return ref;
+  }
+
+  function parseGuide(blocksAll) {
+    var elements = section(blocksAll, "guide");
+    var blocks = [];
+    var chapter = "";
+    var current = null;
+    var commit = null;
+    elements.forEach(function (b) {
+      if (b.type === "heading") {
+        if (b.level <= 2) { current = null; chapter = ""; }
+        else if (b.level === 3) { chapter = plain(b.text); current = null; }
+        else if (b.level === 4) {
+          current = { title: plain(b.text), chapter: chapter, descriptionParts: [], refs: [] };
+          blocks.push(current);
         }
+        return;
       }
-    }
-    if (!blocks.length && meta) {
-      var allMeta = meta.querySelectorAll("block");
-      for (var n = 0; n < allMeta.length; n++) {
-        blocks.push({
-          title: allMeta[n].getAttribute("title") || "Untitled block",
-          chapter: "",
-          descriptionParts: [],
-          refs: metaByTitle[normalizeTitle(allMeta[n].getAttribute("title"))] || [],
+      var commitLine = COMMIT_RE.exec(b.text.trim());
+      if (commitLine) { commit = commitLine[1].toLowerCase(); return; }
+      if (!current) return;
+      var links = inlineItems(b.text).filter(function (f) { return f.kind === "a"; });
+      if (b.type === "item") {
+        links.forEach(function (link) {
+          var ref = refFromLink(link.title, link.src);
+          if (ref) current.refs.push(ref);
         });
+      } else {
+        // Prose: its description; a link with a diff anchor counts too.
+        links.forEach(function (link) {
+          if (!ANCHOR_RE.test(link.src)) return;
+          var ref = refFromLink(link.title, link.src);
+          if (ref) current.refs.push(ref);
+        });
+        var para = b.text.replace(/\s*\n\s*/g, " ").trim();
+        if (para && !/^changes:?$/i.test(plain(para))) current.descriptionParts.push(para);
       }
-    }
+    });
     blocks.forEach(function (block) {
       block.description = block.descriptionParts.join("\n\n");
       delete block.descriptionParts;
       block.refs = block.refs.filter(function (ref) {
-        return ref.file && ref.start >= 1 && ref.end >= ref.start;
+        return (ref.file || ref.anchor) && ref.start >= 1 && ref.end >= ref.start;
       });
     });
-    var present = elements.hasHeading || !!meta || blocks.length > 0;
-    if (!present) return null;
-    var valid = blocks.length > 0 && blocks.some(function (b) { return b.refs.length > 0; });
-    if (errors.length) valid = false;
-    if (!valid && !errors.length) errors.push("Guide has no block with a resolvable diff reference");
+    if (!elements.hasHeading && !blocks.length) return null;
+    var errors = [];
+    var valid = blocks.some(function (b) { return b.refs.length > 0; });
+    if (!valid) errors.push(blocks.length ? "Guide has no block with a resolvable diff reference" : "Guide has no blocks");
     return { type: "guide", present: true, valid: valid, errors: errors, commit: commit, blocks: blocks };
   }
+
+  /* ---------- Assets ----------
+     ## Assets, ### groups; images, videos and links to files, each
+     captioned by the paragraph after it. */
   var KIND_BY_EXT = {
     png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image",
     svg: "image", avif: "image", mp4: "video", webm: "video", mov: "video",
     html: "html", htm: "html", md: "markdown", markdown: "markdown",
     pdf: "pdf", txt: "text", log: "text", json: "text",
   };
+  var FILE_RE = /\.(png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|html?|md|markdown|pdf|txt|log|json|zip)([?#]|$)/i;
+  var UPLOAD_RE = /^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/;
 
-  function inferAssetKind(src, explicit) {
-    if (explicit && explicit !== "file") return String(explicit).toLowerCase();
+  function inferAssetKind(src) {
     var clean = String(src || "").split(/[?#]/)[0];
     var match = clean.match(/\.([a-z0-9]+)$/i);
     if (match && KIND_BY_EXT[match[1].toLowerCase()]) return KIND_BY_EXT[match[1].toLowerCase()];
@@ -186,96 +257,49 @@
     return parts[parts.length - 1] || src;
   }
 
-  function parseAssetsBody(body) {
-    var metaTexts = metadataBlocks(body, "assets");
-    var errors = [];
-    var metaBySrc = {};
-    if (metaTexts.length > 1) errors.push("Multiple Assets metadata blocks in one post");
-    if (metaTexts.length) {
-      var parsed = parseXml(metaTexts[0], "assets");
-      if (parsed.error) errors.push(parsed.error);
-      else {
-        var nodes = parsed.root.querySelectorAll("asset");
-        for (var i = 0; i < nodes.length; i++) {
-          metaBySrc[nodes[i].getAttribute("src")] = {
-            type: nodes[i].getAttribute("type"),
-            title: nodes[i].getAttribute("title"),
-            caption: nodes[i].getAttribute("caption"),
-            loop: nodes[i].getAttribute("loop") === "true",
-            id: nodes[i].getAttribute("id"),
-          };
-        }
-      }
-    }
+  function parseAssets(blocksAll) {
+    var elements = section(blocksAll, "assets");
+    // Assets are only a comment type when the post declares itself as
+    // one: a stray image in a normal comment must not create a tab.
+    if (!elements.hasHeading) return null;
     var assets = [];
     var seen = {};
     var group = "";
-    function addAsset(src, title, fromElement) {
-      if (!src || seen[src]) return null;
-      if (/^#/.test(src)) return null;
-      var kind = inferAssetKind(src, null);
-      // An embedded <img>/<video> says what it is even when the URL has no
-      // extension (camo proxies, user-attachments uploads).
-      if (kind === "other" && fromElement === "img") kind = "image";
-      if (kind === "other" && fromElement === "video") kind = "video";
-      var meta = metaBySrc[src];
-      if (meta && meta.type) kind = inferAssetKind(src, meta.type);
-      if (fromElement === "a" && kind === "other" && !meta) {
-        // Ordinary prose links are not assets unless the file type is known
-        // or metadata names them.
-        if (!/\.(png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|html?|md|markdown|pdf|txt|log|json|zip)([?#]|$)/i.test(src)) return null;
-      }
+    function add(found) {
+      var src = found.src;
+      if (!src || seen[src] || /^#/.test(src)) return;
+      var kind = inferAssetKind(src);
+      // An embedded image or video says what it is even when the URL has
+      // no extension (camo proxies, user-attachments uploads); a bare
+      // upload URL on its own line is a video (GitHub writes images as
+      // <img> tags).
+      if (kind === "other" && found.kind === "img") kind = "image";
+      if (kind === "other" && (found.kind === "video" || (found.kind === "url" && UPLOAD_RE.test(src)))) kind = "video";
+      // Ordinary links are assets only when the file type is known.
+      if ((found.kind === "a" || found.kind === "url") && kind === "other" && !FILE_RE.test(src)) return;
       seen[src] = true;
-      var asset = {
-        src: src,
-        title: (meta && meta.title) || title || basename(src),
-        caption: (meta && meta.caption) || "",
-        kind: kind,
-        group: group,
-        id: (meta && meta.id) || null,
-        loop: !!(meta && meta.loop),
-      };
-      assets.push(asset);
-      return asset;
+      assets.push({ src: src, title: found.title || basename(src), caption: "", kind: kind, group: group, id: null, loop: false });
     }
-    var elements = sectionElements(body, "assets", "h3, img, video, source, a, p");
-    for (var k = 0; k < elements.length; k++) {
-      var el = elements[k];
-      var tag = el.tagName.toLowerCase();
-      if (tag === "h2") { group = ""; continue; }
-      if (tag === "h3") group = text(el);
-      else if (tag === "img") {
-        // Metadata may name the original URL GitHub rewrote to camo.
-        var canonical = el.getAttribute("data-canonical-src");
-        if (canonical && metaBySrc[canonical] && !metaBySrc[el.getAttribute("src")]) metaBySrc[el.getAttribute("src")] = metaBySrc[canonical];
-        addAsset(el.getAttribute("src"), el.getAttribute("alt"), "img");
+    elements.forEach(function (b) {
+      if (b.type === "heading") {
+        if (b.level <= 2) group = "";
+        else if (b.level === 3) group = plain(b.text);
+        return;
       }
-      else if (tag === "video") addAsset(el.getAttribute("src"), el.getAttribute("title"), "video");
-      else if (tag === "source") addAsset(el.getAttribute("src"), null, "video");
-      // A link around an image or video is that media (GitHub wraps
-      // images in a link to their blob page): the media itself counts.
-      else if (tag === "a" && !el.querySelector("img, video")) addAsset(el.getAttribute("href"), text(el), "a");
-      else if (tag === "p") {
-        if (!el.querySelector("img, video, a[href]") && assets.length) {
-          var last = assets[assets.length - 1];
-          if (last && !last.caption && text(el)) last.caption = text(el);
-        }
-      }
-    }
-    var present = elements.hasHeading || metaTexts.length > 0 || assets.length > 0;
-    // Assets are only a comment type when the post declares itself as one;
-    // a stray image in a normal comment must not create a tab.
-    if (!elements.hasHeading && !metaTexts.length) return null;
-    if (!present) return null;
+      var items = inlineItems(b.text);
+      if (items.length) { items.forEach(add); return; }
+      var last = assets[assets.length - 1];
+      var caption = plain(b.text);
+      if (last && !last.caption && caption) last.caption = caption;
+    });
     var valid = assets.length > 0;
-    if (errors.length) valid = false;
-    if (!valid && !errors.length) errors.push("Assets post contains no usable file reference");
-    return { type: "assets", present: true, valid: valid, errors: errors, assets: assets };
+    return { type: "assets", present: true, valid: valid, errors: valid ? [] : ["Assets post contains no usable file reference"], assets: assets };
   }
 
-  function parsePost(body) {
-    if (!body) return { guide: null, assets: null };
-    return { guide: parseGuideBody(body), assets: parseAssetsBody(body) };
+  /* A post's Guide and Assets, from its Markdown source. */
+  function parsePost(markdown) {
+    var blocks = markdownBlocks(markdown);
+    return { guide: parseGuide(blocks), assets: parseAssets(blocks) };
   }
 
   /* posts: parsed posts in timeline order, each with trusted/order fields.
@@ -286,7 +310,8 @@
       return post[type] && post[type].present && post.trusted;
     });
     var valid = candidates.filter(function (post) { return post[type].valid; });
-    if (!valid.length) return { active: null, superseded: [], warning: null };
+    // None usable: the newest broken one says why (for the empty state).
+    if (!valid.length) return { active: null, superseded: [], warning: candidates[candidates.length - 1] || null };
     var active = valid[valid.length - 1];
     var warning = null;
     candidates.forEach(function (post) {
@@ -401,7 +426,13 @@
 
   /* Match a Guide ref to a diff file: exact path, then unique suffix, then
      unique basename (Markdown links usually name just the file). */
+  /* The diff file a reference names: by its anchor (the SHA-256 of the
+     path, see anchorFiles), else by path, path suffix or unique name. */
   function resolveRefFile(files, ref) {
+    if (ref.anchor) {
+      var anchored = files.filter(function (f) { return f.anchor === ref.anchor; });
+      if (anchored.length) return anchored[0];
+    }
     var want = String(ref.file || "").replace(/^\.?\//, "");
     var exact = files.filter(function (f) { return f.path === want; });
     if (exact.length) return exact[0];
@@ -416,28 +447,46 @@
      so it takes the number of the next line in its hunk (or the previous one
      at a hunk's end): "-old / +new" at line 22 both belong to line 22.
      A removed file is addressed by its old-side numbers. */
-  function claimRange(file, start, end) {
+  /* The line indexes of file within start–end: new-file line numbers, or
+     old ones (side "old", and always for a removed file). Lines without a
+     number on that side (removed lines in a new-side range, and the other
+     way round) take the nearest numbered line of their hunk. */
+  function claimRange(file, start, end, side) {
     var lines = file.lines;
-    var removed = file.status === "removed";
+    var key = side === "old" || file.status === "removed" ? "oldLine" : "newLine";
     var picked = [];
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
-      var position = removed ? line.oldLine : line.newLine;
+      var position = line[key];
       if (position == null) {
         for (var j = i + 1; j < lines.length && lines[j].hunk === line.hunk; j++) {
-          if (lines[j].newLine != null) { position = lines[j].newLine; break; }
+          if (lines[j][key] != null) { position = lines[j][key]; break; }
         }
       }
       if (position == null) {
         for (var k = i - 1; k >= 0 && lines[k].hunk === line.hunk; k--) {
-          if (lines[k].newLine != null) { position = lines[k].newLine; break; }
+          if (lines[k][key] != null) { position = lines[k][key]; break; }
         }
       }
-      if (position == null) position = line.hunk.newStart;
+      if (position == null) position = key === "oldLine" ? line.hunk.oldStart : line.hunk.newStart;
       if (position >= start && position <= end) picked.push(i);
     }
     return picked;
   }
+
+  /* Gives each diff file its GitHub anchor: the hex SHA-256 of its path
+     (#diff-<anchor>R8-R20 in Files changed links). Resolves to files;
+     without Web Crypto, files keep no anchor (names still resolve). */
+  function anchorFiles(files, subtle) {
+    subtle = subtle || (root.crypto && root.crypto.subtle);
+    if (!subtle || typeof TextEncoder === "undefined") return Promise.resolve(files);
+    return Promise.all(files.map(function (file) {
+      return subtle.digest("SHA-256", new TextEncoder().encode(file.path)).then(function (hash) {
+        file.anchor = Array.prototype.map.call(new Uint8Array(hash), function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
+      });
+    })).then(function () { return files; }, function () { return files; });
+  }
+
 
   /* Group line indexes into display segments, padding changed lines with
      `context` unchanged lines inside the same hunk. */
@@ -515,7 +564,7 @@
           var file = resolveRefFile(files, ref);
           if (!file) return { ref: ref, file: null, indexes: [] };
           referenced[file.index] = true;
-          var indexes = claimRange(file, ref.start, ref.end);
+          var indexes = claimRange(file, ref.start, ref.end, ref.side);
           indexes.forEach(function (i) { if (isChange(file.lines[i])) claimed[file.index][i] = true; });
           return { ref: ref, file: file, indexes: indexes };
         }),
@@ -548,10 +597,11 @@
     segments: segments,
     fileGaps: fileGaps,
     planGuide: planGuide,
-    parseRangeFromLink: parseRangeFromLink,
     inferAssetKind: inferAssetKind,
-    parseGuideBody: parseGuideBody,
-    parseAssetsBody: parseAssetsBody,
+    markdownBlocks: markdownBlocks,
+    plain: plain,
+    refFromLink: refFromLink,
+    anchorFiles: anchorFiles,
     parsePost: parsePost,
     selectVersion: selectVersion,
   };

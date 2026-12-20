@@ -25,6 +25,11 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const PROMPT_TEMPLATE = path.join(__dirname, "guide-prompt.md");
+// The pr-review-guide skill owns the Guide format and the code that
+// numbers the diff and finishes the links: one place for both.
+const SKILL_DIR = path.join(__dirname, "..", ".agents", "skills", "pr-review-guide");
+const SKILL_MD = path.join(SKILL_DIR, "SKILL.md");
+const { annotateDiff, diffFiles, extractGuide, unquotePath } = require(path.join(SKILL_DIR, "scripts", "guide.js"));
 const AGENT_TIMEOUT_MS = 20 * 60 * 1000;
 const INLINE_DIFF_LIMIT = 120 * 1024;
 const SHORT_PROMPT = "Read .guided-pr/PROMPT.md and follow its instructions exactly. " +
@@ -215,114 +220,31 @@ function cancelJob() {
 }
 
 /* The PR diff with every line numbered: R<n> new file, L<n> old file. */
-function annotateDiff(diff) {
-  const out = [];
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("diff --git ")) { inHunk = false; out.push("", line); continue; }
-    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) { oldLine = +hunk[1]; newLine = +hunk[2]; inHunk = true; out.push(line); continue; }
-    if (!inHunk) { if (/^(---|\+\+\+|new file|deleted file|rename|Binary)/.test(line)) out.push(line); continue; }
-    if (line.startsWith("\\")) continue;
-    if (line.startsWith("+")) out.push(("R" + newLine++).padEnd(7) + "+ " + line.slice(1));
-    else if (line.startsWith("-")) out.push(("L" + oldLine++).padEnd(7) + "- " + line.slice(1));
-    else if (line.startsWith(" ")) { out.push(("R" + newLine).padEnd(7) + "  " + line.slice(1)); oldLine++; newLine++; }
-  }
-  return out.join("\n").trim() + "\n";
-}
-
-/* Files and their new-file line counts touched by the diff. */
-/* Git quotes paths with special or non-ASCII characters: "b/\303\274.md". */
-function unquotePath(value) {
-  if (!/^".*"$/.test(value)) return value;
-  const simple = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11 };
-  const bytes = [];
-  const inner = value.slice(1, -1);
-  for (let i = 0; i < inner.length; i++) {
-    if (inner[i] !== "\\") { bytes.push(...Buffer.from(inner[i], "utf8")); continue; }
-    const octal = inner.slice(i + 1).match(/^[0-7]{1,3}/);
-    if (octal) { bytes.push(parseInt(octal[0], 8)); i += octal[0].length; continue; }
-    const next = inner[++i];
-    bytes.push(simple[next] != null ? simple[next] : next.charCodeAt(0));
-  }
-  return Buffer.from(bytes).toString("utf8");
-}
-
-function diffFiles(diff) {
-  const files = {};
-  let current = null;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("diff --git ")) {
-      const rest = line.slice(11);
-      const quoted = rest.includes('"') && rest.match(/^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$/);
-      const plain = rest.match(/^a\/(.*) b\/(.*)$/);
-      const path = quoted ? unquotePath(quoted[2]).replace(/^b\//, "") : plain ? plain[2] : null;
-      current = path ? { path, maxNew: 0, maxOld: 0, removed: false } : null;
-      if (current) files[path] = current;
-      continue;
-    }
-    if (!current) continue;
-    if (line.startsWith("deleted file")) current.removed = true;
-    const hunk = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (hunk) {
-      current.maxOld = Math.max(current.maxOld, +hunk[1] + (hunk[2] === undefined ? 1 : +hunk[2]) - 1);
-      current.maxNew = Math.max(current.maxNew, +hunk[3] + (hunk[4] === undefined ? 1 : +hunk[4]) - 1);
-    }
-  }
-  return files;
-}
-
-/* Pull the Guide out of the agent's answer, normalise it, and check it
-   against the diff. Agents sometimes repeat the metadata after every block
-   or add closing remarks: all <block> entries are merged into one metadata
-   section at the end, and anything after the last one is dropped. */
-function extractGuide(output, headSha, files, toolId, model) {
-  let text = String(output || "").replace(/\r\n?/g, "\n");
-  const start = text.search(/^## Guide\s*$/m);
-  if (start === -1) throw new Error("The agent's answer has no \"## Guide\" heading.");
-  text = text.slice(start);
-
-  const metaRe = /(?:<details>\s*(?:<summary>[\s\S]*?<\/summary>)?\s*)?(?:```(?:xml)?\s*)?<semantic-analysis\b[^>]*>([\s\S]*?)<\/semantic-analysis>\s*(?:```\s*)?(?:<\/details>)?/g;
-  const blocks = [];
-  let lastEnd = -1;
-  let m;
-  while ((m = metaRe.exec(text))) {
-    (m[1].match(/<block\b[\s\S]*?<\/block>/g) || []).forEach((b) => blocks.push(b.trim()));
-    lastEnd = m.index + m[0].length;
-  }
-  if (lastEnd === -1) throw new Error("The agent's answer has no <semantic-analysis> metadata block.");
-  const visible = text.slice(0, lastEnd).replace(metaRe, "").replace(/\n{3,}/g, "\n\n").trim();
-  const guide = visible + "\n\n<details>\n<summary>Plugin metadata — Guide</summary>\n\n```xml\n" +
-    '<semantic-analysis version="1" commit="' + headSha + '" generator="' + toolId + '"' +
-    (model ? ' model="' + model + '"' : "") + '>\n' +
-    blocks.map((b) => "  " + b.replace(/\n\s*/g, "\n    ").replace(/\n    <\/block>$/, "\n  </block>")).join("\n") +
-    "\n</semantic-analysis>\n```\n\n</details>\n";
-
-  const warnings = [];
-  let valid = 0;
-  const diffRe = /<diff\s+file="([^"]+)"\s+start="(\d+)"\s+end="(\d+)"\s*\/>/g;
-  while ((m = diffRe.exec(guide))) {
-    const file = files[m[1]];
-    const s = +m[2];
-    const e = +m[3];
-    if (!file) { warnings.push(m[1] + " is not part of the diff"); continue; }
-    const max = file.removed ? file.maxOld : file.maxNew;
-    if (s < 1 || e < s) { warnings.push(m[1] + " has an invalid range " + s + "–" + e); continue; }
-    if (s > max) { warnings.push(m[1] + " range " + s + "–" + e + " starts after the last changed line"); continue; }
-    valid++;
-  }
-  if (!blocks.length || !valid) {
-    const error = new Error("The agent's Guide has no block with a usable line range.");
-    error.detail = warnings.join("\n");
-    throw error;
-  }
-  return { guide, warnings, blocks: blocks.length };
-}
-
 function fill(template, values) {
   return template.replace(/\{\{(\w+)\}\}/g, (all, key) => (values[key] != null ? String(values[key]) : all));
+}
+
+/* A "## <title>" section of a Markdown file, without its heading; "##"
+   lines inside code fences do not end it. */
+function markdownSection(text, title) {
+  const lines = text.split("\n");
+  const start = lines.indexOf("## " + title);
+  if (start === -1) throw new Error("No \"## " + title + "\" section");
+  let fence = null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    const mark = /^(```|~~~)/.exec(lines[i]);
+    if (mark && (!fence || mark[1] === fence)) fence = fence ? null : mark[1];
+    else if (!fence && /^## /.test(lines[i])) { end = i; break; }
+  }
+  return lines.slice(start + 1, end).join("\n").trim();
+}
+
+/* The agent's prompt: the run's details, then the Format section of the
+   pr-review-guide skill. */
+function guidePrompt(values) {
+  const format = markdownSection(fs.readFileSync(SKILL_MD, "utf8"), "Format");
+  return fill(fs.readFileSync(PROMPT_TEMPLATE, "utf8"), Object.assign({}, values, { format }));
 }
 
 /* ---------- jobs ---------- */
@@ -392,9 +314,9 @@ async function regenerate(message) {
   fs.writeFileSync(path.join(dir, "diff-annotated.txt"), annotated);
   const filesUrl = "https://github.com/" + repo + "/pull/" + number + "/files";
   const inline = annotated.length <= INLINE_DIFF_LIMIT;
-  const prompt = fill(fs.readFileSync(PROMPT_TEMPLATE, "utf8"), {
+  const prompt = guidePrompt({
     number, repo, title: info.title, url: info.url, headSha: info.headRefOid, filesUrl,
-    body: (info.body || "(no description)").replace(/<details>[\s\S]*?<\/details>/g, "").trim(),
+    body: (info.body || "(no description)").replace(/^ {0,3}<details\b[\s\S]*?<\/details>[^\n]*$/gim, "").trim(),
     diffNote: inline ? "It is also included below." : "It is too large to include here: read it from the file.",
     diffInline: inline ? "```diff\n" + annotated + "```" : "",
     previousGuide: previous ? "~~~\n" + previous.trim() + "\n~~~" : "There is no previous Guide.",
@@ -416,7 +338,7 @@ async function regenerate(message) {
   fs.writeFileSync(path.join(dir, "agent-output.md"), answer);
 
   progress("validate", "Checking the new Guide…");
-  const result = extractGuide(answer, info.headRefOid, diffFiles(diff), tool.id, model + " (" + effort + ")");
+  const result = extractGuide(answer, info.headRefOid, diffFiles(diff), tool.id, model + " (" + effort + ")", filesUrl);
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
@@ -425,7 +347,10 @@ async function regenerate(message) {
   try {
     posted = JSON.parse(await run(gh, ["api", "repos/" + repo + "/issues/" + number + "/comments", "-F", "body=@" + guideFile], { cwd: checkout }));
   } catch (e) { throw new Error(ghError(e)); }
-  send({ type: "done", commentUrl: posted.html_url, warnings: result.warnings, blocks: result.blocks });
+  // Lines in no block or in several: posted anyway, the Guide shows them.
+  const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
+  send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
+    coverage: { covered: result.coverage.covered, total: result.coverage.total } });
 }
 
 /* The agent gets no GitHub credentials: it only reads the checkout. */
@@ -547,4 +472,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };

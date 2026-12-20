@@ -30,8 +30,7 @@ const DIFF = [
   "",
 ].join("\n");
 
-const GUIDE = `<h2>Guide</h2><h4>Fee amount</h4><p>Fee rises.</p>
-<ul><li><a href="https://github.com/o/r/pull/7/files">pricing.ts · lines 1–5</a></li></ul>`;
+const GUIDE = "## Guide\n\n#### Fee amount\n\nFee rises.\n\n- [pricing.ts · lines 1–5](https://github.com/o/r/pull/7/files)\n";
 
 const HEAD = "2".repeat(40);
 
@@ -65,9 +64,7 @@ function fakeModel(w, comments, helperAvailable) {
 }
 
 function guideView(w, model) {
-  const body = w.document.createElement("div");
-  body.innerHTML = GUIDE;
-  const posts = [{ id: "issuecomment-1", order: 0, author: "octocat", association: "OWNER", trusted: true, body, ...w.GPTCore.parsePost(body) }];
+  const posts = [{ id: "issuecomment-1", order: 0, author: "octocat", association: "OWNER", trusted: true, ...w.GPTCore.parsePost(GUIDE) }];
   const selection = w.GPTCore.selectVersion(posts, "guide");
   const files = w.GPTCore.parseUnifiedDiff(DIFF);
   const view = w.GPTGuide.buildGuideView(w.document, selection, files, { headSha: HEAD, repoPath: "/o/r", prKey: "o/r/7", comments: model });

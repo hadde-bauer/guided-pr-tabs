@@ -17,15 +17,14 @@
     };
   }
 
-  /* Parsing is cached by the post's HTML: comments are reloaded whenever
-     the conversation changes. toBody makes the element only when the HTML
-     is new. */
+  /* Parsing is cached by the post's Markdown: comments are reloaded
+     whenever the conversation changes. */
   var parseCache = new Map();
-  function parseCached(html, toBody) {
-    if (parseCache.has(html)) return parseCache.get(html);
-    var parsed = Core.parsePost(toBody());
+  function parseCached(markdown) {
+    if (parseCache.has(markdown)) return parseCache.get(markdown);
+    var parsed = Core.parsePost(markdown);
     if (parseCache.size > 200) parseCache.clear();
-    parseCache.set(html, parsed);
+    parseCache.set(markdown, parsed);
     return parsed;
   }
 
@@ -64,8 +63,10 @@
     return doc.importNode(root, true);
   }
 
-  function makePost(doc, fields, html) {
-    var parsed = parseCached(html || "", function () { return htmlBody(doc, html); });
+  /* A post from GitHub's JSON: its fields, and its Guide and Assets read
+     from its Markdown source. */
+  function makePost(fields, markdown) {
+    var parsed = parseCached(String(markdown || ""));
     return {
       id: fields.id,
       author: fields.author || "",
@@ -80,16 +81,16 @@
 
   /* Comments from page_data/issue_comments, oldest first. The PR author is
      trusted like on the timeline ("Author"), whatever their repo role. */
-  function commentPosts(doc, items, prAuthor) {
+  function commentPosts(items, prAuthor) {
     return (items || []).filter(function (item) { return item && !item.isHidden; })
       .map(function (item) {
-        return makePost(doc, {
+        return makePost({
           id: "issuecomment-" + item.id,
           author: item.authorLogin,
           association: item.authorAssociation,
           trusted: isTrustedPost(item.authorAssociation, item.authorLogin, prAuthor),
           updatedAt: item.createdAt,
-        }, item.bodyHtml);
+        }, item.body);
       });
   }
 
@@ -108,14 +109,14 @@
      page_data/description. */
   function prData(header, description) {
     var pr = header && header.pullRequest;
-    if (!pr || !description || typeof description.bodyHtml !== "string") throw new Error("unexpected PR data");
+    if (!pr || !description || typeof description.body !== "string") throw new Error("unexpected PR data");
     var author = pr.author || {};
     var edit = description.editInformation;
     return {
       author: author.login || null,
       association: author.authorAssociation || null,
       refs: { baseBranch: pr.baseBranch || null, baseSha: pr.baseSha || null, headSha: pr.headSha || null },
-      descriptionHtml: description.bodyHtml,
+      description: description.body,
       descriptionUpdatedAt: (edit && edit.lastEditedAt) || null,
     };
   }
@@ -132,13 +133,13 @@
   }
 
   /* All posts of a PR (info: prData; commentItems: the issue_comments
-     JSON). The description comes first and is trusted (it is the PR
+     JSON, each with its Markdown "body"). The description comes first and is trusted (it is the PR
      author's); comments keep timeline order. */
-  function collectPosts(doc, info, commentItems) {
-    var description = makePost(doc, { id: "pr-description", isDescription: true, author: info.author,
-      association: info.association, trusted: true, updatedAt: info.descriptionUpdatedAt }, info.descriptionHtml);
+  function collectPosts(info, commentItems) {
+    var description = makePost({ id: "pr-description", isDescription: true, author: info.author,
+      association: info.association, trusted: true, updatedAt: info.descriptionUpdatedAt }, info.description);
     var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
-    var comments = commentPosts(doc, commentItems, info.author).sort(function (a, b) { return time(a) - time(b); });
+    var comments = commentPosts(commentItems, info.author).sort(function (a, b) { return time(a) - time(b); });
     return [description].concat(comments).map(function (post, i) { post.order = i; return post; });
   }
 
@@ -315,15 +316,18 @@
     return tab;
   }
 
+  /* The tab's counter; none (hidden) when count is null. */
   function setTabCount(tab, count) {
-    var value = String(count);
+    var value = count == null ? "" : String(count);
     var counter = tab.querySelector(".gpt-counter");
+    if (counter) counter.hidden = count == null;
     if (counter && counter.textContent !== value) {
       counter.textContent = value;
       if (counter.hasAttribute("title")) counter.setAttribute("title", value);
     }
     var hidden = tab.querySelector('[class*="VisuallyHidden"]');
-    if (hidden && hidden.textContent !== "\u00a0(" + value + ")") hidden.textContent = "\u00a0(" + value + ")";
+    var spoken = count == null ? "" : "\u00a0(" + value + ")";
+    if (hidden && hidden.textContent !== spoken) hidden.textContent = spoken;
   }
 
   /* The native tab to clone: one with a counter, so ours gets one too. */

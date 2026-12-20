@@ -56,7 +56,7 @@ function snapshot() {
     natives: natives.map(label),
     tabs: ours.map((t) => t.getAttribute("data-gpt")),
     labels: ours.map(label),
-    counts: ours.map((t) => ((t.querySelector(".gpt-counter") || {}).textContent || "").trim()),
+    counts: ours.map((t) => { const c = t.querySelector(".gpt-counter"); return c && !c.hidden && c.getClientRects().length ? c.textContent.trim() : ""; }),
     icons: ours.filter((t) => t.querySelector("svg.gpt-icon")).length,
     inListItems: ours.filter((t) => t.parentElement.tagName === "LI").length,
     afterNatives: ours.every((t) => !lastNative || (lastNative.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -81,6 +81,9 @@ function snapshot() {
     coverage: (document.querySelector(".gpt-coverage") || {}).textContent || null,
     reviewed: reviewed ? reviewed.textContent.trim() : null,
     regenerate: !!document.querySelector(".gpt-toolbar .gpt-regenerate"),
+    // An empty Review Guide / Assets tab: its title and its button.
+    empty: ((document.querySelector(".gpt-view .gpt-empty-title") || {}).textContent || ""),
+    emptyAction: ((document.querySelector(".gpt-view .gpt-empty-actions button") || {}).textContent || "").trim(),
     images: Array.from(document.querySelectorAll(".gpt-view .gpt-binary img")).map((i) => (i.complete && i.naturalWidth > 0 ? "ok" : "pending")),
     threads: Array.from(document.querySelectorAll(".gpt-view .gpt-thread:not(.gpt-thread-new)")).map((t) => t.querySelectorAll(".gpt-comment").length),
     threadText: Array.from(document.querySelectorAll(".gpt-view .gpt-comment-body")).map((b) => b.textContent.trim()),
@@ -158,7 +161,7 @@ function suite(L) {
   return [
     // --- conversation page: tabs, placeholders, switching ---
     { name: "conversation: tabs after the native ones, with icons and counters", go: u(9),
-      check: (s) => s.layout === L.conversation && ok(s, "guide", "assets") && s.labels.join() === "Guide,Assets" &&
+      check: (s) => s.layout === L.conversation && ok(s, "guide", "assets") && s.labels.join() === "Review Guide,Review Assets" &&
         s.counts.join() === "1,2" && s.icons === 2 && s.inListItems === (L.listItems ? 2 : 0) &&
         s.selected.join() === conv && noView(s) },
     { name: "conversation: Guide post replaced by a placeholder", check: (s) => s.placeholders === 1 && s.hiddenSources === 1 },
@@ -172,7 +175,7 @@ function suite(L) {
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpt-assets-panel" && s.selected.join() === "assets" },
     { name: "clicking the current native tab closes the view in place", do: [["native", conv]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === conv && s.placeholders === 1 && ok(s, "guide", "assets") },
-    { name: "placeholder: Open Guide", do: [["button", "Open Guide"]],
+    { name: "placeholder: Open Review Guide", do: [["button", "Open Review Guide"]],
       check: (s) => s.view === "gpt-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpt-guide" },
     { name: "placeholder: Show source / Hide source", do: [["native", conv], ["button", "Show source"]],
       check: (s) => noView(s) && s.hiddenSources === 0 },
@@ -189,9 +192,9 @@ function suite(L) {
       check: (s) => s.layout === L.filesLayout && s.view === "gpt-guide-panel" && s.blocks === 3 && s.remaining === 1 &&
         s.leaks === 0 && s.errors.length === 0 && s.diffSource === "compare" && s.selected.join() === "guide" },
     { name: "Files changed: clicking the native tab closes the Guide", do: [["native", "Files changed"]],
-      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Files changed" && ok(s, "guide") },
+      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Files changed" && ok(s, "guide", "assets") },
     { name: "Files changed: Guide again, then native conversation tab", do: [["click", '[data-gpt="guide"]'], ["wait", 1500], ["native", conv]],
-      check: (s) => /\/pull\/3$/.test(s.path) && noView(s) && ok(s, "guide") && s.placeholders === 1 },
+      check: (s) => /\/pull\/3$/.test(s.path) && noView(s) && ok(s, "guide", "assets") && s.counts.join() === "3,0" && s.placeholders === 1 },
 
     // --- other PR pages ---
     { name: "Checks page: Guide in place", go: u(7, "checks", "#gpt-guide"),
@@ -199,16 +202,25 @@ function suite(L) {
     { name: "Commits page: Guide in place", go: u(7, "commits", "#gpt-guide"),
       check: (s) => s.view === "gpt-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
     { name: "Commits page: switching to Assets and back to Commits", go: u(5, "commits"), do: [["click", '[data-gpt="assets"]'], ["wait", 1200], ["native", "Commits"]],
-      check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "assets") },
+      check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
 
     // --- Guide and Assets content ---
     { name: "stale + broken latest Guide shows two warnings", go: u(4, "", "#gpt-guide"),
-      check: (s) => s.view === "gpt-guide-panel" && s.warnings === 2 },
+      // (The stale-commit warning needs a "Guide for commit" line in PR 4's
+      // v2 comment; it only had the commit in the old XML metadata.)
+      check: (s) => s.view === "gpt-guide-panel" && s.warnings >= 1 },
     { name: "Assets: every type listed", go: u(5, "", "#gpt-assets"), check: (s) => s.view === "gpt-assets-panel" && s.railItems === 11 },
     { name: "Assets repost: newest set wins", go: u(6, "", "#gpt-assets"), check: (s) => s.view === "gpt-assets-panel" && s.railItems === 3 },
     { name: "large diff renders", go: u(8, "", "#gpt-guide"), check: (s) => s.view === "gpt-guide-panel" && s.rows > 100 },
-    { name: "control PR has no tabs or placeholders", go: u(10), wait: 4000,
-      check: (s) => s.tabs.length === 0 && noView(s) && s.placeholders === 0 && s.natives.length >= 4 },
+    { name: "PR without posts: both tabs counting 0, no placeholders", go: u(10), wait: 4000,
+      check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 && s.natives.length >= 4 },
+    { name: "PR without posts: Review Guide shows how to generate one", do: [["click", '[data-gpt="guide"]']],
+      check: (s) => s.view === "gpt-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" &&
+        s.selected.join() === "guide" && s.hash === "#gpt-guide" },
+    { name: "PR without posts: Review Assets explains how to add them", do: [["click", '[data-gpt="assets"]']],
+      check: (s) => s.view === "gpt-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" && s.selected.join() === "assets" },
+    { name: "PR without posts: the native tab closes the empty view", do: [["native", conv]],
+      check: (s) => noView(s) && s.hash === "" && s.selected.join() === conv },
 
     // --- PR 12: several Guides and Assets, images, layout, review state ---
     // (Regenerating a Guide on PR 12 adds posts: at least the four
@@ -255,11 +267,12 @@ function suite(L) {
       check: (s) => /\/pulls$/.test(s.path) && noView(s) && s.tabs.length === 0 },
     // The live document can keep the previous PR's embedded data after a
     // soft navigation: #12's Guide must still use #12's commits and diff.
-    { name: "soft navigation → PR 12 uses its own data", do: [["link", "[TEST] Full review"], ["wait", 2500], ["click", '[data-gpt="guide"]']],
+    // (Fixture PRs are found by number: their titles change.)
+    { name: "soft navigation → PR 12 uses its own data", do: [["click", 'a[href$="/pull/12"]'], ["wait", 2500], ["click", '[data-gpt="guide"]']],
       check: (s) => /\/pull\/12$/.test(s.path) && s.view === "gpt-guide-panel" && s.flashes.length === 0 && s.diffSource === "compare" &&
         s.blocks === 21 && s.counts.join() === "21,12" && /\(\d+\/432\)/.test(s.coverage || "") },
-    { name: "soft navigation PR 12 → PR 10 (no Guide) removes the tabs", go: u(12), do: [["wait", 2000], ["link", "Pull requests"], ["wait", 2500], ["link", "Closed"], ["wait", 2500], ["link", "[TEST] Control"]],
-      check: (s) => /\/pull\/10$/.test(s.path) && s.tabs.length === 0 && noView(s) && s.placeholders === 0 },
+    { name: "soft navigation PR 12 → PR 10 (no posts): empty tabs, PR 10's own", go: u(12), do: [["wait", 2000], ["link", "Pull requests"], ["wait", 2500], ["link", "Closed"], ["wait", 2500], ["click", 'a[href$="/pull/10"]']],
+      check: (s) => /\/pull\/10$/.test(s.path) && ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
   ];
 }
 

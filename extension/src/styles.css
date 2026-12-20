@@ -50,6 +50,13 @@
   border: 1px solid var(--borderColor-default, #d1d9e0); border-radius: 6px;
 }
 .gpt-blankslate p { margin: 0 0 12px; }
+.gpt-empty-state { padding: 40px 32px; margin-top: 16px; }
+.gpt-empty-state .gpt-empty-icon { width: 24px; height: 24px; margin-bottom: 8px; color: var(--fgColor-muted, #59636e); }
+.gpt-empty-title { margin: 0 0 4px; font-size: 20px; font-weight: 600; color: var(--fgColor-default, #1f2328); }
+.gpt-empty-state .gpt-empty-text { max-width: 560px; margin: 0 auto 16px; }
+.gpt-empty-state .gpt-flash { max-width: 560px; margin: 0 auto 16px; text-align: left; }
+.gpt-empty-actions { margin-bottom: 16px; }
+.gpt-empty-state .gpt-empty-hint { max-width: 560px; margin: 0 auto; font-size: 12px; }
 
 /* Buttons (Primer default button). */
 .gpt-button {

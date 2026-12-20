@@ -12,20 +12,18 @@ function win(html) {
   for (const f of ["core.js", "icons.js", "github.js"]) dom.window.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
   return dom.window;
 }
-function body(w, html) { const d = w.document.createElement("div"); d.innerHTML = html; return d; }
 
 test("only the ## Guide section makes blocks, even after other sections", () => {
   const w = win();
-  const post = w.GPTCore.parsePost(body(w, `<h2>Summary</h2><h4>Background</h4><ul><li><a href="x">notes.md</a></li></ul>
-    <h2>Guide</h2><h4>Real</h4><p>Why.</p><ul><li><a href="https://github.com/o/r/pull/7/files">pricing.ts · lines 1–3</a></li></ul>`));
+  const post = w.GPTCore.parsePost("## Summary\n\n#### Background\n\n- [notes.md](x)\n\n" +
+    "## Guide\n\n#### Real\n\nWhy.\n\n- [pricing.ts · lines 1–3](https://github.com/o/r/pull/7/files)\n");
   assert.deepEqual(Array.from(post.guide.blocks, (b) => b.title), ["Real"]);
 });
 
 test("file names without an extension are refs; prose links are not", () => {
   const w = win();
-  const post = w.GPTCore.parsePost(body(w, `<h2>Guide</h2><h4>Build</h4>
-    <ul><li><a href="https://github.com/o/r/pull/7/files">Makefile · lines 1–3</a></li></ul>
-    <h4>Docs</h4><ul><li><a href="https://example.com">see the docs</a></li></ul>`));
+  const post = w.GPTCore.parsePost("## Guide\n\n#### Build\n\n- [Makefile · lines 1–3](https://github.com/o/r/pull/7/files)\n\n" +
+    "#### Docs\n\n- [see the docs](https://example.com)\n");
   const [build, docs] = post.guide.blocks;
   assert.equal(build.refs[0].file, "Makefile");
   assert.equal(build.refs[0].start, 1);
@@ -34,7 +32,7 @@ test("file names without an extension are refs; prose links are not", () => {
 
 test("an image wrapped in a link is one asset, with its alt text", () => {
   const w = win();
-  const post = w.GPTCore.parsePost(body(w, `<h2>Assets</h2><p><a href="/o/r/blob/main/x.png"><img src="/o/r/raw/main/x.png" alt="Shot"></a></p>`));
+  const post = w.GPTCore.parsePost("## Assets\n\n[![Shot](/o/r/raw/main/x.png)](/o/r/blob/main/x.png)\n");
   assert.equal(post.assets.assets.length, 1);
   assert.equal(post.assets.assets[0].src, "/o/r/raw/main/x.png");
   assert.equal(post.assets.assets[0].title, "Shot");
@@ -97,9 +95,8 @@ test("the helper and the extension read the same file paths from a diff", () => 
 
 test("a prose link above Changes does not take a block's file reference", () => {
   const w = win();
-  const body = w.document.createElement("div");
-  body.innerHTML = "<h2>Guide</h2><h4>Fees</h4><p>Why.</p><ul><li>see <a href=\"https://example.com/docs\">docs</a></li></ul>" +
-    "<p>Changes:</p><ul><li><a href=\"https://github.com/o/r/pull/3/files#diff-abc\">pricing.ts</a></li></ul>";
+  const body = "## Guide\n\n#### Fees\n\nWhy.\n\n- see [docs](https://example.com/docs)\n\nChanges:\n\n" +
+    "- [pricing.ts](https://github.com/o/r/pull/3/files#diff-abc)\n";
   const refs = JSON.parse(JSON.stringify(w.GPTCore.parsePost(body).guide.blocks[0].refs));
   assert.equal(refs.length, 1);
   assert.equal(refs[0].file, "pricing.ts");

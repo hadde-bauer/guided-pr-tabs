@@ -1,6 +1,6 @@
 # guided-pr-tabs
 
-Browser extension that adds **Guide** and **Assets** tabs to pull requests,
+Browser extension that adds **Review Guide** and **Review Assets** tabs to pull requests,
 starting with GitHub and Firefox (Chrome and GitLab come later).
 
 ## How it works
@@ -19,8 +19,23 @@ Markdown-first PR descriptions or comments:
   download card for everything else.
 
 Without the extension both comments still read as normal, useful
-Markdown. A `<details>` block at the bottom carries the machine
-metadata (exact line ranges, head commit, asset types). Only posts
+Markdown, and the Markdown is all there is: no hidden metadata.
+
+- Guide: `## Guide`, `### Chapter`, `#### Block`, a few sentences, then
+  the block's changes as links to Files changed. A link's anchor
+  (`#diff-<sha256 of the path>R8-R20`, what GitHub's own line links use)
+  names the file and range exactly; without one, the link text
+  (`pricing.ts · lines 8–20`) does. A line `<sub>Guide for commit
+  <sha></sub>` lets the tab warn when the PR has moved on.
+- Assets: `## Assets`, `### Group`, then images, uploads (`<img>` tags,
+  bare upload URLs for videos) and links to files, each captioned by
+  the paragraph after it. The kind follows from the file extension.
+
+Posts are read from their Markdown source in GitHub's comment JSON,
+never from the rendered page. Both tabs are on every pull request: until
+there is a post, Review Guide offers **Generate Guide locally** (see below)
+and Review Assets shows how to post one; if the newest post is broken, the
+tab says why. Only posts
 whose GitHub badge is Author, Owner, Member, or Collaborator count,
 and the newest valid post wins per tab. See
 [sample/comments](sample/comments) for copy-paste drafts and
@@ -137,7 +152,20 @@ picks layouts, `GPT_ONLY=regex` picks scenarios, and `GPT_E2E_WRITE=1`
 also posts a review comment and a reply on PR #12 from the Guide and
 deletes them afterwards.
 
-Two project skills help agents maintain PR content:
-`/review-guide` posts a complete updated Guide for the current
-branch's PR, and `/review-asset` adds or replaces Assets by reposting
-the full asset set.
+Two agent skills in `.agents/skills/` maintain PR content:
+
+- `pr-review-guide` posts a complete, updated Review Guide for the
+  current branch's PR. Its `## Format` section is the Guide format
+  (every changed line in exactly one block), and `scripts/guide.js`
+  numbers the diff and finishes a draft: exact anchors, checked ranges,
+  the coverage check, the commit line. The local generation in the
+  extension uses both: the helper puts the Format section into its
+  prompt and finishes the agent's answer with the same code.
+- `pr-review-asset` adds, replaces or removes Assets by reposting the
+  full set; `scripts/assets.js check` checks a post.
+
+Each skill has a hook (Claude Code, `PreToolUse` on Bash) that runs its
+check on any `gh` command posting a Guide or Assets and blocks the post if
+the check fails. Claude Code finds the skills through the
+`.claude/skills/` symlinks; other agents read `.agents/skills/` directly
+and run the checks as the skills' steps say.

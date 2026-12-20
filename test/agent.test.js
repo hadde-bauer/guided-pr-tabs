@@ -25,14 +25,30 @@ const DIFF = [
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-test("annotateDiff numbers new lines with R and removed lines with L", () => {
+test("annotateDiff labels each line with the number a range uses for it", () => {
   const out = annotateDiff(DIFF);
   assert.match(out, /^R1 +  one$/m);
-  assert.match(out, /^L2 +- two$/m);
+  // A deletion counts with the line that follows it: "-two / +TWO" are line 2.
+  assert.match(out, /^R2 +- two$/m);
   assert.match(out, /^R2 +\+ TWO$/m);
   assert.match(out, /^R3 +\+ three$/m);
   assert.match(out, /^R4 +  four$/m);
+  // A removed file keeps its old numbers.
   assert.match(out, /^L1 +- gone$/m);
+  assert.match(out, /^@@ -1,3 \+1,4 @@$/m);
+});
+
+test("coverage: every changed line in exactly one block", () => {
+  const files = diffFiles(DIFF);
+  const guide = (ranges) => "## Guide\n\n### C\n\n" + ranges.map(([title, link]) => "#### " + title + "\n\nWhy.\n\nChanges:\n\n- [" + link + "](" + FILES_URL + ")\n").join("\n");
+  const partial = extractGuide(guide([["First", "src/a.ts · lines 1–2"], ["Second", "src/a.ts · lines 2–4"]]), SHA, files, "", "", FILES_URL).coverage;
+  assert.strictEqual(partial.total, 5);
+  assert.strictEqual(partial.covered, 3);
+  assert.deepStrictEqual(partial.unassigned, ["old.txt L1\u2013L2 in no block"]);
+  // Line 2 is the deleted "two" and the added "TWO": both in both blocks.
+  assert.deepStrictEqual(partial.overlaps, ["src/a.ts R2 in more than one block: \u00ABFirst\u00BB and \u00ABSecond\u00BB"]);
+  const full = extractGuide(guide([["First", "src/a.ts · line 2"], ["Second", "src/a.ts · line 3"], ["Gone", "old.txt"]]), SHA, files, "", "", FILES_URL).coverage;
+  assert.deepStrictEqual([full.covered, full.total, full.unassigned, full.overlaps], [5, 5, [], []]);
 });
 
 test("diffFiles knows each file's last changed line", () => {
@@ -42,7 +58,10 @@ test("diffFiles knows each file's last changed line", () => {
   assert.strictEqual(files["old.txt"].maxOld, 2);
 });
 
-test("extractGuide merges per-block metadata into one section and pins the commit", () => {
+const FILES_URL = "https://github.com/o/r/pull/7/files";
+const anchorOf = (p) => require("crypto").createHash("sha256").update(p).digest("hex");
+
+test("extractGuide completes the links: GitHub's diff anchor for file and range", () => {
   const answer = [
     "Sure! Here is the Guide.",
     "",
@@ -54,49 +73,64 @@ test("extractGuide merges per-block metadata into one section and pins the commi
     "",
     "Does things.",
     "",
-    "<details>",
-    "<summary>Plugin metadata — Guide</summary>",
+    "Changes:",
     "",
-    "```xml",
-    '<semantic-analysis version="1" commit="wrong">',
-    '  <block title="First">',
-    '    <diff file="src/a.ts" start="1" end="4"/>',
-    "  </block>",
-    "</semantic-analysis>",
-    "```",
-    "",
-    "</details>",
+    "- [src/a.ts · lines 1–4](" + FILES_URL + ")",
+    "- [a.ts · line 2](" + FILES_URL + ")",
     "",
     "#### Second",
     "",
     "Removes a file.",
     "",
+    "Changes:",
+    "",
+    "- [old.txt · lines 1–2](" + FILES_URL + ")",
+    "- [nope.txt · lines 1–2](" + FILES_URL + ")",
+    "- [src/a.ts](" + FILES_URL + ")",
+    "",
+    "<details>",
+    "<summary>Plugin metadata — Guide</summary>",
+    "",
     "```xml",
-    '<semantic-analysis version="1" commit="wrong">',
-    '  <block title="Second">',
-    '    <diff file="old.txt" start="1" end="2"/>',
-    '    <diff file="nope.txt" start="1" end="2"/>',
-    "  </block>",
-    "</semantic-analysis>",
+    '<semantic-analysis version="1" commit="wrong"></semantic-analysis>',
     "```",
     "",
-    "Let me know if you want changes!",
+    "</details>",
   ].join("\n");
-  const result = extractGuide(answer, SHA, diffFiles(DIFF), "claude");
+  const result = extractGuide(answer, SHA, diffFiles(DIFF), "claude", "haiku (low)", FILES_URL);
   assert.strictEqual(result.blocks, 2);
   assert.deepStrictEqual(result.warnings, ["nope.txt is not part of the diff"]);
   assert.ok(result.guide.startsWith("## Guide\n"));
-  assert.strictEqual((result.guide.match(/<details>/g) || []).length, 1);
-  assert.strictEqual((result.guide.match(/<semantic-analysis /g) || []).length, 1);
-  assert.match(result.guide, new RegExp('commit="' + SHA + '" generator="claude"'));
-  assert.ok(result.guide.indexOf("#### Second") < result.guide.indexOf("<details>"));
-  assert.doesNotMatch(result.guide, /Sure!|Let me know/);
+  assert.doesNotMatch(result.guide, /Sure!|<details>|semantic-analysis/);
+  const a = anchorOf("src/a.ts");
+  assert.ok(result.guide.includes("- [src/a.ts · lines 1–4](" + FILES_URL + "#diff-" + a + "R1-R4)"));
+  assert.ok(result.guide.includes("- [src/a.ts · line 2](" + FILES_URL + "#diff-" + a + "R2)"), "a unique file name resolves");
+  assert.ok(result.guide.includes("- [old.txt · lines 1–2](" + FILES_URL + "#diff-" + anchorOf("old.txt") + "L1-L2)"), "deleted: old lines");
+  assert.ok(result.guide.includes("- [src/a.ts](" + FILES_URL + "#diff-" + a + ")"), "a whole file");
+  assert.ok(result.guide.includes("- [nope.txt · lines 1–2](" + FILES_URL + ")"), "unknown files stay as written");
+  assert.ok(result.guide.trim().endsWith("<sub>Guide for commit " + SHA + " · claude, haiku (low)</sub>"));
 });
 
 test("extractGuide rejects answers without a Guide or usable ranges", () => {
   assert.throws(() => extractGuide("No guide here", SHA, diffFiles(DIFF), "claude"), /## Guide/);
-  const bad = "## Guide\n\n#### X\n\n```xml\n<semantic-analysis version=\"1\" commit=\"x\">\n<block title=\"X\"><diff file=\"src/a.ts\" start=\"50\" end=\"60\"/></block>\n</semantic-analysis>\n```\n";
-  assert.throws(() => extractGuide(bad, SHA, diffFiles(DIFF), "claude"), /usable line range/);
+  const bad = "## Guide\n\n#### X\n\nChanges:\n\n- [src/a.ts · lines 50–60](" + FILES_URL + ")\n";
+  assert.throws(() => extractGuide(bad, SHA, diffFiles(DIFF), "claude", null, FILES_URL), /usable line range/);
+});
+
+test("the extension reads what the helper writes", () => {
+  global.window = globalThis;
+  require("../extension/src/core.js");
+  const Core = globalThis.GPTCore;
+  const answer = "## Guide\n\n### Core\n\n#### First\n\nDoes `things`.\n\nChanges:\n\n- [src/a.ts · lines 2–3](" + FILES_URL + ")\n- [old.txt · lines 1–2](" + FILES_URL + ")\n";
+  const { guide } = extractGuide(answer, SHA, diffFiles(DIFF), "claude", null, FILES_URL);
+  const parsed = Core.parsePost(guide).guide;
+  assert.strictEqual(parsed.valid, true);
+  assert.strictEqual(parsed.commit, SHA);
+  assert.strictEqual(parsed.blocks[0].description, "Does `things`.");
+  assert.deepStrictEqual(parsed.blocks[0].refs.map((r) => [r.file, r.anchor, r.start, r.end, r.side]), [
+    ["src/a.ts", anchorOf("src/a.ts"), 2, 3, "new"],
+    ["old.txt", anchorOf("old.txt"), 1, 2, "old"],
+  ]);
 });
 
 test("the agent config: every offered model is runnable by the helper", () => {
@@ -154,8 +188,12 @@ test("each CLI runs isolated: the arguments that do it", () => {
   for (const id of ["codex", "grok", "opencode"]) assert.ok(TOOLS.find((t) => t.id === id).unsupported, id);
 });
 
-test("the Guide records which CLI and model wrote it", () => {
-  const answer = "## Guide\n\n#### X\n\nText.\n\n```xml\n<semantic-analysis version=\"1\" commit=\"x\">\n<block title=\"X\"><diff file=\"src/a.ts\" start=\"1\" end=\"4\"/></block>\n</semantic-analysis>\n```\n";
-  assert.match(extractGuide(answer, SHA, diffFiles(DIFF), "claude", "haiku").guide, /generator="claude" model="haiku">/);
-  assert.match(extractGuide(answer, SHA, diffFiles(DIFF), "agy", null).guide, /generator="agy">/);
+
+test("extractGuide keeps text that mentions a commit line or <details>", () => {
+  // PR 14's generated Guide lost a description that quoted the commit line.
+  const answer = "## Guide\n\n### C\n\n#### Commit line\n\n`COMMIT_RE` reads the `<sub>Guide for commit <sha></sub>` line; `<details>` sections are skipped.\n\nChanges:\n\n" +
+    "- [src/a.ts · lines 1–4](" + FILES_URL + ")\n\n<details>\n<summary>old</summary>\nx\n</details>\n\nGuide for commit 1234567\n";
+  const guide = extractGuide(answer, SHA, diffFiles(DIFF), "", "", FILES_URL).guide;
+  assert.match(guide, /`COMMIT_RE` reads the `<sub>Guide for commit <sha><\/sub>` line; `<details>` sections are skipped\./);
+  assert.doesNotMatch(guide, /<summary>|Guide for commit 1234567/);
 });
