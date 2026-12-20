@@ -33,7 +33,7 @@ const SKILL_DIR = path.join(__dirname, "..", ".agents", "skills", "pr-review-gui
 const SKILL_MD = path.join(SKILL_DIR, "SKILL.md");
 const { annotateDiff, diffFiles, extractGuide } = require(path.join(SKILL_DIR, "scripts", "guide.js"));
 // Where pull requests live, by the messages' "platform".
-const PLATFORMS = { github: require("./platforms/github.js") };
+const PLATFORMS = { github: require("./platforms/github.js"), gitlab: require("./platforms/gitlab.js") };
 const AGENT_TIMEOUT_MS = 20 * 60 * 1000;
 const INLINE_DIFF_LIMIT = 120 * 1024;
 const SHORT_PROMPT = "Read .guided-pr/PROMPT.md and follow its instructions exactly. " +
@@ -193,8 +193,9 @@ function run(bin, args, options) {
   options = options || {};
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
-      cwd: options.cwd, env: Object.assign({}, options.env || process.env, { GIT_TERMINAL_PROMPT: "0" }), stdio: ["ignore", "pipe", "pipe"], detached: true,
+      cwd: options.cwd, env: Object.assign({}, options.env || process.env, { GIT_TERMINAL_PROMPT: "0" }), stdio: [options.input != null ? "pipe" : "ignore", "pipe", "pipe"], detached: true,
     });
+    if (options.input != null) child.stdin.end(options.input);
     if (job) job.children.add(child);
     let out = "";
     let err = "";
@@ -306,14 +307,15 @@ async function regenerate(message) {
   progress("clone", "Cloning " + repo + "…");
   await run(git, auth.concat(["clone", "--quiet", "--filter=blob:none", "--no-checkout", platform.cloneUrl(repo), checkout]), { timeout: 10 * 60 * 1000 });
 
-  progress("checkout", "Checking out pull request #" + number + "…");
+  const terms = platform.terms || { pr: "pull request", ref: "#" };
+  progress("checkout", "Checking out " + terms.pr + " " + terms.ref + number + "…");
   await run(git, auth.concat(["fetch", "--quiet", "origin", platform.headRef(number)]), { cwd: checkout, timeout: 5 * 60 * 1000 });
   await run(git, ["checkout", "--quiet", "--detach", "FETCH_HEAD"], { cwd: checkout, timeout: 5 * 60 * 1000 });
 
-  progress("read", "Reading the pull request…");
+  progress("read", "Reading the " + terms.pr + "…");
   const info = await reading;
   const diff = info.diff;
-  if (!diff.trim()) throw new Error("The pull request has no changes.");
+  if (!diff.trim()) throw new Error("The " + terms.pr + " has no changes.");
   const previous = previousGuide(info.body, info.comments);
   stripAgentConfig(checkout);
 
@@ -516,6 +518,8 @@ function agentEnv() {
 
 async function reviewComments(message) {
   const { platform } = prTarget(message);
+  // GitLab: a reply or a new comment takes more than one call.
+  if (platform.review) return platform.review(run, requireBin(platform.cli), message);
   const args = platform.reviewArgs(message);
   const cli = requireBin(platform.cli);
   let out;

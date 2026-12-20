@@ -35,6 +35,8 @@
       number: match[2],
       page: match[3] === "diffs" ? "files" : (match[3] || "conversation"),
       key: "gitlab:" + (location.host || "") + "/" + project + "!" + match[2],
+      // The local helper serves several GitLab hosts: it gets the host too.
+      helperRepo: (location.host || "") + "/" + project,
       base: "/" + project + "/-/merge_requests/" + match[2],
     };
   }
@@ -638,9 +640,6 @@
     cli: "glab",
     terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
     anchors: ANCHORS,
-    // The local helper has no GitLab support yet: no Generate Guide, and
-    // line comments and replies link to GitLab.
-    helper: false,
     parsePrUrl: parsePrUrl,
     fetchPr: fetchPr,
     fetchComments: fetchComments,

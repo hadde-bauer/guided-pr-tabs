@@ -37,7 +37,7 @@ feature by feature.
 | Warning when the Guide is for an older commit | ✅ | ⚠️ |
 | Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ✅ |
 | Review threads under their lines | ✅ | ✅ |
-| Comment on a line and reply to threads (through the local helper) | ✅ | ⬜ |
+| Comment on a line and reply to threads (through the local helper) | ✅ | ✅ |
 
 ### Review Assets tab
 
@@ -51,13 +51,13 @@ feature by feature.
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Native helper, installed once with `native/install.sh` (Firefox) | ✅ | ⬜ |
-| Generate / Regenerate Guide dialog: CLI › model › effort, saved per repository | ✅ | ⬜ |
-| Live steps, the agent's current action, errors | ✅ | ⬜ |
-| Clone the PR, number the diff, check the ranges, one retry for leftover lines | ✅ | ⬜ |
-| Post the Guide as your comment (`gh` / `glab`), the tab reloads in place | ✅ | ⬜ |
-| Claude CLI (sandboxed, read-only) | ✅ | ⬜ |
-| Antigravity CLI (agy) and Muse CLI: isolation checked, full run not verified | ⚠️ | ⬜ |
+| Native helper, installed once with `native/install.sh` (Firefox) | ✅ | ✅ |
+| Generate / Regenerate Guide dialog: CLI › model › effort, saved per repository | ✅ | ✅ |
+| Live steps, the agent's current action, errors | ✅ | ✅ |
+| Clone the PR, number the diff, check the ranges, one retry for leftover lines | ✅ | ✅ |
+| Post the Guide as your comment (`gh` / `glab`), the tab reloads in place | ✅ | ✅ |
+| Claude CLI (sandboxed, read-only) | ✅ | ✅ |
+| Antigravity CLI (agy) and Muse CLI: isolation checked, full run not verified | ⚠️ | ⚠️ |
 | Codex, Grok, OpenCode: listed as untested, not offered | ⬜ | ⬜ |
 
 ### Agent skills
@@ -145,10 +145,10 @@ decides where the tabs and placeholders go.
 Inline review threads show under the lines they belong to, in both the
 Unified and Split layouts. Hover a diff line and click **+** to comment
 on it, or **Reply…** under a thread; ⌘/Ctrl+Enter sends, Esc cancels.
-Comments are posted with your `gh` login through the local helper (see
-below), so no token passes through the page. Without the helper the
-threads still show (public repositories), and the form links to the
-line in Files changed instead.
+Comments are posted with your `gh` or `glab` login through the local
+helper (see below), so no token passes through the page. Without the
+helper the threads still show (public repositories), and the form links
+to the line in Files changed (GitLab: Changes) instead.
 
 ## Install for testing
 
@@ -173,7 +173,7 @@ The Guide tab's **Regenerate Guide** button runs an agent CLI on your
 machine: it clones the PR into a temporary folder, asks the agent (Claude
 CLI with Haiku by default; agy or muse when installed) for a complete
 Guide, checks the line ranges against the diff, and posts it on the PR as
-your comment with `gh`. The dialog then closes and the Guide tab reloads
+your comment with `gh` (GitLab: `glab`). The dialog then closes and the Guide tab reloads
 in place. Browsers only let an extension start local programs through a
 registered native-messaging helper, so install it once:
 
@@ -197,8 +197,9 @@ repository; the last one is the default elsewhere. Brand icons:
 [Dashboard Icons](https://dashboardicons.com) (Apache-2.0,
 `extension/icons/brands/`).
 
-It needs `node`, an authenticated `gh` (`gh auth login`), and at least
-one agent CLI. The PR's description and code are untrusted input to the
+It needs `node`, an authenticated `gh` (`gh auth login`) for GitHub or
+`glab` for GitLab (`glab auth login --hostname <host>`, one login per
+GitLab host), and at least one agent CLI. The PR's description and code are untrusted input to the
 agent, so each CLI runs as isolated as it allows (checked with a probe
 that asks the agent to read outside the checkout, run a command and write
 a file):
@@ -215,7 +216,18 @@ and OpenCode (no sandbox) are not offered until that is verified. Before
 any agent runs, the helper also removes agent configuration from the
 checkout (every dot-entry except git's, `AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`, `opencode.json`, …) and symbolic links that lead out of it,
-and the agent gets no GitHub token.
+and the agent gets no GitHub or GitLab token.
+
+On GitLab the helper names a project with its host
+(`gitlab.example.com/group/sub/project`) and runs `glab` with
+`GITLAB_HOST` set to it. It clones over HTTPS (plain HTTP only for
+loopback hosts such as the local test instance) with `glab auth
+git-credential`, fetches `refs/merge-requests/<n>/head`, reads the MR,
+its raw diff, its notes and the project's members (for trust) through
+`glab api`, and posts the Guide as a note. A line comment becomes a
+discussion with a position at the MR's current diff refs (both line
+numbers for an unchanged line, from the MR's diff); a reply goes into the
+discussion of the note replied to.
 
 It still reads the PR's text, so a malicious PR could steer what the Guide
 says (and with muse, quote files from `/tmp` or `/etc`). Regenerate Guides

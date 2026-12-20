@@ -308,9 +308,10 @@ test("only notes that are posts count as live comments: diff and system notes ne
   assert.equal(fetches(), before);
 });
 
-test("without GitLab support in the helper: no Generate button, line comments link to GitLab", async () => {
+test("a platform the helper does not serve: no Generate button, line comments link to GitLab", async () => {
   const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#guide", { main: true });
-  assert.equal(G.helper, false);
+  // An adapter whose platform the helper does not serve.
+  G.helper = false;
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   assert.equal(doc.querySelector(".gpr-regenerate"), null);
   doc.querySelector(".gpr-view .gpr-add-comment").click();

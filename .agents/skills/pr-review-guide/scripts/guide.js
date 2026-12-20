@@ -303,10 +303,34 @@ function coverage(files, refs) {
   return { total, covered, unassigned, overlaps, overlapLines };
 }
 
+/* A GitLab merge request's Changes tab (…/-/merge_requests/N/diffs), as
+   opposed to GitHub's Files changed. */
+const GITLAB_DIFFS_RE = /\/-\/merge_requests\/\d+\/diffs$/;
+
+/* The link to a file and range in the PR's diff, as the platform's own
+   line links write it. GitHub: #diff-<sha256 of the path>R<start>-R<end>.
+   GitLab has no ranges: ?file_path=<path>#line_<sha1 of the path, 9
+   digits>_A<start> (an added line; _<old line> for others), the link
+   text giving the range. info: the file from diffFiles. */
+function diffLink(base, file, info, start, end) {
+  if (GITLAB_DIFFS_RE.test(base)) {
+    const link = base + "?file_path=" + encodeURIComponent(file);
+    if (start == null) return link;
+    const hash = crypto.createHash("sha1").update(file).digest("hex").slice(0, 9);
+    const row = info.lines.find((l) => (info.removed ? l.oldLine === start : l.newLine === start));
+    const id = info.removed ? String(start) : row && row.type !== "+" && row.oldLine != null ? String(row.oldLine) : "A" + start;
+    return link + "#line_" + hash + "_" + id;
+  }
+  const anchor = base + "#diff-" + crypto.createHash("sha256").update(file).digest("hex");
+  if (start == null) return anchor;
+  const side = info.removed ? "L" : "R";
+  return anchor + side + start + (end !== start ? "-" + side + end : "");
+}
+
 /* The agent's answer as the posted Guide: from "## Guide" on, with every
-   "Changes:" link rewritten to GitHub's own Files changed link for its
-   file and range (#diff-<sha256 of the path>R<start>-R<end>, the anchor the
-   extension reads), and a "Guide for commit" line. Ranges are checked
+   "Changes:" link rewritten to the platform's own diff link for its file
+   and range (diffLink: what the extension reads), and a "Guide for
+   commit" line. Ranges are checked
    against the diff, and the coverage of changed lines is measured; a
    Guide without one usable range is refused. files: diffFiles(diff). */
 function extractGuide(output, headSha, files, toolId, model, filesUrl) {
@@ -333,11 +357,10 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
     const name = label.split("\u00B7")[0].trim();
     const file = resolvePath(files, name);
     if (!file) { warnings.push(name + " is not part of the diff"); return all; }
-    const anchor = base + "#diff-" + crypto.createHash("sha256").update(file).digest("hex");
     const range = /\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i.exec(label);
     if (!range) {
       if (block) refs.push({ block, path: file, start: null, end: null });
-      return bullet + "[" + file + "](" + anchor + ")" + after;
+      return bullet + "[" + file + "](" + diffLink(base, file, files[file]) + ")" + after;
     }
     const s = +range[1];
     const e = range[2] ? +range[2] : s;
@@ -346,9 +369,8 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
     if (s < 1 || e < s) { warnings.push(file + " has an invalid range " + s + "\u2013" + e); return all; }
     if (s > max) { warnings.push(file + " range " + s + "\u2013" + e + " starts after the last changed line"); return all; }
     if (block) refs.push({ block, path: file, start: s, end: e });
-    const side = info.removed ? "L" : "R";
     return bullet + "[" + file + " \u00B7 " + (s === e ? "line " + s : "lines " + s + "\u2013" + e) + "](" +
-      anchor + side + s + (e !== s ? "-" + side + e : "") + ")" + after;
+      diffLink(base, file, info, s, e) + ")" + after;
   }).join("\n");
   if (!blocks || !refs.length) {
     const error = new Error("The agent's Guide has no block with a usable line range.");
@@ -484,7 +506,7 @@ function checkGuide(text, pr) {
   return problems;
 }
 
-module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide, checkGuide, pullRequest };
+module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, diffLink, extractGuide, checkGuide, pullRequest };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }
