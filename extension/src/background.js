@@ -1,14 +1,20 @@
-/* Background fetcher. GitHub's /pull/N.diff redirects to
-   patch-diff.githubusercontent.com, which sends no CORS headers, so a
-   content script cannot read it. Only these GitHub hosts are fetched. */
+/* Background fetcher. Some platform hosts send no CORS headers (GitHub's
+   /pull/N.diff redirects to patch-diff.githubusercontent.com), so a
+   content script cannot read them. Only the manifest's host permissions
+   are fetched, with cookies only for the page's own origin. */
 (function () {
   "use strict";
   var api = typeof browser !== "undefined" ? browser : chrome;
-  var ALLOWED = /^https:\/\/(github\.com|(patch-diff|raw|objects|private-user-images|user-images)\.githubusercontent\.com)\//;
+  var patterns = (api.runtime.getManifest().host_permissions || []).map(function (p) {
+    return "^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  });
+  var ALLOWED = patterns.length ? new RegExp(patterns.join("|")) : /$^/;
+
+  function originOf(url) { try { return new URL(url).origin; } catch (e) { return null; } }
 
   api.runtime.onMessage.addListener(function (message, sender, sendResponse) {
-    if (!message || message.type !== "gpt-fetch-text" || !ALLOWED.test(String(message.url))) return false;
-    var sameSite = /^https:\/\/github\.com\//.test(message.url);
+    if (!message || message.type !== "gpt-fetch-text" || !/^https:/.test(String(message.url)) || !ALLOWED.test(String(message.url))) return false;
+    var sameSite = !!sender && !!sender.url && originOf(sender.url) === originOf(message.url);
     fetch(message.url, { credentials: sameSite ? "include" : "omit" })
       .then(function (res) {
         return res.text().then(function (text) {
@@ -166,11 +172,9 @@
           activity: reply.step === job.state.step ? reply.activity || job.state.activity : reply.activity || null,
         });
       } else if (reply.type === "done") {
-        job.state = Object.assign({}, job.state, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks,
-          steps: stepsWith(job.state.steps, null), activity: null });
+        end(job, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks });
       } else if (reply.type === "error") {
-        job.state = Object.assign({}, job.state, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir,
-          steps: stepsWith(job.state.steps, null, true), activity: null });
+        end(job, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir });
       }
       broadcast(key);
       if (job.state.status !== "running") job.native.disconnect();
@@ -178,14 +182,21 @@
     job.native.onDisconnect.addListener(function (p) {
       if (job.state.status !== "running") return;
       var error = nativeError(p);
-      job.state = Object.assign({}, job.state, error && /no such|not found|No such native application/i.test(error)
+      end(job, error && /no such|not found|No such native application/i.test(error)
         ? Object.assign(notInstalled(error), { status: "error" })
-        : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null },
-      { steps: stepsWith(job.state.steps, null, true), activity: null });
+        : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null });
       broadcast(key);
     });
-    job.native.postMessage({ type: "regenerate", repo: message.repo, number: message.number, tool: choice.tool, model: choice.model, effort: choice.effort, label: choice.label });
+    job.native.postMessage({ type: "regenerate", platform: message.platform, repo: message.repo, number: message.number,
+      tool: choice.tool, model: choice.model, effort: choice.effort, label: choice.label });
     broadcast(key);
+  }
+
+  /* A job ends (fields: its final state): the running step ends with it,
+     marked failed if the job failed. */
+  function end(job, fields) {
+    job.state = Object.assign({}, job.state, fields,
+      { steps: stepsWith(job.state.steps, null, fields.status === "error"), activity: null });
   }
 
   /* The job's steps with step id now running: the one before it ends

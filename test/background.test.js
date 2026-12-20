@@ -16,6 +16,7 @@ function load(stored = {}) {
       onMessage: { addListener() {} },
       onConnect: { addListener: (fn) => { onConnect = fn; } },
       getURL: (p) => "moz-extension://x/" + p,
+      getManifest: () => ({ host_permissions: ["https://github.com/*"] }),
       connectNative: () => {
         const native = { sent: [], listeners: [], onMessage: { addListener: (fn) => native.listeners.push(fn) }, onDisconnect: { addListener() {} }, postMessage: (m) => native.sent.push(JSON.parse(JSON.stringify(m))), disconnect() {} };
         native.reply = (m) => native.listeners.forEach((fn) => fn(m));

@@ -221,24 +221,44 @@ function ignoredLines(lines, side, filePath) {
   return ignored;
 }
 /* The longest matching of equal items of a and b that keeps both orders
-   (a longest common subsequence), as [index in a, index in b] pairs. */
+   (a longest common subsequence), as [index in a, index in b] pairs.
+   Equal ends are matched directly (a re-indented file is one long run);
+   the table covers only the middle, and past MATCH_CELLS a greedy
+   in-order match stands in for it. */
+const MATCH_CELLS = 4000000;
 function matchInOrder(a, b) {
-  if (!a.length || !b.length) return [];
-  var table = [];
-  for (var x = 0; x <= a.length; x++) { table.push([]); for (var y = 0; y <= b.length; y++) table[x].push(0); }
-  for (x = a.length - 1; x >= 0; x--) {
-    for (y = b.length - 1; y >= 0; y--) {
-      table[x][y] = a[x] === b[y] ? table[x + 1][y + 1] + 1 : Math.max(table[x + 1][y], table[x][y + 1]);
+  var pairs = [];
+  var lo = 0;
+  var hiA = a.length;
+  var hiB = b.length;
+  while (lo < hiA && lo < hiB && a[lo] === b[lo]) { pairs.push([lo, lo]); lo++; }
+  var tail = [];
+  while (hiA > lo && hiB > lo && a[hiA - 1] === b[hiB - 1]) { hiA--; hiB--; tail.unshift([hiA, hiB]); }
+  var n = hiA - lo;
+  var m = hiB - lo;
+  if (n && m) {
+    if ((n + 1) * (m + 1) > MATCH_CELLS) {
+      var y0 = lo;
+      for (var g = lo; g < hiA; g++) {
+        for (var h = y0; h < hiB; h++) { if (a[g] === b[h]) { pairs.push([g, h]); y0 = h + 1; break; } }
+      }
+    } else {
+      var table = [];
+      for (var x = 0; x <= n; x++) table.push(new Int32Array(m + 1));
+      for (x = n - 1; x >= 0; x--) {
+        for (var y = m - 1; y >= 0; y--) {
+          table[x][y] = a[lo + x] === b[lo + y] ? table[x + 1][y + 1] + 1 : Math.max(table[x + 1][y], table[x][y + 1]);
+        }
+      }
+      x = 0; y = 0;
+      while (x < n && y < m) {
+        if (a[lo + x] === b[lo + y]) { pairs.push([lo + x, lo + y]); x++; y++; }
+        else if (table[x + 1][y] >= table[x][y + 1]) x++;
+        else y++;
+      }
     }
   }
-  var pairs = [];
-  x = 0; y = 0;
-  while (x < a.length && y < b.length) {
-    if (a[x] === b[y]) { pairs.push([x, y]); x++; y++; }
-    else if (table[x + 1][y] >= table[x][y + 1]) x++;
-    else y++;
-  }
-  return pairs;
+  return pairs.concat(tail);
 }
 function coverage(files, refs) {
   let total = 0;

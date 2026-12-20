@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Guided PR Tabs",
   "version": "0.2.0",
-  "description": "Adds Guide and Assets tabs to GitHub pull requests from Markdown-first PR comments.",
+  "description": "Adds Review Guide and Review Assets tabs to pull requests from Markdown-first PR comments.",
   "browser_specific_settings": {
     "gecko": {
       "id": "guided-pr-tabs@hadde-bauer.github.io",
@@ -53,8 +53,10 @@
       "js": [
         "src/core.js",
         "src/icons.js",
+        "src/ext.js",
         "src/github.js",
         "src/comments.js",
+        "src/tabs.js",
         "src/guide.js",
         "src/assets.js",
         "src/agent.js",

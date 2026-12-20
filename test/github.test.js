@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const fs = require("node:fs");
 const vm = require("node:vm");
+const { contentScripts } = require("./scripts.js");
 
 function loadScripts(window, files) {
   const context = vm.createContext(window);
@@ -46,13 +47,7 @@ const CONVERSATION_REACT = `<!doctype html><html><body>
 
 function makeWindow(html, url) {
   const dom = new JSDOM(html, { url });
-  return loadScripts(dom.window, [
-    "extension/src/core.js",
-    "extension/src/icons.js",
-    "extension/src/github.js",
-    "extension/src/guide.js",
-    "extension/src/assets.js",
-  ]);
+  return loadScripts(dom.window, contentScripts(["agent.js", "main.js"]));
 }
 
 test("tab nav is the PR navigation, never the comment editor tabs", () => {
@@ -195,7 +190,7 @@ function twoHunkView(w, refs, extra) {
   const files = w.GPTCore.parseUnifiedDiff(DIFF_TWO_HUNKS);
   const post = { author: "a", guide: { commit: "h".repeat(40), blocks: [{ title: "Both", chapter: "", description: "", refs }] } };
   return w.GPTGuide.buildGuideView(w.document, { active: post, warning: null }, files,
-    Object.assign({ headSha: "h".repeat(40), baseSha: "b".repeat(40), repoPath: "/o/r", prKey: "k" }, extra || {}));
+    Object.assign({ headSha: "h".repeat(40), baseSha: "b".repeat(40), pr: w.GPTGitHub.parsePrUrl(w.location), platform: w.GPTGitHub, prKey: "k" }, extra || {}));
 }
 
 test("fileGaps finds the unchanged stretches around and between hunks", () => {

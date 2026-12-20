@@ -1,17 +1,13 @@
 /* Guide tab: the PR's changes regrouped into the author's semantic blocks.
    Renders from the parsed unified diff (GPTCore.parseUnifiedDiff), so it
-   works on every PR page and does not depend on GitHub's virtualised diff
-   DOM. Each block shows its explanation next to its slice of the diff. */
+   works on every PR page and does not depend on the platform's diff DOM.
+   Each block shows its explanation next to its slice of the diff.
+   Registers the "guide" tab (tabs.js). */
 (function (root) {
   "use strict";
   var Core = root.GPTCore;
-
-  function el(doc, tag, cls, textValue) {
-    var node = doc.createElement(tag);
-    if (cls) node.className = cls;
-    if (textValue != null) node.textContent = textValue;
-    return node;
-  }
+  var Ext = root.GPTExt;
+  var el = Ext.el;
 
   // Unchanged lines shown above and below each change, as in Files changed.
   var CONTEXT_LINES = 3;
@@ -20,7 +16,6 @@
      and links (http(s) only); everything else as plain text. Never HTML. */
   var INLINE_RE = /(`+)([\s\S]*?)\1|\[((?:\\.|[^[\]\\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*/g;
   function inlineMarkdown(doc, parent, markdown) {
-    var Core = root.GPTCore;
     var textOf = function (value) { return Core.plain(value, true); };
     var last = 0;
     var m;
@@ -66,25 +61,17 @@
     return root.GPTIcons ? root.GPTIcons.icon(doc, name) : doc.createTextNode("");
   }
 
-  function encodePath(path) {
-    return String(path).split("/").map(encodeURIComponent).join("/");
-  }
-
   function readLayout() {
     try { return root.localStorage.getItem(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
   }
 
   /* ---------- rows ---------- */
 
-  function marker(kind) {
-    return kind === "addition" ? "+" : kind === "deletion" ? "-" : " ";
-  }
-
   /* addButton: the "+" that opens a review comment on this line, or null. */
   function codeCell(doc, kind, text, addButton) {
     var code = el(doc, "td", "gpt-code");
     if (addButton) code.appendChild(addButton);
-    code.appendChild(el(doc, "span", "gpt-marker", marker(kind)));
+    code.appendChild(el(doc, "span", "gpt-marker", Core.lineSide({ kind: kind })));
     code.appendChild(doc.createTextNode(text));
     return code;
   }
@@ -121,16 +108,16 @@
 
   /* ---------- review comments ---------- */
 
-  /* GitHub's rendered comment HTML (from its API), minus anything active.
-     Sanitised once per comment; renders clone it. */
+  /* The platform's rendered comment HTML (from its API), minus anything
+     active. Sanitised once per comment; renders clone it. */
   var renderedBodies = new WeakMap();
   function commentBody(doc, comment) {
     var box = el(doc, "div", "gpt-comment-body markdown-body");
-    if (!comment.bodyHtml || !root.GPTGitHub) {
+    if (!comment.bodyHtml) {
       box.appendChild(el(doc, "p", null, comment.body || ""));
       return box;
     }
-    if (!renderedBodies.has(comment)) renderedBodies.set(comment, root.GPTGitHub.htmlBody(doc, comment.bodyHtml, true));
+    if (!renderedBodies.has(comment)) renderedBodies.set(comment, Ext.sanitizeHtml(doc, comment.bodyHtml));
     Array.prototype.forEach.call(renderedBodies.get(comment).childNodes, function (node) { box.appendChild(node.cloneNode(true)); });
     return box;
   }
@@ -195,16 +182,12 @@
   }
 
   /* Without the local helper: how to comment instead. */
-  function helperNote(doc, ctx, target) {
+  function helperNote(doc, ctx, file, target) {
     var note = el(doc, "div", "gpt-comment-note");
-    note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your gh login: run native/install.sh once. Or "));
+    note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your " +
+      (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or "));
     var link = el(doc, "a", null, "comment in Files changed");
-    link.href = ctx.filesHref || "#";
-    if (ctx.filesHref && root.GPTGitHub && root.GPTGitHub.fileAnchor) {
-      root.GPTGitHub.fileAnchor(target.path).then(function (anchor) {
-        if (anchor) link.href = ctx.filesHref + "#" + anchor + (target.side === "LEFT" ? "L" : "R") + target.line;
-      }).catch(function () {});
-    }
+    link.href = ctx.fileLink(file, target.side, target.line) || "#";
     note.appendChild(link);
     note.appendChild(doc.createTextNode("."));
     return note;
@@ -231,10 +214,7 @@
     this.form = null;       // open new-comment form: { key, draft, busy, error }
     this.replies = {};      // open reply forms by thread root id: { draft, busy, error }
     var self = this;
-    var initial = options.context
-      ? [].concat.apply([], Core.segments(file, claimed, options.context).map(function (s) { return s.lines.map(function (l) { return l.index; }); }))
-      : claimed;
-    initial.forEach(function (i) { self.shownLines[i] = true; });
+    Core.withContext(file, claimed, CONTEXT_LINES).forEach(function (i) { self.shownLines[i] = true; });
     this.element = el(doc, "div", "gpt-file");
     this.element.appendChild(this.header());
     this.body = el(doc, "div", "gpt-file-body");
@@ -254,15 +234,10 @@
       lines.filter(function (l) { return l.kind === "addition"; }).length,
       lines.filter(function (l) { return l.kind === "deletion"; }).length));
     if (options.label) header.appendChild(el(doc, "span", "gpt-range", options.label));
-    if (options.filesHref) {
+    if (this.ctx.filesHref) {
       var link = el(doc, "a", "gpt-file-link", "View in Files changed");
       var first = lines.filter(function (l) { return l.newLine != null; })[0];
-      link.href = options.filesHref;
-      if (root.GPTGitHub && root.GPTGitHub.fileAnchor) {
-        root.GPTGitHub.fileAnchor(file.path).then(function (anchor) {
-          if (anchor) link.href = options.filesHref + "#" + anchor + (first ? "R" + first.newLine : "");
-        }).catch(function () {});
-      }
+      link.href = this.ctx.fileLink(file, "RIGHT", first ? first.newLine : null);
       header.appendChild(link);
     }
     return header;
@@ -567,7 +542,7 @@
       "Comment on " + (target.side === "LEFT" ? "the old " : "") + "line " + target.line));
     var close = function () { self.form = null; self.render(); };
     if (comments.helper === false) {
-      wrap.appendChild(helperNote(doc, this.ctx, target));
+      wrap.appendChild(helperNote(doc, this.ctx, this.file, target));
       var closeButton = el(doc, "button", "gpt-button gpt-button-sm", "Close");
       closeButton.type = "button";
       closeButton.addEventListener("click", close);
@@ -792,34 +767,37 @@
 
   /* selection: Core.selectVersion result for "guide".
      files: Core.parseUnifiedDiff result for the PR.
-     options: { headSha, baseSha, repoPath, prKey, filesHref, actions,
+     options: { pr, platform (adapter: links to Files changed, raw files),
+                headSha, baseSha, prKey, filesHref, actions,
                 comments (GPTComments model: review threads, posting) } */
   function buildGuideView(doc, selection, files, options) {
     options = options || {};
     var guide = selection.active.guide;
     var plan = Core.planGuide(guide, files);
-    var view = el(doc, "div", "gpt-view gpt-guide-view");
-    view.id = "gpt-guide-panel";
+    var view = root.GPTTabs.panel(doc, "guide");
     var layoutMode = readLayout();
     view.classList.toggle("gpt-layout-split", layoutMode === "split");
     var cards = [];
     var disposers = [];
     var fileCache = {};
-    var repoPath = options.repoPath || "";
-    var origin = (root.location && root.location.origin) || "https://github.com";
+    var platform = options.platform || null;
     var ctx = {
       headSha: options.headSha,
       baseSha: options.baseSha,
       comments: options.comments || null,
+      platform: platform,
       filesHref: options.filesHref || null,
       layout: function () { return layoutMode; },
-      rawUrl: function (sha, path) { return origin + repoPath + "/raw/" + sha + "/" + encodePath(path); },
-      blobUrl: function (sha, path) { return origin + repoPath + "/blob/" + sha + "/" + encodePath(path); },
-      // The file at the head commit, for expanding unchanged lines. The
-      // github.com raw URL redirects to raw.githubusercontent.com, which
-      // allows any origin without credentials.
+      // A line in Files changed (side LEFT/RIGHT; no line: the file).
+      fileLink: function (file, side, line) {
+        if (!ctx.filesHref) return null;
+        return platform ? platform.fileLink(ctx.filesHref, file, side, line) : ctx.filesHref;
+      },
+      rawUrl: function (sha, path) { return platform.rawUrl(options.pr, sha, path); },
+      blobUrl: function (sha, path) { return platform.blobUrl(options.pr, sha, path); },
+      // The file at the head commit, for expanding unchanged lines.
       loadFile: function (file) {
-        if (!options.headSha || !repoPath) return Promise.reject(new Error("unknown commit"));
+        if (!options.headSha || !platform || !options.pr) return Promise.reject(new Error("unknown commit"));
         if (!fileCache[file.path]) {
           fileCache[file.path] = fetch(ctx.rawUrl(options.headSha, file.path), { credentials: "same-origin" })
             .then(function (res) {
@@ -951,11 +929,7 @@
             "\u201C" + resolved.ref.file + "\u201D is not part of this pull request\u2019s diff."));
           return;
         }
-        diffs.appendChild(card(resolved.file, resolved.indexes, {
-          label: resolved.label,
-          context: CONTEXT_LINES,
-          filesHref: options.filesHref,
-        }));
+        diffs.appendChild(card(resolved.file, resolved.indexes, { label: resolved.label }));
       });
       section.appendChild(diffs);
       main.appendChild(section);
@@ -990,7 +964,7 @@
       section.appendChild(note);
       var diffs = el(doc, "div", "gpt-block-diffs");
       items.forEach(function (item) {
-        diffs.appendChild(card(item.file, item.indexes, { label: label, context: CONTEXT_LINES, filesHref: options.filesHref }));
+        diffs.appendChild(card(item.file, item.indexes, { label: label }));
       });
       section.appendChild(diffs);
       main.appendChild(section);
@@ -1034,48 +1008,75 @@
     return view;
   }
 
-  /* Placeholder shown while the diff loads, or when loading fails. */
-  function buildGuideMessage(doc, message, retry) {
-    var view = el(doc, "div", "gpt-view gpt-guide-view");
-    view.id = "gpt-guide-panel";
-    var box = el(doc, "div", "gpt-blankslate");
-    box.appendChild(el(doc, "p", null, message));
-    if (retry) {
-      var button = el(doc, "button", "gpt-button", "Try again");
-      button.type = "button";
-      button.addEventListener("click", retry);
-      box.appendChild(button);
+  /* ---------- the tab ---------- */
+
+  /* The diff of the PR's current head, loaded once per head (also across
+     refreshes after a new Guide). */
+  function diffOf(ctx) {
+    var key = (ctx.refs.baseSha || "") + ".." + (ctx.refs.headSha || "");
+    if (ctx.cache.diffKey !== key || !ctx.cache.diff) {
+      ctx.cache.diffKey = key;
+      ctx.cache.diff = ctx.platform.fetchDiff(ctx.pr, ctx.refs);
+      ctx.cache.diff.catch(function () { ctx.cache.diff = null; });
     }
-    view.appendChild(box);
-    return view;
+    return ctx.cache.diff;
   }
 
-  /* The Review Guide or Assets tab of a PR without one: what it is, how
-     to get one (options.action: a button), and why the latest post did
-     not count (options.problem). */
-  function buildEmptyState(doc, type, options) {
-    var view = el(doc, "div", "gpt-view " + (type === "guide" ? "gpt-guide-view" : "gpt-assets-view"));
-    view.id = type === "guide" ? "gpt-guide-panel" : "gpt-assets-panel";
-    var box = el(doc, "div", "gpt-blankslate gpt-empty-state");
-    if (root.GPTIcons) {
-      var icon = root.GPTIcons.icon(doc, type === "guide" ? "book" : "image");
-      icon.classList.add("gpt-empty-icon");
-      box.appendChild(icon);
+  /* Review threads: one model per PR and head commit, so reopening the
+     Guide does not load them again. */
+  function commentsOf(ctx) {
+    if (!root.GPTComments) return null;
+    var key = ctx.refs.headSha || "";
+    if (!ctx.cache.comments || ctx.cache.commentsKey !== key) {
+      ctx.cache.commentsKey = key;
+      ctx.cache.comments = root.GPTComments.create(ctx.pr, { headSha: ctx.refs.headSha, platform: ctx.platform });
     }
-    box.appendChild(el(doc, "h3", "gpt-empty-title", options.title));
-    box.appendChild(el(doc, "p", "gpt-empty-text", options.text));
-    if (options.problem) box.appendChild(el(doc, "p", "gpt-flash gpt-flash-warn", options.problem));
-    if (options.action) {
-      var actions = el(doc, "div", "gpt-empty-actions");
-      actions.appendChild(options.action);
-      box.appendChild(actions);
-    }
-    if (options.hint) box.appendChild(el(doc, "p", "gpt-empty-hint", options.hint));
-    view.appendChild(box);
-    view.gptDispose = function () { if (options.action && options.action.gptDispose) options.action.gptDispose(); };
-    return view;
+    return ctx.cache.comments;
   }
 
-  root.GPTGuide = { buildGuideView: buildGuideView, buildGuideMessage: buildGuideMessage, buildEmptyState: buildEmptyState, mergeRefs: mergeRefs };
+  function render(ctx) {
+    var doc = ctx.doc;
+    diffOf(ctx).then(function (files) {
+      if (!ctx.isActive()) return;
+      var view = buildGuideView(doc, ctx.sel, files, {
+        pr: ctx.pr,
+        platform: ctx.platform,
+        headSha: ctx.refs.headSha,
+        baseSha: ctx.refs.baseSha,
+        prKey: ctx.pr.key,
+        filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
+        actions: root.GPTAgent ? root.GPTAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
+        comments: commentsOf(ctx),
+      });
+      view.setAttribute("data-gpt-diff-source", files.source || "");
+      ctx.replace(view);
+    }).catch(function (error) {
+      if (!ctx.isActive()) return;
+      ctx.replace(root.GPTTabs.message(doc, "guide", "Could not load this pull request\u2019s diff (" + error.message + ").", ctx.reopen));
+    });
+    return root.GPTTabs.message(doc, "guide", "Loading the pull request diff\u2026");
+  }
+
+  root.GPTTabs.register({
+    id: "guide",
+    label: "Review Guide",
+    icon: "book",
+    order: 10,
+    noun: "Guide",
+    count: function (sel) { return sel.active ? sel.active.guide.blocks.length : 0; },
+    describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
+    empty: function (ctx) {
+      return {
+        title: "No Review Guide yet",
+        text: "A Review Guide walks through this pull request\u2019s changes in meaningful blocks, each explained and shown " +
+          "with its part of the diff. Generate one with an agent CLI on your computer.",
+        action: root.GPTAgent ? root.GPTAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
+        hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in Files changed.",
+      };
+    },
+    render: render,
+  });
+
+  root.GPTGuide = { buildGuideView: buildGuideView };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGuide;
 })(typeof window !== "undefined" ? window : globalThis);

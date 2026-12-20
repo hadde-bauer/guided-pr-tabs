@@ -1,22 +1,16 @@
 /* Assets tab: gallery + per-type viewers.
    HTML assets run only in a sandboxed iframe without same-origin access;
-   SVGs render through <img>; external hosts load only after a click. */
+   SVGs render through <img>; hosts other than the platform's own load
+   only after a click. Registers the "assets" tab (tabs.js). */
 (function (root) {
   "use strict";
+  var Ext = root.GPTExt;
+  var el = Ext.el;
 
-  function el(doc, tag, cls, textValue) {
-    var node = doc.createElement(tag);
-    if (cls) node.className = cls;
-    if (textValue != null) node.textContent = textValue;
-    return node;
-  }
-
-  var TRUSTED_HOST = /(^|\.)(github\.com|githubusercontent\.com|githubassets\.com)$/;
-
-  function isExternal(src) {
+  function isExternal(src, platform) {
     try {
       var url = new URL(src, location.href);
-      return /^https?:$/.test(url.protocol) && !TRUSTED_HOST.test(url.hostname);
+      return /^https?:$/.test(url.protocol) && url.origin !== location.origin && !(platform && platform.isOwnHost(url.hostname));
     } catch (e) {
       return false;
     }
@@ -101,7 +95,7 @@
       .catch(function () { window.open(asset.src, "_blank", "noreferrer"); });
   }
 
-  function viewerFor(doc, asset, confirmedExternal) {
+  function viewerFor(doc, asset, confirmedExternal, platform) {
     var viewer = el(doc, "div", "gpt-file gpt-viewer");
     var bar = el(doc, "div", "gpt-file-header");
     bar.appendChild(el(doc, "span", "gpt-file-path", asset.title));
@@ -126,16 +120,16 @@
     var stageBody = el(doc, "div", "gpt-viewer-body");
     viewer.appendChild(stageBody);
 
-    if (isExternal(asset.src) && !confirmedExternal[asset.src]) {
+    if (isExternal(asset.src, platform) && !confirmedExternal[asset.src]) {
       var host = new URL(asset.src, location.href).hostname;
       var gate = el(doc, "div", "gpt-blankslate");
       gate.appendChild(el(doc, "p", null,
-        "This file is hosted on " + host + ", outside GitHub. It has not been loaded yet."));
+        "This file is hosted on " + host + ", outside " + (platform ? platform.name : "this site") + ". It has not been loaded yet."));
       var load = el(doc, "button", "gpt-button", "Load from " + host);
       load.type = "button";
       load.addEventListener("click", function () {
         confirmedExternal[asset.src] = true;
-        var fresh = viewerFor(doc, asset, confirmedExternal);
+        var fresh = viewerFor(doc, asset, confirmedExternal, platform);
         viewer.replaceWith(fresh);
       });
       gate.appendChild(load);
@@ -167,7 +161,7 @@
       frame.className = "gpt-frame";
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.title = asset.title;
-      var viewerSrc = root.GPTGitHub && root.GPTGitHub.viewerUrl(asset.src, asset.kind);
+      var viewerSrc = Ext.viewerUrl(asset.src, asset.kind);
       if (viewerSrc) {
         frame.src = viewerSrc;
       } else {
@@ -178,7 +172,7 @@
     } else if (asset.kind === "markdown" || asset.kind === "text") {
       var pre = el(doc, "div", "gpt-text", "Loading\u2026");
       stageBody.appendChild(pre);
-      var load = root.GPTGitHub ? root.GPTGitHub.fetchText(asset.src) : fetch(asset.src).then(function (r) { return r.text(); });
+      var load = Ext.fetchText(asset.src);
       load.then(function (content) {
           if (asset.kind === "markdown") {
             pre.className = "gpt-text gpt-markdown";
@@ -215,10 +209,11 @@
     image: "IMG", video: "VID", html: "HTML", markdown: "MD", pdf: "PDF", text: "TXT", other: "FILE",
   };
 
-  function buildAssetsPanel(doc, selection) {
+  /* platform: whose hosts count as its own (default: the first one). */
+  function buildAssetsPanel(doc, selection, platform) {
+    platform = platform || Ext.platformOf(null);
     var assets = selection.active.assets.assets;
-    var view = el(doc, "div", "gpt-view gpt-assets-view");
-    view.id = "gpt-assets-panel";
+    var view = root.GPTTabs.panel(doc, "assets");
     var toolbar = el(doc, "div", "gpt-toolbar");
     var title = el(doc, "div", "gpt-toolbar-title");
     title.appendChild(el(doc, "strong", null, "Review Assets"));
@@ -247,7 +242,7 @@
         if (i === index) b.setAttribute("aria-current", "true");
         else b.removeAttribute("aria-current");
       });
-      stage.replaceChildren(viewerFor(doc, assets[index], confirmedExternal));
+      stage.replaceChildren(viewerFor(doc, assets[index], confirmedExternal, platform));
     }
     var lastGroup = null;
     assets.forEach(function (asset, index) {
@@ -257,7 +252,7 @@
       }
       var button = el(doc, "button", "gpt-outline-item gpt-rail-item");
       button.type = "button";
-      if (asset.kind === "image" && !isExternal(asset.src)) {
+      if (asset.kind === "image" && !isExternal(asset.src, platform)) {
         var thumb = doc.createElement("img");
         thumb.src = asset.src;
         thumb.alt = "";
@@ -274,6 +269,26 @@
     if (assets.length) show(0);
     return view;
   }
+
+  root.GPTTabs.register({
+    id: "assets",
+    label: "Review Assets",
+    icon: "image",
+    order: 20,
+    noun: "Assets",
+    count: function (sel) { return sel.active ? sel.active.assets.assets.length : 0; },
+    describe: function (assets) { return "Assets (" + (assets.assets ? assets.assets.length : 0) + " files)"; },
+    empty: function () {
+      return {
+        title: "No Review Assets yet",
+        text: "Review Assets collect the screenshots, recordings, reports and other files that help review this pull request, " +
+          "in a gallery with a viewer for each file type.",
+        hint: "Post a comment that starts with \u201C## Assets\u201D and add images, videos or links to files below it, " +
+          "each with a short caption underneath.",
+      };
+    },
+    render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform); },
+  });
 
   root.GPTAssets = { buildAssetsPanel: buildAssetsPanel, renderMarkdown: renderMarkdown };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTAssets;

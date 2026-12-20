@@ -1,0 +1,188 @@
+/* What every module shares, whatever the platform: the browser's extension
+   API, the local helper, DOM helpers, fetching, and the platform registry.
+
+   Platforms (github.js; gitlab.js later) register an adapter with
+   GPTExt.registerPlatform; main.js uses the first whose parsePrUrl matches
+   the page. An adapter has (see github.js for the reference):
+     id, name, cli                       "github", "GitHub", "gh"
+     parsePrUrl(location)                -> pr { platform, project, number, page, key, base } | null
+     fetchPr(pr)                         -> { author, association, refs { baseBranch, baseSha, headSha }, description, descriptionUpdatedAt }
+     fetchComments(pr), collectPosts(info, comments)
+     fetchDiff(pr, refs)                 -> Core.parseUnifiedDiff files (anchored), files.source
+     reviewComments(pr), reviewComment(raw)   threads without the helper; one comment in the Guide's shape
+     findTabNav(doc), contentMount(nav), liveContainer(doc, post), liveCommentIds(doc), postIdOf(commentUrl)
+     addTab(nav, id, label, icon), setTabCount(tab, n), select(nav, tab), unselect(doc, handTo)
+     filesHref(nav, pr), fileLink(filesHref, file, side, line), rawUrl(pr, sha, path), blobUrl(pr, sha, path)
+     isOwnHost(hostname)                 assets there load without asking */
+(function (root) {
+  "use strict";
+
+  function api() {
+    if (typeof browser !== "undefined" && browser.runtime) return browser;
+    if (typeof chrome !== "undefined" && chrome.runtime) return chrome;
+    return null;
+  }
+
+  /* ---------- platforms ---------- */
+
+  var platforms = [];
+  function registerPlatform(adapter) {
+    platforms = platforms.filter(function (p) { return p.id !== adapter.id; }).concat([adapter]);
+  }
+  /* { platform, pr } for the page at location, or null. */
+  function platformFor(location) {
+    for (var i = 0; i < platforms.length; i++) {
+      var pr = platforms[i].parsePrUrl(location);
+      if (pr) return { platform: platforms[i], pr: pr };
+    }
+    return null;
+  }
+  function platformOf(pr) {
+    return platforms.filter(function (p) { return p.id === (pr && pr.platform); })[0] || platforms[0] || null;
+  }
+
+  /* ---------- DOM ---------- */
+
+  function el(doc, tag, cls, textValue) {
+    var node = doc.createElement(tag);
+    if (cls) node.className = cls;
+    if (textValue != null) node.textContent = textValue;
+    return node;
+  }
+
+  function button(doc, cls, textValue, onClick) {
+    var node = el(doc, "button", cls, textValue);
+    node.type = "button";
+    if (onClick) node.addEventListener("click", onClick);
+    return node;
+  }
+
+  /* A link that opens in a new tab. */
+  function externalLink(doc, cls, textValue, href) {
+    var node = el(doc, "a", cls, textValue);
+    node.href = href;
+    node.target = "_blank";
+    node.rel = "noopener";
+    return node;
+  }
+
+  /* Rendered HTML from a platform's JSON as an element of doc, in a
+     <div>, minus anything active. DOMParser never runs scripts or loads
+     resources. */
+  function sanitizeHtml(doc, html) {
+    var box = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html").body.firstChild;
+    box.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea, select, link, meta, base")
+      .forEach(function (node) { node.remove(); });
+    box.querySelectorAll("*").forEach(function (node) {
+      Array.prototype.slice.call(node.attributes).forEach(function (attr) {
+        // URL parsing ignores tabs, newlines and leading control
+        // characters ("java\tscript:"), so the check does too.
+        var url = attr.value.replace(/[\u0000- \u007f]+/g, "");
+        if (/^on/i.test(attr.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name) && /^(javascript|data|vbscript):/i.test(url))) {
+          node.removeAttribute(attr.name);
+        }
+      });
+    });
+    return doc.importNode(box, true);
+  }
+
+  /* ---------- fetching ---------- */
+
+  /* The manifest's host permissions as one test: the background script
+     fetches these for us (no CORS limits there). */
+  var hostTest = null;
+  function backgroundHost(url) {
+    if (!hostTest) {
+      var extension = api();
+      var manifest = extension && extension.runtime.getManifest ? extension.runtime.getManifest() : {};
+      var patterns = (manifest.host_permissions || []).map(function (p) {
+        return "^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+      });
+      hostTest = patterns.length ? new RegExp(patterns.join("|")) : /$^/;
+    }
+    return hostTest.test(url);
+  }
+
+  /* Text from url: through the background script for the extension's own
+     hosts, else directly (with cookies only on this page's origin). */
+  function fetchText(url) {
+    var absolute = new URL(url, root.location.origin).href;
+    var extension = api();
+    if (extension && extension.runtime.sendMessage && backgroundHost(absolute)) {
+      return Promise.resolve(extension.runtime.sendMessage({ type: "gpt-fetch-text", url: absolute }))
+        .then(function (res) {
+          if (!res) throw new Error("no response from background");
+          if (!res.ok) throw new Error("HTTP " + res.status + (res.error ? " " + res.error : ""));
+          return res.text;
+        });
+    }
+    var sameOrigin = new URL(absolute).origin === root.location.origin;
+    return fetch(absolute, { credentials: sameOrigin ? "include" : "omit" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
+  }
+
+  /* URL of the extension's own viewer page for an asset, or null outside
+     the extension (tests). */
+  function viewerUrl(src, kind) {
+    var extension = api();
+    if (!extension || !extension.runtime.getURL) return null;
+    return extension.runtime.getURL("viewer/frame.html") + "#" +
+      new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
+  }
+
+  /* ---------- the local helper (through the background script) ---------- */
+
+  function connectHelper() {
+    var extension = api();
+    if (!extension || !extension.runtime.connect) return null;
+    try { return extension.runtime.connect({ name: "gpt-agent" }); } catch (e) { return null; }
+  }
+
+  var nextId = 1;
+  /* One request to the local helper; rejects with .unavailable when there
+     is none. */
+  function askHelper(message) {
+    return new Promise(function (resolve, reject) {
+      var port = connectHelper();
+      if (!port) { reject(Object.assign(new Error("The extension cannot reach its background script."), { unavailable: true })); return; }
+      var id = "c" + nextId++;
+      var done = false;
+      port.onMessage.addListener(function (reply) {
+        if (!reply || reply.requestId !== id || done) return;
+        done = true;
+        try { port.disconnect(); } catch (e) {}
+        if (reply.type === "unavailable") reject(Object.assign(new Error(reply.message), { unavailable: true }));
+        else if (reply.type === "error") reject(new Error(reply.message || "The local helper failed."));
+        else resolve(reply);
+      });
+      port.onDisconnect.addListener(function () {
+        if (!done) { done = true; reject(new Error("The local helper stopped unexpectedly.")); }
+      });
+      port.postMessage(Object.assign({ requestId: id }, message));
+    });
+  }
+
+  /* What the helper needs to find a PR: its platform, project and number. */
+  function helperTarget(pr) {
+    return { platform: pr.platform, repo: pr.project, number: pr.number };
+  }
+
+  root.GPTExt = {
+    api: api,
+    registerPlatform: registerPlatform,
+    platformFor: platformFor,
+    platformOf: platformOf,
+    el: el,
+    button: button,
+    externalLink: externalLink,
+    sanitizeHtml: sanitizeHtml,
+    fetchText: fetchText,
+    viewerUrl: viewerUrl,
+    connectHelper: connectHelper,
+    askHelper: askHelper,
+    helperTarget: helperTarget,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTExt;
+})(typeof window !== "undefined" ? window : globalThis);

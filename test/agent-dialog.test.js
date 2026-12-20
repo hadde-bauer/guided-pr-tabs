@@ -6,6 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
+const { loadScripts } = require("./scripts.js");
+const PR = { platform: "github", project: "O/R", key: "o/r#3", owner: "O", repo: "R", number: "3" };
 const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/config/agents.json"), "utf8"));
 // What the helper found installed.
 const DETECTED = [
@@ -14,7 +16,7 @@ const DETECTED = [
   { id: "codex", available: false, note: "not verified" }, { id: "grok", available: false, note: "not verified yet" },
   { id: "opencode", available: false, note: "no sandbox" },
 ];
-const ready = (deliver) => { deliver({ type: "config", config: CONFIG }); deliver({ type: "tools", tools: DETECTED, gh: true }); };
+const ready = (deliver) => { deliver({ type: "config", config: CONFIG }); deliver({ type: "tools", tools: DETECTED, clis: { gh: true } }); };
 
 function setup(stored = {}) {
   const dom = new JSDOM("<!doctype html><html data-color-mode=\"light\"><body></body></html>", { runScripts: "outside-only", url: "https://github.com/o/r/pull/3" });
@@ -34,10 +36,10 @@ function setup(stored = {}) {
       set: async (items) => { Object.assign(store, JSON.parse(JSON.stringify(items))); },
     } },
   };
-  for (const f of ["core", "icons", "github", "agent"]) w.eval(fs.readFileSync(path.join(__dirname, "../extension/src/" + f + ".js"), "utf8"));
+  loadScripts(w, ["main.js"]);
   const deliver = (m) => listeners.forEach((fn) => fn(m));
   const doneCalls = [];
-  w.GPTAgent.openDialog(w.document, { key: "o/r#3", owner: "O", repo: "R", number: "3" }, (s) => doneCalls.push(s));
+  w.GPTAgent.openDialog(w.document, PR, (s) => doneCalls.push(s));
   const q = (sel) => w.document.querySelector(sel);
   return { w, sent, deliver, doneCalls, store, q, tick: () => new Promise((r) => setTimeout(r, 0)) };
 }
@@ -228,7 +230,7 @@ test("the dialog says Generate for a PR without a Guide, Regenerate otherwise", 
   for (const [first, word] of [[true, "Generate Guide"], [false, "Regenerate Guide"]]) {
     const { w } = setup();
     w.document.querySelector(".gpt-overlay").remove(); // setup opened one already
-    w.GPTAgent.openDialog(w.document, { key: "o/r#3", owner: "O", repo: "R", number: "3" }, () => {}, first);
+    w.GPTAgent.openDialog(w.document, PR, () => {}, first);
     const dialogs = w.document.querySelectorAll(".gpt-dialog");
     const dialog = dialogs[dialogs.length - 1];
     assert.equal(dialog.querySelector(".gpt-dialog-title").textContent, word);

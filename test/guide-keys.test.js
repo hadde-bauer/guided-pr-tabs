@@ -2,13 +2,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
+const { loadScripts } = require("./scripts.js");
 const fs = require("node:fs");
 const path = require("node:path");
 
 test("j / k move between blocks, x marks reviewed and moves on, inputs are left alone", () => {
   const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
   const w = dom.window;
-  for (const f of ["core.js", "icons.js", "github.js", "guide.js"]) w.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
+  loadScripts(w, ["main.js"]);
   const body = "## Guide\n\n" + ["One", "Two", "Three"].map((t, i) =>
     `#### ${t}\n\nx\n\n- [a.ts · line ${i + 1}](https://github.com/o/r/pull/7/files)\n\n`).join("");
   const parsed = w.GPTCore.parsePost(body);
@@ -56,7 +57,7 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
 test("block descriptions: inline code, bold and http(s) links render; tags are dropped", () => {
   const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
   const w = dom.window;
-  for (const f of ["core.js", "icons.js", "github.js", "guide.js"]) w.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
+  loadScripts(w, ["main.js"]);
   const md = "## Guide\n\n#### One\n\nUses `fees.json` and **tiers**, see [docs](https://example.com/d) or [x](javascript:alert(1)). <img src=x onerror=alert(1)>\n\n- [a.ts · line 1](https://github.com/o/r/pull/7/files)\n";
   const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, ...w.GPTCore.parsePost(md) }], "guide");
   const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+A\n");
