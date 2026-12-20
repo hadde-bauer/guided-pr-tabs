@@ -84,9 +84,11 @@ case "${1:-}" in
     ;;
   reset)
     # Deletes all GitLab data (volumes) but keeps .env, then starts fresh and seeds.
-    docker compose down -v
+    # The token goes with the data: cleared before anything is deleted
+    # (portable, no sed -i), so a failure here stops the reset in time.
     ensure_env
-    sed -i 's/^GITLAB_TEST_TOKEN=.*/GITLAB_TEST_TOKEN=/' .env
+    sed 's/^GITLAB_TEST_TOKEN=.*/GITLAB_TEST_TOKEN=/' .env > .env.tmp && chmod 600 .env.tmp && mv .env.tmp .env
+    docker compose down -v
     docker compose up -d
     wait_ready
     node seed.js

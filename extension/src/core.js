@@ -198,6 +198,9 @@
     var ref = range || { start: 1, end: Infinity, side: "new", wholeFile: true };
     ref.file = (anchor && anchor.file) || label;
     ref.anchor = anchor && anchor.anchor ? anchor.anchor : null;
+    // The text gave the range; the anchor still marks a row, kept so the
+    // range's side can follow it (see sideOf).
+    if (range === fromText && anchor && anchor.range) ref.anchorRow = anchor.range;
     ref.fromLink = true;
     return ref;
   }
@@ -626,6 +629,22 @@
     return picked;
   }
 
+  /* The side a ref's numbers count on. Link text uses new-file numbers
+     (old ones in a removed file), like GitHub's R<n>. Where the text gave
+     the range and the anchor marks an old-side row (GitLab: a removed or
+     unchanged line, #line_<hash>_<old>), the text counts old lines when
+     only the old-side range contains that row: "line 12" linking the
+     deleted old line 12. */
+  function sideOf(file, ref) {
+    var row = ref.anchorRow;
+    if (!row || row.side !== "old" || ref.side === "old" || file.status === "removed") return ref.side;
+    var at = -1;
+    for (var i = 0; i < file.lines.length; i++) if (file.lines[i].oldLine === row.start) { at = i; break; }
+    if (at < 0) return ref.side;
+    var holds = function (side) { return claimRange(file, ref.start, ref.end, side).indexOf(at) !== -1; };
+    return !holds(ref.side) && holds("old") ? "old" : ref.side;
+  }
+
   /* Gives each diff file its anchor: the hex hash of its path, SHA-256 by
      default (GitHub's #diff-<anchor>R8-R20; GitLab uses SHA-1). Resolves
      to files; without Web Crypto, files keep no anchor (names still
@@ -708,7 +727,7 @@
           var file = resolveRefFile(files, ref);
           if (!file) return { ref: ref, file: null, indexes: [] };
           referenced[file.index] = true;
-          var indexes = claimRange(file, ref.start, ref.end, ref.side);
+          var indexes = claimRange(file, ref.start, ref.end, sideOf(file, ref));
           indexes.forEach(function (i) { if (isChange(file.lines[i])) claimed[file.index][i] = true; });
           return { ref: ref, file: file, indexes: indexes };
         }),
@@ -750,6 +769,7 @@
     parseUnifiedDiff: parseUnifiedDiff,
     resolveRefFile: resolveRefFile,
     claimRange: claimRange,
+    sideOf: sideOf,
     withContext: withContext,
     fileGaps: fileGaps,
     planGuide: planGuide,

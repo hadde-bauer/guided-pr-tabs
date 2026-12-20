@@ -104,6 +104,8 @@ async function main() {
     .split('\n').filter(Boolean);
   const pick = (branch) => [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]
     .find((r) => refs(r).includes(r));
+  // main comes first (the project's default branch) and is the MRs' target.
+  if (!pick('main')) throw new Error('No main branch here (origin/main or main): fetch it first (git fetch origin main).');
   const branches = new Set(['main', 'feat/markdown-guides']);
   for (const r of [...refs('refs/remotes/origin/test/'), ...refs('refs/heads/test/')]) {
     branches.add(r.replace(/^refs\/(remotes\/origin|heads)\//, ''));

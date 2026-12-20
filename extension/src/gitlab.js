@@ -91,12 +91,15 @@
      versions: /<project>/uploads/…): make them absolute so the Assets tab
      loads them. */
   var uploadFallbacks = {};
+  var absolute = function (url) { try { return new URL(url, root.location.href).href; } catch (e) { return url; } };
   function uploadUrl(where, src) {
     if (!/^\/uploads\/[0-9a-f]+\//.test(src)) return src;
     var legacy = root.location.origin + "/" + where.project + src;
     if (!where.projectId) return legacy;
     var url = root.location.origin + "/-/project/" + where.projectId + src;
-    uploadFallbacks[url] = legacy;
+    // Keyed as the error handler reads it: spaces and other characters
+    // percent-encoded.
+    uploadFallbacks[absolute(url)] = legacy;
     watchUploadErrors(root.document);
     return url;
   }
@@ -108,7 +111,7 @@
     doc.addEventListener("error", function (event) {
       var node = event.target;
       var src = node && node.getAttribute && node.getAttribute("src");
-      var legacy = src && uploadFallbacks[new URL(src, root.location.href).href];
+      var legacy = src && uploadFallbacks[absolute(src)];
       if (!legacy || node.getAttribute("data-gpr-upload-fallback")) return;
       node.setAttribute("data-gpr-upload-fallback", "1");
       node.setAttribute("src", legacy);
@@ -149,7 +152,8 @@
       });
   }
 
-  /* Every page of a list endpoint (up to 10 pages of 100). */
+  /* Every page of a list endpoint (up to MAX_DIFF_PAGES of 100, else an
+     error). */
   function getAll(url) {
     var all = [];
     var sep = url.indexOf("?") === -1 ? "?" : "&";
@@ -157,7 +161,11 @@
       return getJson(url + sep + "per_page=100&page=" + n).then(function (res) {
         if (!Array.isArray(res.data)) throw new Error("unexpected GitLab data");
         all = all.concat(res.data);
-        return res.next && n < 10 ? page(Number(res.next)) : all;
+        if (!res.next) return all;
+        // Never a diff cut short: the Guide would count missing files as
+        // not part of the merge request.
+        if (n >= MAX_DIFF_PAGES) throw new Error("more than " + MAX_DIFF_PAGES * 100 + " changed files, not all read");
+        return page(Number(res.next));
       });
     }
     return page(1);
@@ -188,6 +196,9 @@
      project (human_access, the badge GitLab shows on the comment).
      notes_filter=0 asks for every note without changing the user's saved
      filter. Paged by cursor, up to 20 pages of 100. */
+  var MAX_DISCUSSION_PAGES = 50;
+  var MAX_DIFF_PAGES = 30;
+
   function fetchDiscussions(pr) {
     var url = pr.base + "/discussions.json?notes_filter=0&persist_filter=false&per_page=100";
     var all = [];
@@ -202,7 +213,11 @@
         return res.json().then(function (items) {
           if (!Array.isArray(items)) throw new Error("unexpected discussions data");
           all = all.concat(items);
-          return next && n < 20 ? page(next, n + 1) : all;
+          if (!next) return all;
+          // Oldest first: a cut list would lose the newest posts, so no
+          // partial answer.
+          if (n >= MAX_DISCUSSION_PAGES) throw new Error("more than " + MAX_DISCUSSION_PAGES * 100 + " discussions, not all read");
+          return page(next, n + 1);
         });
       });
     }
@@ -580,6 +595,9 @@
         var notes = (d && d.notes) || [];
         var first = notes[0];
         if (!first || first.type !== "DiffNote" || !first.position) return;
+        // Outdated: its line is gone from the current diff. Like GitHub's
+        // outdated comments (line null), it shows under no line.
+        if (d.active === false) return;
         notes.forEach(function (n, i) {
           if (n.system) return;
           out.push(Object.assign({}, n, {

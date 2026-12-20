@@ -110,7 +110,7 @@ async function data() {
   return {
     mr: { id: mr.id, iid: mr.iid, project_id: mr.project_id, title: mr.title, description: mr.description, author: user(mr.author),
       target_branch: mr.target_branch, source_branch: mr.source_branch, sha: mr.sha, diff_refs: mr.diff_refs, created_at: mr.created_at, web_url: mr.web_url },
-    discussions: discussions.map((d) => ({ id: d.id, individual_note: d.individual_note, notes: d.notes.map(note) })),
+    discussions: discussions.map((d) => ({ id: d.id, individual_note: d.individual_note, active: d.active, notes: d.notes.map(note) })),
     diff,
   };
 }

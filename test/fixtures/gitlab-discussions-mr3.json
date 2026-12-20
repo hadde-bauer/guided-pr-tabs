@@ -2,6 +2,7 @@
  {
   "id": "90655006258872416d4df12e12767cc130def9f2",
   "individual_note": true,
+  "active": true,
   "notes": [
    {
     "id": "2",
@@ -24,6 +25,7 @@
  {
   "id": "f0384abc82a0b895d39ff3be79733a38588aec55",
   "individual_note": true,
+  "active": true,
   "notes": [
    {
     "id": "3",
@@ -46,6 +48,7 @@
  {
   "id": "7808df2ffda1e87906ffba8aae609fd2f0007b0c",
   "individual_note": false,
+  "active": true,
   "notes": [
    {
     "id": "4",

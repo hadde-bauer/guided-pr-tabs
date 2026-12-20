@@ -199,6 +199,30 @@ test("review threads: diff notes in the Guide's shape, replies under their first
   assert.equal(items[0].author, "reviewer");
 });
 
+test("outdated threads (their line gone from the diff) show under no line", async () => {
+  const { w, G } = load();
+  const outdated = JSON.parse(JSON.stringify(DISCUSSIONS)).map((d) => (d.notes[0].type === "DiffNote" ? Object.assign(d, { active: false }) : d));
+  w.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => outdated });
+  const pr = G.parsePrUrl({ pathname: "/root/guided-pr-tabs/-/merge_requests/3", host: "x" });
+  assert.equal((await G.reviewComments(pr)).length, 0);
+});
+
+test("lists longer than the page limit fail instead of coming back cut", async () => {
+  const { w, G } = load();
+  let pages = 0;
+  w.fetch = async (url) => {
+    pages++;
+    const discussions = /discussions\.json/.test(String(url));
+    return { ok: true, status: 200, json: async () => (discussions ? [] : [{ old_path: "a", new_path: "a", diff: "" }]),
+      text: async () => "[]", headers: { get: (h) => (/next/i.test(h) ? (discussions ? "c" + pages : String(pages + 1)) : /type/i.test(h) ? "application/json" : null) } };
+  };
+  const pr = G.parsePrUrl({ pathname: "/root/guided-pr-tabs/-/merge_requests/3", host: "x" });
+  await assert.rejects(G.reviewComments(pr), /more than 5000 discussions/);
+  assert.equal(pages, 50);
+  pages = 0;
+  await assert.rejects(G.fetchDiff(pr, {}), /more than 3000 changed files/);
+});
+
 /* ---------- the page ---------- */
 
 for (const page of ["gitlab-overview-mr3.html", "gitlab-loggedout-mr3.html"]) {
@@ -311,4 +335,32 @@ test("an upload that /-/project/<id>/uploads does not serve is tried at /<projec
   assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
   img.dispatchEvent(new w.Event("error"));
   assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
+  // Non-ASCII names: the page reads them percent-encoded.
+  const spaced = G.collectPosts(G.prData(MR), { pr: G.parsePrUrl(w.location), discussions: [{ notes: [{ id: "9", type: null, system: false,
+    note: "## Assets\n\n### G\n\n![Shot](/uploads/0123abcd/schöne.png)\n\nA shot.\n", author: { username: "reviewer" }, human_access: "Owner", created_at: "2026-12-20T14:00:00Z" }] }] })
+    .find((p) => p.assets && p.assets.assets.length).assets.assets[0].src;
+  const second = doc.createElement("img");
+  second.setAttribute("src", spaced);
+  doc.body.appendChild(second);
+  second.dispatchEvent(new w.Event("error"));
+  assert.equal(second.getAttribute("src"), "http://127.0.0.1:8929/root/guided-pr-tabs/uploads/0123abcd/schöne.png");
+});
+
+test("a text range takes the anchor's old side only when that side holds the anchored row", async () => {
+  const { w, G } = load();
+  const Core = w.GuidedPRCore;
+  const diff = ["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts",
+    "@@ -10,6 +10,6 @@", " ten", "-eleven", "-twelve", "+ELEVEN", " thirteen", "+fourteen", " fifteen", ""].join("\n");
+  const files = await Core.anchorFiles(Core.parseUnifiedDiff(diff), crypto.webcrypto.subtle, "SHA-1");
+  const hash = files[0].anchor.slice(0, 9);
+  const claim = (text, id) => {
+    const ref = Core.refFromLink(text, URL_MR + "/diffs?file_path=a.ts#line_" + hash + "_" + id, G.anchors);
+    return Core.claimRange(files[0], ref.start, ref.end, Core.sideOf(files[0], ref)).map((i) => files[0].lines[i].text);
+  };
+  // "line 12" linking the deleted old line 12: that line, not new line 12.
+  assert.deepEqual(plain(claim("a.ts · line 12", "12")), ["twelve"]);
+  // A Guide's new-side range that starts on an unchanged row (linked by
+  // its old number) stays on the new side, deletions counting with it.
+  assert.deepEqual(plain(claim("a.ts · lines 11–13", "11")), ["eleven", "twelve", "ELEVEN", "thirteen", "fourteen"]);
+  assert.deepEqual(plain(claim("a.ts · line 11", "A11")), ["eleven", "twelve", "ELEVEN"]);
 });
