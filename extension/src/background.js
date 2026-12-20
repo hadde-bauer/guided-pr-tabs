@@ -150,7 +150,8 @@
     if (existing && existing.state.status === "running") { broadcast(key); return; }
     var job = {
       native: null,
-      state: { status: "running", step: "start", message: "Starting the local agent\u2026", startedAt: Date.now(), tool: message.tool, model: message.model, effort: message.effort },
+      state: { status: "running", step: "start", message: "Starting the local agent\u2026", startedAt: Date.now(), tool: message.tool, model: message.model, effort: message.effort,
+        steps: [{ id: "start", startedAt: Date.now() }] },
     };
     jobs[key] = job;
     try { job.native = connectNative(); } catch (e) {
@@ -160,11 +161,17 @@
     }
     job.native.onMessage.addListener(function (reply) {
       if (reply.type === "progress") {
-        job.state = Object.assign({}, job.state, { step: reply.step, message: reply.message });
+        job.state = Object.assign({}, job.state, {
+          step: reply.step, message: reply.message, steps: stepsWith(job.state.steps, reply.step),
+          activity: reply.step === job.state.step ? reply.activity || job.state.activity : reply.activity || null,
+          estimate: reply.estimate !== undefined ? reply.estimate : job.state.estimate,
+        });
       } else if (reply.type === "done") {
-        job.state = Object.assign({}, job.state, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks });
+        job.state = Object.assign({}, job.state, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks,
+          steps: stepsWith(job.state.steps, null), activity: null });
       } else if (reply.type === "error") {
-        job.state = Object.assign({}, job.state, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir });
+        job.state = Object.assign({}, job.state, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir,
+          steps: stepsWith(job.state.steps, null, true), activity: null });
       }
       broadcast(key);
       if (job.state.status !== "running") job.native.disconnect();
@@ -174,11 +181,24 @@
       var error = nativeError(p);
       job.state = Object.assign({}, job.state, error && /no such|not found|No such native application/i.test(error)
         ? Object.assign(notInstalled(error), { status: "error" })
-        : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null });
+        : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null },
+      { steps: stepsWith(job.state.steps, null, true), activity: null });
       broadcast(key);
     });
     job.native.postMessage({ type: "regenerate", repo: message.repo, number: message.number, tool: choice.tool, model: choice.model, effort: choice.effort, label: choice.label });
     broadcast(key);
+  }
+
+  /* The job's steps with step id now running: the one before it ends
+     (failed, if the job failed). id null: the last one ends. */
+  function stepsWith(steps, id, failed) {
+    steps = (steps || []).map(function (s) { return Object.assign({}, s); });
+    var last = steps[steps.length - 1];
+    if (last && last.id === id) return steps;
+    var now = Date.now();
+    if (last && !last.endedAt) { last.endedAt = now; if (failed) last.failed = true; }
+    if (id) steps.push({ id: id, startedAt: now });
+    return steps;
   }
 
   function attach(port, key) {

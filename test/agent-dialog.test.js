@@ -55,7 +55,7 @@ test("cascading menus: CLI, then its models, then the effort", async () => {
     deliver({ type: "state", state: null });
     ready(deliver);
     assert.ok(!sent.some((m) => m.type === "models"), "no model lists from the helper");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Haiku›Medium/);
+    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›Medium/);
 
     q(".gpt-picker-button").click();
     assert.equal(menus(w).length, 1);
@@ -145,14 +145,14 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     q(".gpt-picker-button").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     assert.equal(w.document.activeElement.dataset.key, "claude");
     key("ArrowRight");
-    assert.equal(w.document.activeElement.dataset.key, "haiku", "opens on the current model");
+    assert.equal(w.document.activeElement.dataset.key, "sonnet", "opens on the current model");
     key("ArrowDown");
     key("ArrowRight");
     assert.equal(w.document.activeElement.dataset.key, "medium");
     key("ArrowDown");
     key("Escape");
     assert.equal(menus(w).length, 2);
-    assert.equal(w.document.activeElement.dataset.key, "sonnet");
+    assert.equal(w.document.activeElement.dataset.key, "opus");
     key("ArrowLeft");
     assert.equal(menus(w).length, 1);
     key("Escape");
@@ -164,7 +164,7 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     key("Enter");
     key("ArrowDown");
     key("Enter");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›High/);
+    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Opus›High/);
   } finally { w.close(); }
 });
 
@@ -235,4 +235,24 @@ test("the dialog says Generate for a PR without a Guide, Regenerate otherwise", 
     assert.equal(dialog.querySelector(".gpt-button-primary").textContent, word);
     assert.match(dialog.textContent, first ? /Generating the Guide/ : /Regenerating the Guide/);
   }
+});
+
+test("a running job shows its steps, the agent's action and the estimate; a failed step is red", async () => {
+  const { deliver, q, tick } = setup();
+  await tick();
+  ready(deliver);
+  const now = Date.now();
+  deliver({ type: "state", state: { status: "running", message: "Running Claude CLI…", startedAt: now - 5000, estimate: 40, activity: "Reading core.js",
+    steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "agent", startedAt: now - 2000 }] } });
+  const steps = Array.from(document().querySelectorAll(".gpt-step"), (li) => li.className.replace("gpt-step ", "") + " " + li.querySelector(".gpt-step-label").textContent);
+  assert.deepEqual(steps, ["gpt-step-done Clone the repository", "gpt-step-running Write the Guide"]);
+  assert.equal(q(".gpt-step-running .gpt-step-activity").textContent, "Reading core.js");
+  assert.equal(q(".gpt-step-done .gpt-step-time").textContent, "3 s");
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(q(".gpt-estimate").textContent, "Usually about 40 s.");
+
+  deliver({ type: "state", state: { status: "error", message: "gh failed", startedAt: now - 5000,
+    steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "post", startedAt: now - 2000, endedAt: now, failed: true }] } });
+  assert.match(q(".gpt-step-failed").textContent, /Post the comment/);
+  function document() { return q("body").ownerDocument; }
 });
