@@ -132,7 +132,7 @@ test("fileLink writes the line ids of the Changes view the page uses", async () 
 
 /* ---------- data ---------- */
 
-test("posts: description, then comments; trusted are the author and Developer and up", () => {
+test("posts: the Overview notes only (no description); trusted are the author and Developer and up", () => {
   const { G } = load();
   const info = G.prData(MR);
   assert.deepEqual(plain(info.refs), { baseBranch: "main", baseSha: MR.diff_refs.base_sha, headSha: MR.diff_refs.head_sha, startSha: MR.diff_refs.start_sha });
@@ -152,16 +152,16 @@ test("posts: description, then comments; trusted are the author and Developer an
   ];
   const posts = G.collectPosts(info, { pr: G.parsePrUrl({ pathname: "/root/guided-pr-tabs/-/merge_requests/3", host: "x" }), discussions });
   assert.deepEqual(plain(posts.map((p) => [p.id, p.author, p.trusted, p.association])), [
-    ["pr-description", "reviewer", true, "AUTHOR"],
     ["note_1", "outsider", false, null],
     ["note_2", "reporter", false, "REPORTER"],
     ["note_3", "dev", true, "DEVELOPER"],
     ["note_4", "reviewer", true, "AUTHOR"],
     ["note_7", "outsider", false, "GUEST"],
   ]);
-  assert.equal(posts[3].guide.valid, true);
+  assert.deepEqual(plain(posts.map((p) => p.order)), [0, 1, 2, 3, 4]);
+  assert.equal(posts[2].guide.valid, true);
   // Uploads are the project's: /-/project/<id>/uploads/…
-  assert.equal(posts[4].assets.assets[0].src, "http://127.0.0.1:8929/-/project/1/uploads/abc123/shot.png");
+  assert.equal(posts[3].assets.assets[0].src, "http://127.0.0.1:8929/-/project/1/uploads/abc123/shot.png");
 });
 
 test("the captured Guide covers MR !3's diff line by line", async () => {

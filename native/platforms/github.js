@@ -9,7 +9,7 @@
      validProject(project)             "owner/name" is well-formed
      cloneUrl(project), headRef(number) what git clones and fetches (with the CLI's
                                        "auth git-credential" login)
-     readPr(run, cliPath, project, number) -> { title, body, url, headSha, diff, comments: [{ body, trusted }] }
+     readPr(run, cliPath, project, number) -> { title, url, headSha, diff, filesUrl? }
      filesUrl(project, number)         Files changed, for the Guide's links
      postComment(run, cliPath, project, number, file) -> comment URL
      review(run, cliPath, request)     answers a review-comment request (validated by guided-pr-agent.js reviewRequest)
@@ -19,8 +19,6 @@
 
 const PROJECT_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const FULL_JSON = "Accept: application/vnd.github.full+json";
-// Who counts besides the PR author, as in the extension (Core.isTrusted).
-const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /* The project as the helper names it: "owner/name", on github.com only. */
 function project(host, repo) {
@@ -36,25 +34,15 @@ function cloneUrl(project) { return "https://github.com/" + project + ".git"; }
 // pull/N/head lives in the base repository, also for PRs from forks.
 function headRef(number) { return "pull/" + number + "/head"; }
 
-/* Issue comments as { body, trusted }: trusted when written by the PR
-   author or a repository owner, member or collaborator. */
-function comments(items, author) {
-  return items.filter(Boolean).map((c) => ({
-    body: c.body || "",
-    trusted: TRUSTED.has(String(c.author_association || "").toUpperCase()) || (!!author && !!c.user && c.user.login === author),
-  }));
-}
-
+/* What the agent gets: the title and the diff (and where they are).
+   Nobody's comments or description reach it. */
 async function readPr(run, gh, project, number) {
-  const [view, diff, pages] = await Promise.all([
-    run(gh, ["pr", "view", number, "--repo", project, "--json", "title,body,url,headRefOid,author"]),
+  const [view, diff] = await Promise.all([
+    run(gh, ["pr", "view", number, "--repo", project, "--json", "title,url,headRefOid"]),
     run(gh, ["pr", "diff", number, "--repo", project], { timeout: 5 * 60 * 1000 }),
-    run(gh, ["api", "--paginate", "--slurp", "repos/" + project + "/issues/" + number + "/comments?per_page=100"]),
   ]);
   const info = JSON.parse(view);
-  const author = info.author && info.author.login;
-  return { title: info.title, body: info.body, url: info.url, headSha: info.headRefOid, diff,
-    comments: comments(JSON.parse(pages).flat(), author) };
+  return { title: info.title, url: info.url, headSha: info.headRefOid, diff };
 }
 
 function filesUrl(project, number) { return "https://github.com/" + project + "/pull/" + number + "/files"; }
@@ -103,6 +91,6 @@ function error(e) {
 
 module.exports = {
   id: "github", label: "GitHub", cli: "gh", terms: { pr: "pull request", ref: "#" },
-  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, comments,
+  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error,
   tokenEnv: /^(GH|GITHUB)_.*TOKEN$|^GH_ENTERPRISE_TOKEN$|^GITHUB_TOKEN$/i,
 };

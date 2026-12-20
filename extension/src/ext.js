@@ -7,11 +7,11 @@
      id, name, cli                       "github", "GitHub", "gh"
      anchors                             how its diff links name lines (Core.parsePost's scheme)
      parsePrUrl(location)                -> pr { platform, host, project, number, page, key, base } | null
-     fetchPr(pr)                         -> { author, association, refs { baseBranch, baseSha, headSha }, description, descriptionUpdatedAt }
+     fetchPr(pr)                         -> { author, association, refs { baseBranch, baseSha, headSha } }
      fetchComments(pr), collectPosts(info, comments)
      fetchDiff(pr, refs)                 -> Core.parseUnifiedDiff files (anchored), files.source
      reviewComments(pr), reviewComment(raw)   threads without the helper; one comment in the Guide's shape
-     findTabNav(doc), contentMount(nav), liveContainer(doc, post), liveCommentIds(doc), postIdOf(commentUrl)
+     findTabNav(doc), contentMount(nav), liveCommentIds(doc), postIdOf(commentUrl)
      addTab(nav, id, label, icon), setTabCount(tab, n), select(nav, tab), unselect(doc, handTo)
      filesHref(nav, pr), fileLink(filesHref, file, side, line), rawUrl(pr, sha, path), blobUrl(pr, sha, path)
      isOwnHost(hostname)                 assets there load without asking
@@ -248,7 +248,6 @@
       association: fields.association || null,
       trusted: !!fields.trusted,
       updatedAt: fields.updatedAt || null,
-      isDescription: !!fields.isDescription,
     }, parsed);
   }
 

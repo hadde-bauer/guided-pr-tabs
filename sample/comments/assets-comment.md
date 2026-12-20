@@ -1,4 +1,4 @@
-<!-- Copy this into a test PR description or comment.
+<!-- Copy this into a test PR comment.
      Upload the files from sample/assets/ into the GitHub comment editor
      and replace each <UPLOAD_URL_...> with the URL GitHub gives you.
      For local parser fixtures, relative paths work as src values. -->

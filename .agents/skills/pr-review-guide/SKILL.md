@@ -77,7 +77,7 @@ node <skill-dir>/scripts/guide.js diff --out <work>/diff.txt
 ```
 
 **3. Read the newest earlier Guide.** The extension shows only the newest
-Guide by the PR author or a repository owner, member or collaborator
+Guide comment by the PR author or a repository owner, member or collaborator
 (GitLab: the MR author or a member with Developer access or more), and
 it replaces earlier ones as a whole. This prints that one, or
 `No earlier Guide.`:

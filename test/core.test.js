@@ -131,24 +131,22 @@ test("latest valid wins, broken newer keeps last good with warning", () => {
 
 test("a version names one post; a missing or broken one falls back to the latest", () => {
   const posts = [
-    { id: "pr-description", isDescription: true, guide: { present: true, valid: true }, trusted: true, order: 0 },
     { id: "issuecomment-11", guide: { present: true, valid: true }, trusted: true, order: 1 },
     { id: "note_12", guide: { present: true, valid: true }, trusted: true, order: 2 },
     { id: "issuecomment-13", guide: { present: true, valid: false, errors: ["no blocks"] }, trusted: true, order: 3 },
     { id: "issuecomment-14", guide: { present: true, valid: true }, trusted: false, order: 4 },
   ];
-  assert.deepEqual(posts.map(core.postSlug), ["description", "11", "12", "13", "14"]);
+  assert.deepEqual(posts.map(core.postSlug), ["11", "12", "13", "14"]);
   const latest = core.selectVersion(posts, "guide");
   assert.equal(latest.active.id, "note_12");
   assert.equal(latest.latest.id, "note_12");
   assert.equal(latest.warning.id, "issuecomment-13");
   assert.equal(latest.missing, null);
-  assert.deepEqual(latest.versions.map((v) => v.version + ":" + v.valid), ["description:true", "11:true", "12:true", "13:false"]);
+  assert.deepEqual(latest.versions.map((v) => v.version + ":" + v.valid), ["11:true", "12:true", "13:false"]);
   const older = core.selectVersion(posts, "guide", "11");
   assert.equal(older.active.id, "issuecomment-11");
   assert.equal(older.latest.id, "note_12");
   assert.equal(older.warning, null, "the newer broken one only warns over the latest");
-  assert.equal(core.selectVersion(posts, "guide", "description").active.id, "pr-description");
   assert.equal(older.requested, "11");
   assert.equal(latest.requested, null);
   const broken = core.selectVersion(posts, "guide", "13");
@@ -161,18 +159,17 @@ test("a version names one post; a missing or broken one falls back to the latest
     assert.deepEqual(missing.missing, { version: v, post: null });
   }
   // No valid post at all: the named broken one is still reported.
-  const none = core.selectVersion(posts.slice(3), "guide", "13");
+  const none = core.selectVersion(posts.slice(2), "guide", "13");
   assert.equal(none.active, null);
   assert.equal(none.missing.post.id, "issuecomment-13");
 });
 
-test("tab hashes: #guide, #guide-123, #guide-description", () => {
+test("tab hashes: #guide, #guide-123", () => {
   assert.deepEqual(core.parseTabHash("#guide"), { tab: "guide", version: null });
   assert.deepEqual(core.parseTabHash("#assets-4567"), { tab: "assets", version: "4567" });
-  assert.deepEqual(core.parseTabHash("#guide-description"), { tab: "guide", version: "description" });
   // Other hashes on PR pages: the caller checks the tab name.
   assert.equal(core.parseTabHash("#issuecomment-123").tab, "issuecomment");
-  for (const other of ["", "#", "#diff-0a1b2c", "#discussion_r12", "#guide-for-reviewers", "#user-content-guide", "#gpr-guide"]) {
+  for (const other of ["", "#", "#diff-0a1b2c", "#discussion_r12", "#guide-for-reviewers", "#guide-description", "#user-content-guide", "#gpr-guide"]) {
     assert.equal(core.parseTabHash(other), null, other);
   }
   assert.equal(core.tabHash("guide"), "#guide");

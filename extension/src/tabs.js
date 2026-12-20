@@ -2,8 +2,8 @@
    (guide.js, assets.js) registers one; main.js adds a nav tab per entry,
    routes #gpr-<id> to it, shows its view and its placeholders. A new tab
    is one more module that registers here (and a manifest line).
-   #<id> opens a tab on its latest valid post, #<id>-<comment number> (or
-   #<id>-description) on one post (Core.parseTabHash).
+   #<id> opens a tab on its latest valid post, #<id>-<comment number> on
+   one post (Core.parseTabHash).
 
    A tab:
      id                 "guide": also its post type (post[id], Core.selectVersion) and #<id>
@@ -82,10 +82,7 @@
   }
 
   function byline(post) {
-    var parts = ["@" + (post.author || "unknown")];
-    if (post.isDescription) parts.push("description");
-    else if (when(post)) parts.push(when(post));
-    return parts.join(", ");
+    return ["@" + (post.author || "unknown"), when(post)].filter(Boolean).join(", ");
   }
 
   /* A notice above a view: text and a button (about the version shown),
@@ -160,7 +157,7 @@
     var latest = function () { choose(null); };
     if (sel.missing) {
       var broken = sel.missing.post;
-      var which = sel.missing.version === "description" ? "in the " + term + " description" : "in comment " + sel.missing.version;
+      var which = "in comment " + sel.missing.version;
       out.notices.push(notice(doc, broken
         ? "The " + tab.noun + " post " + which + " could not be read (" + ((broken[tab.id].errors || [])[0] || "invalid") + "), so the latest version is shown."
         : "There is no " + tab.noun + " post from a trusted author " + which + " on this " + term + ", so the latest version is shown.",

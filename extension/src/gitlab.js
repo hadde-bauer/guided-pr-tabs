@@ -132,7 +132,7 @@
     return page(1);
   }
 
-  /* The MR: author, refs and description (REST merge_requests/:iid). */
+  /* The MR: author and refs (REST merge_requests/:iid). */
   function prData(mr) {
     if (!mr || typeof mr !== "object" || !mr.iid) throw new Error("unexpected MR data");
     var refs = mr.diff_refs || {};
@@ -141,9 +141,6 @@
       association: "AUTHOR",
       refs: { baseBranch: mr.target_branch || null, baseSha: refs.base_sha || null, headSha: refs.head_sha || mr.sha || null, startSha: refs.start_sha || null },
       projectId: mr.project_id || null,
-      description: typeof mr.description === "string" ? mr.description : "",
-      // GitLab has no separate time for description edits.
-      descriptionUpdatedAt: mr.created_at || null,
     };
   }
   function fetchPr(pr) {
@@ -217,14 +214,12 @@
     return out;
   }
 
-  /* All posts of an MR: the description first (trusted: the author's),
-     then comments in time order. A comment is trusted when its author is
-     the MR author or has Developer access or more. */
+  /* All posts of an MR: its Overview notes in time order (the description
+     is no post). A note is trusted when its author is the MR author or has
+     Developer access or more. */
   function collectPosts(info, comments) {
     var pr = (comments && comments.pr) || parsePrUrl(root.location) || { project: "" };
     var where = { project: pr.project, projectId: info.projectId };
-    var description = makePost(where, { id: "pr-description", isDescription: true, author: info.author,
-      association: "AUTHOR", trusted: true, updatedAt: info.descriptionUpdatedAt }, info.description);
     var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
     var posts = overviewNotes(comments && comments.discussions).map(function (note) {
       var login = (note.author && note.author.username) || "";
@@ -238,7 +233,7 @@
         updatedAt: note.created_at,
       }, note.note);
     }).sort(function (a, b) { return time(a) - time(b); });
-    return [description].concat(posts).map(function (post, i) { post.order = i; return post; });
+    return posts.map(function (post, i) { post.order = i; return post; });
   }
 
   /* ---------- the diff ---------- */
@@ -290,14 +285,6 @@
     var content = doc.getElementById("diff-notes-app") || doc.querySelector(".merge-request-details .tab-content");
     if (!content) return null;
     return { parent: content, before: content.firstChild };
-  }
-
-  /* Where a post lives on the Overview: a note by its id (note_N), the
-     description by its rendered body. */
-  function liveContainer(doc, post) {
-    if (!post.isDescription) return post.id ? doc.getElementById(post.id) : null;
-    return doc.querySelector("#notes .detail-page-description .description") ||
-      doc.querySelector(".detail-page-description .description");
   }
 
   /* Overview comment ids the page shows. */
@@ -598,7 +585,6 @@
     reviewComment: reviewComment,
     findTabNav: findTabNav,
     contentMount: contentMount,
-    liveContainer: liveContainer,
     liveCommentIds: liveCommentIds,
     postIdOf: postIdOf,
     addTab: addTab,

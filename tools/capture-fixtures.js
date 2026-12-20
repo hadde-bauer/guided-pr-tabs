@@ -4,7 +4,7 @@
    navigation up to <body> every ancestor is kept, its other children as
    empty shells (so mount points match the real page); the content area
    holds the PR's timeline items (where placeholders go). The PR's data
-   (page_data/header, description, issue_comments) is saved as JSON, the
+   (page_data/header, issue_comments) is saved as JSON, the
    header trimmed to what the extension reads. The extension is not loaded.
    Usage: GPR_PROFILE=<signed-in profile> node tools/capture-fixtures.js */
 const path = require("path");
@@ -74,14 +74,12 @@ async function capture() {
     return res.ok ? res.json() : null;
   };
   const header = await data("header");
-  const description = await data("description");
   const pr = header && header.pullRequest;
   return {
     html: "<!DOCTYPE html>\n<!-- Captured from " + location.href + " by tools/capture-fixtures.js (trimmed). -->\n" +
       "<html><body>" + node.outerHTML + "</body></html>\n",
     header: pr && { pullRequest: { number: pr.number, author: pr.author && { login: pr.author.login, authorAssociation: pr.author.authorAssociation },
       baseBranch: pr.baseBranch, baseSha: pr.baseSha, headSha: pr.headSha } },
-    description: description && { body: description.body, editInformation: { lastEditedAt: (description.editInformation || {}).lastEditedAt || null } },
     comments: await data("issue_comments"),
   };
 }
@@ -108,7 +106,7 @@ async function main() {
           const result = await page.evaluate(capture);
           fs.writeFileSync(path.join(OUT, target.file), result.html);
           if (target.file === "overview-pr9.html") {
-            for (const [name, value] of [["issue-comments", result.comments], ["header", result.header], ["description", result.description]]) {
+            for (const [name, value] of [["issue-comments", result.comments], ["header", result.header]]) {
               if (value) fs.writeFileSync(path.join(OUT, name + "-pr9.json"), JSON.stringify(value, null, 1) + "\n");
             }
           }

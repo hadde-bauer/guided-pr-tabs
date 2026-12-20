@@ -108,7 +108,7 @@ test("the helper's prompt carries the skill's Format section", () => {
   assert.match(format, /^### Example$/m);
   assert.match(format, /Every changed line in exactly one block/);
   const prompt = guidePrompt({ number: 7, repo: "o/r", title: "T", url: "u", headSha: SHA, filesUrl: "https://github.com/o/r/pull/7/files",
-    body: "B", diffNote: "", diffInline: "", previousGuide: "There is no previous Guide." });
+    diffNote: "", diffInline: "" });
   assert.doesNotMatch(prompt, /\{\{\w+\}\}/, "every placeholder filled");
   assert.ok(prompt.includes(format), "the format, verbatim");
   assert.doesNotMatch(prompt, /^## Steps$/m, "only the Format section");
@@ -391,9 +391,11 @@ test("assets.js post refuses Assets that do not check and posts ones that do, wi
   assert.deepEqual(commentCalls(r.calls), [["glab", "api", "-X", "POST", "projects/42/merge_requests/7/notes", "-F", "body=@" + gitlab]]);
 });
 
-test("previous: the newest trusted Guide or Assets, on GitHub and GitLab", () => {
+test("previous: the newest trusted Guide or Assets comment (never the description), on GitHub and GitLab", () => {
+  // The description has Assets too (gh only sends what --json asks for;
+  // GL_REPLIES' MR has them): it is no post.
   const github = Object.assign({}, GH_REPLIES, {
-    ["gh pr view " + GH_PR + " --json author,body,comments"]: JSON.stringify({ author: { login: "ann" }, body: "## Assets\n\nFrom the description.", comments: [
+    ["gh pr view " + GH_PR + " --json author,comments"]: JSON.stringify({ author: { login: "ann" }, body: "## Assets\n\nFrom the description.", comments: [
       { author: { login: "bob" }, authorAssociation: "MEMBER", createdAt: "t1", body: "## Guide\n\nbob's" },
       { author: { login: "eve" }, authorAssociation: "NONE", createdAt: "t2", body: "## Guide\n\neve's" },
       { author: { login: "ann" }, authorAssociation: "NONE", createdAt: "t3", body: "Not a post. ## Guide" },
@@ -414,10 +416,10 @@ test("previous: the newest trusted Guide or Assets, on GitHub and GitLab", () =>
     assert.equal(guide.code, 0, guide.err);
     assert.equal(guide.out, "Newest Guide: bob, t1\n\n## Guide\n\nbob's\n", pr);
     const assets = withFakeCli(replies, ASSETS_JS, ["previous", pr]);
-    assert.equal(assets.out, "Newest Assets: ann, description\n\n## Assets\n\nFrom the description.\n", pr);
+    assert.equal(assets.out, "No earlier Assets.\n", pr);
     assert.deepEqual(commentCalls(guide.calls.concat(assets.calls)), [], "previous only reads");
   }
-  const none = withFakeCli({ ["gh pr view " + GH_PR + " --json author,body,comments"]: JSON.stringify({ author: { login: "ann" }, body: "", comments: [] }) },
+  const none = withFakeCli({ ["gh pr view " + GH_PR + " --json author,comments"]: JSON.stringify({ author: { login: "ann" }, comments: [] }) },
     GUIDE_JS, ["previous", GH_PR]);
   assert.equal(none.out, "No earlier Guide.\n");
 });

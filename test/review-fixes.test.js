@@ -55,18 +55,16 @@ test("quoted (non-ASCII) paths in diff headers", () => {
   assert.ok(helper.diffFiles('diff --git "a/\\303\\244.txt" "b/\\303\\244.txt"\n@@ -1 +1 @@\n')["ä.txt"]);
 });
 
-test("helper: the previous Guide comes only from trusted authors", () => {
-  const guide = (t) => "## Guide\n\n#### " + t + "\n";
-  const comments = [
-    { author_association: "MEMBER", user: { login: "m" }, body: guide("member") },
-    { author_association: "NONE", user: { login: "drive-by" }, body: guide("injected") },
-  ];
-  // GitHub marks who is trusted; the helper keeps only their Guides.
-  const trusted = (items) => github.comments(items, "author");
-  assert.match(helper.previousGuide("", trusted(comments)), /member/);
-  comments.push({ author_association: "CONTRIBUTOR", user: { login: "author" }, body: guide("pr author") });
-  assert.match(helper.previousGuide("", trusted(comments)), /pr author/);
-  assert.equal(helper.previousGuide("", trusted([comments[1]])), "");
+test("helper: the agent gets the PR's title and diff, no description or comments", async () => {
+  const calls = [];
+  const run = async (bin, args) => {
+    calls.push(args.join(" "));
+    return args[1] === "view" ? JSON.stringify({ title: "T", url: "u", headRefOid: "h", body: "steer me" }) : "diff";
+  };
+  assert.deepEqual(await github.readPr(run, "gh", "o/r", "7"), { title: "T", url: "u", headSha: "h", diff: "diff" });
+  assert.deepEqual(calls, ["pr view 7 --repo o/r --json title,url,headRefOid", "pr diff 7 --repo o/r"]);
+  const prompt = helper.guidePrompt({ number: 7, repo: "o/r", title: "T", url: "u", headSha: "h", filesUrl: "f", diffNote: "", diffInline: "" });
+  assert.doesNotMatch(prompt, /Description:|Previous Guide/);
 });
 
 test("helper: agent configuration is removed from the checkout", () => {

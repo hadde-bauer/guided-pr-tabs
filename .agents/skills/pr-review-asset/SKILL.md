@@ -72,7 +72,7 @@ glab mr view                    # GitLab
 ```
 
 **2. Read the newest earlier Assets.** The extension shows only the
-newest Assets post by the PR author or a repository owner, member or
+newest Assets comment by the PR author or a repository owner, member or
 collaborator (GitLab: the MR author or a member with Developer access or
 more), and it replaces earlier ones as a whole. This prints that one, or
 `No earlier Assets.`:
