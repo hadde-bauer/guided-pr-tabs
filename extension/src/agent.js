@@ -48,7 +48,7 @@
     return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
   }
 
-  /* ---------- progress: steps and the agent's current action ---------- */
+  /* ---------- progress: steps, the agent's current action, an estimate ---------- */
 
   var STEP_LABELS = {
     start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the pull request",
@@ -80,14 +80,29 @@
       list.appendChild(item);
     });
     box.appendChild(list);
+    if (state.status === "running") {
+      var guess = el(doc, "p", "gpt-status-note gpt-estimate");
+      if (state.estimate) guess.dataset.estimate = String(state.estimate);
+      else guess.textContent = "First run with this model: it can take a few minutes.";
+      box.appendChild(guess);
+    }
     return box;
   }
 
-  /* Live time of the running step. */
-  function tickProgress(root, now) {
+  /* Live times: the running step's, and the estimate against the total. */
+  function tickProgress(root, state, now) {
     Array.prototype.forEach.call(root.querySelectorAll(".gpt-step-time[data-since]"), function (t) {
       t.textContent = seconds(now - Number(t.dataset.since));
     });
+    var guess = root.querySelector(".gpt-estimate[data-estimate]");
+    if (guess && state && state.startedAt) {
+      var expected = Number(guess.dataset.estimate);
+      var taken = (now - state.startedAt) / 1000;
+      guess.textContent = taken > expected * 1.5 + 15
+        ? "Taking longer than usual (usually about " + seconds(expected * 1000) + ")."
+        : "Usually about " + seconds(expected * 1000) + ".";
+      guess.classList.toggle("gpt-estimate-late", taken > expected * 1.5 + 15);
+    }
   }
 
   /* ---------- brand icons (extension/icons/brands, Dashboard Icons) ---------- */
@@ -766,7 +781,7 @@
     function tick() {
       var timeEl = status.querySelector(".gpt-status-time");
       if (timeEl && current && current.startedAt) timeEl.textContent = elapsed(Date.now() - current.startedAt);
-      tickProgress(status, Date.now());
+      tickProgress(status, current, Date.now());
     }
 
     function canStart() {

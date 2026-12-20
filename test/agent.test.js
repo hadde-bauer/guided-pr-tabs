@@ -264,8 +264,11 @@ test("writeGuide asks once more for leftover lines and keeps only a better answe
   }
 });
 
-test("Claude's live output: its current action and its answer", () => {
-  const { claudeActivity, claudeAnswer } = require("../native/guided-pr-agent.js");
+test("Claude's live output: its current action, its answer, and an estimate from earlier runs", () => {
+  const os = require("os");
+  const fs = require("fs");
+  const path = require("path");
+  const { claudeActivity, claudeAnswer, estimate, readHistory, saveRun } = require("../native/guided-pr-agent.js");
   const ctx = { checkout: "/tmp/x/repo" };
   const use = (name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name, input }] } });
   assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/extension/src/core.js" }), ctx), "Reading extension/src/core.js");
@@ -280,4 +283,16 @@ test("Claude's live output: its current action and its answer", () => {
   assert.equal(claudeAnswer(stream), "## Guide\n");
   assert.throws(() => claudeAnswer(JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), /rate limited/);
 
+  const run = { tool: "claude", model: "sonnet", effort: "medium" };
+  assert.equal(estimate([], Object.assign({ lines: 100 }, run)), null);
+  const history = [Object.assign({ lines: 100, seconds: 20 }, run), Object.assign({ lines: 400, seconds: 40 }, run),
+    Object.assign({ lines: 100, seconds: 300 }, run, { model: "opus" })];
+  // Same CLI, model and effort only, scaled by the square root of the size.
+  assert.equal(estimate(history, Object.assign({ lines: 400 }, run)), 40);
+
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gpt-runs-")), "runs.json");
+  for (let i = 0; i < 55; i++) saveRun(Object.assign({ lines: i + 1, seconds: 10 }, run), file);
+  const saved = readHistory(file);
+  assert.equal(saved.length, 50);
+  assert.equal(saved[0].lines, 6);
 });
