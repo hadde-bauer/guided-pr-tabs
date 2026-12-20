@@ -186,7 +186,9 @@
   }
 
   function helperTarget(pr) {
-    return { platform: pr.platform, repo: pr.project, number: pr.number };
+    // helperRepo: how the helper names the project, when the page's
+    // project path alone is not enough (GitLab: "<host>/<path>").
+    return { platform: pr.platform, repo: pr.helperRepo || pr.project, number: pr.number };
   }
 
   root.GuidedPRExt = {

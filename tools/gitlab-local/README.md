@@ -11,7 +11,7 @@ From the repository root (or `npm run gitlab:<command>`):
 | Command | What it does |
 | --- | --- |
 | `tools/gitlab-local/gitlab.sh up` | Generates `.env` with test credentials (first run only), starts GitLab, waits until it is ready (first boot takes 3–5 minutes). |
-| `tools/gitlab-local/gitlab.sh seed` | Creates the root API token, the test user and its token, the project, pushes the branches and opens the merge requests. Safe to run again. |
+| `tools/gitlab-local/gitlab.sh seed` | Creates the root API token, the test user and its token, the project, pushes the branches and opens the merge requests. On the `test/inline-comments` MR it posts, once each, a Guide (finished by the skill's `guide.js`), Assets (an uploaded image and a log) and a review thread with a reply: the fixtures `npm run e2e:gitlab` checks. Safe to run again. |
 | `tools/gitlab-local/gitlab.sh check` | Checks the sign-in page, a password sign-in as the test user, and each merge request's Overview and Changes pages. |
 | `tools/gitlab-local/gitlab.sh cli` | Sets up git and glab for this instance as the test user (see below). `seed` and `reset` rerun it when glab is already set up, since the token may change. |
 | `tools/gitlab-local/gitlab.sh down` | Stops GitLab; data is kept. |

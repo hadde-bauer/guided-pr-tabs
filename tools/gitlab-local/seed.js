@@ -3,6 +3,8 @@
 // the guided-pr-tabs project with this repository's branches, and a few merge requests.
 // Safe to run again: existing users, projects and merge requests are reused.
 const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const { loadEnv, setEnvValue, client } = require('./lib');
 
 const CONTAINER = 'guided-pr-tabs-gitlab';
@@ -24,6 +26,8 @@ const MERGE_REQUESTS = [
     source: 'test/inline-comments',
     title: '[TEST] Inline review comments and replies in Guide excerpts',
     description: 'Small merge request (two files) for inline comment tests.',
+    // A Guide, Assets and a review thread, for tools/e2e-gitlab.js.
+    posts: true,
   },
 ];
 
@@ -73,7 +77,9 @@ async function main() {
     });
     console.log(`Created user ${user.username}`);
   } else {
-    await api('PUT', `/users/${user.id}`, { admin: true, password: env.GITLAB_TEST_PASSWORD });
+    // Not the password: GitLab marks one an admin sets as expired, and an
+    // expired password blocks the user's tokens too.
+    await api('PUT', `/users/${user.id}`, { admin: true });
   }
   const testTokenOk = env.GITLAB_TEST_TOKEN &&
     (await fetch(`${BASE}/api/v4/user`, { headers: { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN } })).status === 200;
@@ -134,6 +140,76 @@ async function main() {
       source_branch: mr.source, target_branch: target, title: mr.title, description: mr.description,
     });
     console.log(`MR !${found.iid}: ${found.web_url}`);
+    if (mr.posts) await seedPosts(api, project, found);
+  }
+}
+
+const GUIDE_DRAFT = `## Guide
+
+### Prices
+
+#### Standard cancellation fee
+
+The flat cancellation fee rises from 5.50 to 6.25; check that finance agreed to the new amount.
+
+Changes:
+
+- [sample/app/pricing.ts · line 13](x)
+
+#### Sample fares
+
+The sample trips start at a higher base fare, so demo totals match the new pricing.
+
+Changes:
+
+- [sample/app/history.ts · line 24](x)
+`;
+
+/* The e2e fixture posts on a merge request, each once: a Guide (finished
+   by the skill's guide.js, as an agent would post it), Assets (an uploaded
+   image and a log) and a review thread with a reply. */
+async function seedPosts(api, project, mr) {
+  const notes = await api('GET', `/projects/${project.id}/merge_requests/${mr.iid}/notes?per_page=100`);
+  const has = (re) => notes.some((n) => !n.system && re.test(n.body || ''));
+  const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
+  const headers = { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN };
+  // A new MR's diff is computed in the background: wait for it.
+  let info;
+  let diff;
+  for (let i = 0; ; i++) {
+    info = await api('GET', route);
+    const res = info.diff_refs && info.diff_refs.head_sha ? await fetch(`${BASE}/api/v4${route}/raw_diffs`, { headers }) : null;
+    diff = res && res.ok ? await res.text() : '';
+    if (/^diff --git /.test(diff)) break;
+    if (i >= 60) throw new Error(`!${mr.iid}: its diff is not ready after two minutes`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (!has(/^## Guide\s*$/m)) {
+    const { diffFiles, extractGuide } = require(path.join(repoRoot, '.agents', 'skills', 'pr-review-guide', 'scripts', 'guide.js'));
+    const { guide } = extractGuide(GUIDE_DRAFT, info.diff_refs.head_sha, diffFiles(diff), 'seed', null, info.web_url + '/diffs');
+    await api('POST', `${route}/notes`, { body: guide });
+    console.log(`  posted a Guide on !${mr.iid}`);
+  }
+  if (!has(/^## Assets\s*$/m)) {
+    const upload = async (name, blob) => {
+      const form = new FormData();
+      form.append('file', blob, name);
+      const res = await fetch(`${BASE}/api/v4/projects/${project.id}/uploads`, { method: 'POST', headers, body: form });
+      if (!res.ok) throw new Error(`upload ${name} -> ${res.status}`);
+      return (await res.json()).url;
+    };
+    const image = await upload('checkout-after.png', new Blob([fs.readFileSync(path.join(repoRoot, 'sample', 'assets', 'checkout-after.png'))], { type: 'image/png' }));
+    const log = await upload('refund-trace.log', new Blob(['refund trace: 625 cents, ok\n'], { type: 'text/plain' }));
+    await api('POST', `${route}/notes`, { body: `## Assets\n\n### Checkout\n\n![Checkout after](${image})\n\nThe checkout with the new fee.\n\n### Reports\n\n[Refund trace](${log})\n\nLog of one refund with the new fee.\n` });
+    console.log(`  posted Assets on !${mr.iid}`);
+  }
+  if (!notes.some((n) => n.type === 'DiffNote')) {
+    const refs = info.diff_refs;
+    const thread = await api('POST', `${route}/discussions`, { body: 'Is 6.25 agreed with finance?', position: {
+      position_type: 'text', base_sha: refs.base_sha, start_sha: refs.start_sha, head_sha: refs.head_sha,
+      old_path: 'sample/app/pricing.ts', new_path: 'sample/app/pricing.ts', new_line: 13 } });
+    await api('POST', `${route}/discussions/${thread.id}/notes`, { body: 'Yes, see the pricing sheet.' });
+    console.log(`  posted a review thread on !${mr.iid}`);
   }
 }
 

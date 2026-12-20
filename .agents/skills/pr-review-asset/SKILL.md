@@ -1,6 +1,6 @@
 ---
 name: pr-review-asset
-description: Adds, replaces or removes screenshots, recordings, reports and other files in the Review Assets comment of the current branch's GitHub pull request by reposting the complete asset set. Use when asked to attach, update or remove PR review assets, screenshots, videos or reports for the Guided PR Tabs Review Assets tab.
+description: Adds, replaces or removes screenshots, recordings, reports and other files in the Review Assets comment of the current branch's GitHub pull request or GitLab merge request by reposting the complete asset set. Use when asked to attach, update or remove PR review assets, screenshots, videos or reports for the Guided PR Tabs Review Assets tab.
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -12,11 +12,21 @@ hooks:
 # PR Review Asset
 
 Posts the complete Review Assets set as a new comment on the current
-branch's pull request. The post follows [Format](#format) below.
+branch's pull request (on GitLab: merge request). The post follows
+[Format](#format) below.
 
 In the commands, `<skill-dir>` is this skill's directory and `<work>` a
 scratch directory outside the repository (create one with `mktemp -d`).
-Run them from the repository root. Needs `gh` (signed in) and Node 18+.
+Run them from the repository root. Needs Node 18+ and, signed in, `gh`
+for GitHub or `glab` for GitLab.
+
+**GitHub or GitLab.** Ask the script once: `node <skill-dir>/scripts/assets.js
+platform` prints `github` or `gitlab`. It is GitLab when the origin
+remote's host has `gitlab` in its name or `glab` is signed in to it, and
+GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
+`--platform github|gitlab` to the scripts if that is wrong. Where a step
+has two commands, run the one for that platform. On GitLab, `<n>` is the
+merge request's number (`iid`).
 
 ## Flow
 
@@ -59,12 +69,26 @@ Copy this checklist and tick it off:
 **1. Find the PR.** Stop and report if there is none.
 
 ```sh
-gh pr view --json number,url
+gh pr view --json number,url                                                          # GitHub
+glab mr view -F json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.iid, m.web_url)'   # GitLab
 ```
 
 **2. Read the newest earlier Assets.** The extension shows only the
 newest Assets post by the PR author or a repository owner, member or
-collaborator, and it replaces earlier ones as a whole.
+collaborator (GitLab: the MR author or a member with Developer access or
+more), and it replaces earlier ones as a whole.
+
+GitLab (the notes, then the members with their access level):
+
+```sh
+glab api --paginate "projects/:id/merge_requests/<n>/notes?sort=asc&per_page=100"
+glab api --paginate "projects/:id/members/all?per_page=100"
+```
+
+Take the newest note or the MR description whose body has a `## Assets`
+heading, by the MR author or a member with `access_level` 30 or more.
+
+GitHub:
 
 ```sh
 gh pr view --json author,body,comments --jq '
@@ -86,7 +110,16 @@ gh pr view --json author,body,comments --jq '
 - remove a file by leaving it out.
 
 **4. Get a hosted URL for every file.** Reviewers must be able to open
-each one, so never link a local path. `gh` cannot upload attachments:
+each one, so never link a local path.
+
+GitLab: upload each local file to the project; the command prints the
+URL to use (`/uploads/<hash>/<name>`, GitLab's own form for uploads):
+
+```sh
+node <skill-dir>/scripts/assets.js upload <path/to/file>
+```
+
+GitHub: `gh` cannot upload attachments:
 for a file that only exists locally, ask the user to drag it into the
 PR's comment box on GitHub and send you the URL GitHub inserts
 (`https://github.com/user-attachments/…`), without posting that comment.
@@ -98,7 +131,7 @@ after a reviewer clicks.
 
 **6. Check it.** Lists what to fix: missing groups or captions, local
 paths, duplicate URLs, URLs without a known file type. It also notes
-files hosted outside GitHub (tell the user). Fix the post and run it
+files hosted outside GitHub or the project's GitLab (tell the user). Fix the post and run it
 again until it prints `OK`; then compare with step 2 that nothing was
 removed by accident.
 
@@ -112,8 +145,13 @@ Code, this skill's hook runs the same check first and blocks the post
 if it fails.
 
 ```sh
-gh pr comment --body-file <work>/assets.md
+gh pr comment --body-file <work>/assets.md                                             # GitHub
+glab api -X POST "projects/:id/merge_requests/<n>/notes" -F body=@<work>/assets.md      # GitLab
 ```
+
+On GitLab the comment URL is the MR's URL with `#note_<id>`, the `id` the
+command prints. Post Assets only as a new note like this, never by
+editing a note.
 
 **8. Report** the comment URL and the final asset list with each type,
 noting what was added, replaced and removed.
@@ -176,6 +214,8 @@ Use exactly this structure:
   | txt, log, json | text |
   | zip | download card |
 
+- On GitLab, an upload's URL is `/uploads/<hash>/<name>`, as the upload
+  printed it; the file name gives the type.
 - Without an extension: `![…](url)` is an image, and a bare
   `https://github.com/user-attachments/assets/<id>` URL is a video. A
   `[link](url)` without one of these extensions is an ordinary link,

@@ -2,13 +2,19 @@
 /* Review Guide tools: number a pull request's diff for writing a Guide,
    and finish a written Guide (exact Files changed links, checked ranges,
    the "Guide for commit" line). Node 18+, no dependencies; talks to
-   GitHub through the gh CLI.
+   GitHub through the gh CLI, to GitLab through glab.
 
-     node guide.js diff   [<pr>] [--out <file>]
-     node guide.js finish <draft.md> [<pr>] [--out <file>] [--by "<tool>, <model>"]
-     node guide.js check  <guide.md> [<pr>]     (is it ready to post?)
+     node guide.js diff     [<pr>] [--out <file>]
+     node guide.js finish   <draft.md> [<pr>] [--out <file>] [--by "<tool>, <model>"]
+     node guide.js check    <guide.md> [<pr>]     (is it ready to post?)
+     node guide.js previous [<pr>]                (GitLab: the newest trusted Guide)
 
-   <pr> is a number or URL; without it, gh uses the current branch's PR.
+   <pr> is a number or URL; without it, the CLI uses the current branch's
+   PR (GitLab: merge request). The platform comes from --platform github|
+   gitlab, else from a PR URL, else from the origin remote: GitLab when
+   its host has gitlab in its name or glab is signed in to it, GitHub
+   otherwise (github.com, Enterprise, SSH host aliases). `guide.js
+   platform` prints it.
    Offline (tests): --diff <file> --head <sha> --files-url <url> replace
    the gh calls.
 
@@ -303,10 +309,34 @@ function coverage(files, refs) {
   return { total, covered, unassigned, overlaps, overlapLines };
 }
 
+/* A GitLab merge request's Changes tab (…/-/merge_requests/N/diffs), as
+   opposed to GitHub's Files changed. */
+const GITLAB_DIFFS_RE = /\/-\/merge_requests\/\d+\/diffs$/;
+
+/* The link to a file and range in the PR's diff, as the platform's own
+   line links write it. GitHub: #diff-<sha256 of the path>R<start>-R<end>.
+   GitLab has no ranges: ?file_path=<path>#line_<sha1 of the path, 9
+   digits>_A<start> (an added line; _<old line> for others), the link
+   text giving the range. info: the file from diffFiles. */
+function diffLink(base, file, info, start, end) {
+  if (GITLAB_DIFFS_RE.test(base)) {
+    const link = base + "?file_path=" + encodeURIComponent(file);
+    if (start == null) return link;
+    const hash = crypto.createHash("sha1").update(file).digest("hex").slice(0, 9);
+    const row = info.lines.find((l) => (info.removed ? l.oldLine === start : l.newLine === start));
+    const id = info.removed ? String(start) : row && row.type !== "+" && row.oldLine != null ? String(row.oldLine) : "A" + start;
+    return link + "#line_" + hash + "_" + id;
+  }
+  const anchor = base + "#diff-" + crypto.createHash("sha256").update(file).digest("hex");
+  if (start == null) return anchor;
+  const side = info.removed ? "L" : "R";
+  return anchor + side + start + (end !== start ? "-" + side + end : "");
+}
+
 /* The agent's answer as the posted Guide: from "## Guide" on, with every
-   "Changes:" link rewritten to GitHub's own Files changed link for its
-   file and range (#diff-<sha256 of the path>R<start>-R<end>, the anchor the
-   extension reads), and a "Guide for commit" line. Ranges are checked
+   "Changes:" link rewritten to the platform's own diff link for its file
+   and range (diffLink: what the extension reads), and a "Guide for
+   commit" line. Ranges are checked
    against the diff, and the coverage of changed lines is measured; a
    Guide without one usable range is refused. files: diffFiles(diff). */
 function extractGuide(output, headSha, files, toolId, model, filesUrl) {
@@ -333,11 +363,10 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
     const name = label.split("\u00B7")[0].trim();
     const file = resolvePath(files, name);
     if (!file) { warnings.push(name + " is not part of the diff"); return all; }
-    const anchor = base + "#diff-" + crypto.createHash("sha256").update(file).digest("hex");
     const range = /\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i.exec(label);
     if (!range) {
       if (block) refs.push({ block, path: file, start: null, end: null });
-      return bullet + "[" + file + "](" + anchor + ")" + after;
+      return bullet + "[" + file + "](" + diffLink(base, file, files[file]) + ")" + after;
     }
     const s = +range[1];
     const e = range[2] ? +range[2] : s;
@@ -346,9 +375,8 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
     if (s < 1 || e < s) { warnings.push(file + " has an invalid range " + s + "\u2013" + e); return all; }
     if (s > max) { warnings.push(file + " range " + s + "\u2013" + e + " starts after the last changed line"); return all; }
     if (block) refs.push({ block, path: file, start: s, end: e });
-    const side = info.removed ? "L" : "R";
     return bullet + "[" + file + " \u00B7 " + (s === e ? "line " + s : "lines " + s + "\u2013" + e) + "](" +
-      anchor + side + s + (e !== s ? "-" + side + e : "") + ")" + after;
+      diffLink(base, file, info, s, e) + ")" + after;
   }).join("\n");
   if (!blocks || !refs.length) {
     const error = new Error("The agent's Guide has no block with a usable line range.");
@@ -391,12 +419,113 @@ function gh(args) {
   }
 }
 
+/* The host of a git remote URL (https://host/…, git@host:…, ssh://…). */
+function remoteHost(url) {
+  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i.exec(url) || /^(?:[^@/]+@)?([^/:]+):/.exec(url);
+  return m ? m[1].toLowerCase() : null;
+}
+
+function originUrl() {
+  try {
+    return execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch (e) { return ""; }
+}
+
+/* "github" or "gitlab": --platform, a PR URL, or the origin's host. */
+function platformOf(pr, args) {
+  if (args && args.platform) {
+    if (!/^(github|gitlab)$/.test(args.platform)) throw new Error("--platform is github or gitlab");
+    return args.platform;
+  }
+  if (pr && /\/-\/merge_requests\/\d+/.test(pr)) return "gitlab";
+  if (pr && /^https:\/\/github\.com\//.test(pr)) return "github";
+  return originPlatform(originUrl());
+}
+
+/* The platform of a remote URL: GitLab when its host says so or glab is
+   signed in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH
+   host aliases). */
+function originPlatform(url, knows) {
+  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url || "") || /^(?:[^@/]+@)?([^/:]+):/.exec(url || "");
+  if (!m) return "github";
+  const hostPort = m[1].toLowerCase();
+  const host = hostPort.replace(/:\d+$/, "");
+  if (host === "github.com") return "github";
+  if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
+  return [...new Set([hostPort, host])].some(knows || glabKnows) ? "gitlab" : "github";
+}
+
+function glabKnows(host) {
+  try {
+    return !!execFileSync("glab", ["config", "get", "user", "--host", host],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+  } catch (e) { return false; }
+}
+
+function glab(args, env) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync("glab", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+        env: Object.assign({}, process.env, { NO_COLOR: "1" }, env || {}) });
+    } catch (e) {
+      const why = e.code === "ENOENT" ? "the glab CLI is not installed" : String(e.stderr || e.stdout || e.message).trim();
+      if (attempt < GH_TRIES && /\b5\d\d (Internal|Bad Gateway|Service Unavailable|Gateway Time)/i.test(why)) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, GH_RETRY_MS);
+        continue;
+      }
+      throw new Error("glab " + args.join(" ") + " failed: " + why);
+    }
+  }
+}
+
+/* glab arguments naming a merge request: its number, a URL (with -R for
+   its project), or nothing for the current branch's. */
+function gitlabTarget(pr) {
+  if (!pr) return { args: [], env: {} };
+  const url = /^(https?:\/\/([^/]+)\/.+?)\/-\/merge_requests\/(\d+)/.exec(pr);
+  if (url) return { args: [url[3], "-R", url[1]], env: { GITLAB_HOST: url[2] } };
+  if (/^!?\d+$/.test(pr)) return { args: [pr.replace(/^!/, "")], env: {} };
+  // A source branch, as glab takes it.
+  if (/^[\w./-]+$/.test(pr) && !pr.startsWith("-")) return { args: [pr], env: {} };
+  throw new Error("a merge request is a number, a branch or a URL: " + pr);
+}
+
+/* The MR's diff, head commit and Changes URL, through glab. */
+function mergeRequest(pr) {
+  const target = gitlabTarget(pr);
+  const info = JSON.parse(glab(["mr", "view", ...target.args, "-F", "json"], target.env));
+  const head = (info.diff_refs && info.diff_refs.head_sha) || info.sha;
+  return { diff: glab(["mr", "diff", ...target.args, "--raw"], target.env), head, filesUrl: info.web_url + "/diffs", platform: "gitlab", info, env: target.env };
+}
+
+/* The newest Guide (or other post, by its heading) the extension would
+   show on a merge request: in the description or a note by the MR
+   author or a member with Developer access or more. */
+function previousPost(pr, heading) {
+  const target = gitlabTarget(pr);
+  const info = JSON.parse(glab(["mr", "view", ...target.args, "-F", "json"], target.env));
+  const project = "projects/" + info.project_id;
+  const lines = (out) => out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+  const notes = lines(glab(["api", "--paginate", "--output", "ndjson", project + "/merge_requests/" + info.iid + "/notes?sort=asc&order_by=created_at&per_page=100"], target.env));
+  let levels = {};
+  try {
+    for (const m of lines(glab(["api", "--paginate", "--output", "ndjson", project + "/members/all?per_page=100"], target.env))) levels[m.username] = m.access_level;
+  } catch (e) { levels = {}; }
+  const author = info.author && info.author.username;
+  const re = new RegExp("(^|\\n)## " + heading + "[ \\t]*(\\r?\\n|$)");
+  const posts = [{ author, at: "description", body: info.description || "" }]
+    .concat(notes.filter((n) => !n.system && n.type !== "DiffNote").map((n) => ({ author: n.author && n.author.username, at: n.created_at, body: n.body || "" })))
+    .filter((p) => re.test(p.body) && (p.author === author || (levels[p.author] || 0) >= 30));
+  return posts.length ? posts[posts.length - 1] : null;
+}
+
 /* The PR's diff, head commit and Files changed URL. */
 function pullRequest(pr, args) {
   if (args.diff) {
     if (!args.head) throw new Error("--diff needs --head <sha>");
     return { diff: fs.readFileSync(args.diff, "utf8"), head: args.head, filesUrl: args["files-url"] || "" };
   }
+  if (platformOf(pr, args) === "gitlab") return mergeRequest(pr);
   const target = pr ? [pr] : [];
   const info = JSON.parse(gh(["pr", "view", ...target, "--json", "url,headRefOid"]));
   return { diff: gh(["pr", "diff", ...target]), head: info.headRefOid, filesUrl: info.url + "/files" };
@@ -437,6 +566,16 @@ function main(argv) {
     console.error("OK: " + result.blocks + " blocks, all " + result.coverage.total + " changed lines each in one block, commit " + pr.head + (args.out ? ", written to " + args.out : ""));
     return 0;
   }
+  if (command === "platform") {
+    process.stdout.write(platformOf(rest[0], args) + "\n");
+    return 0;
+  }
+  if (command === "previous") {
+    if (platformOf(rest[0], args) !== "gitlab") throw new Error("previous is for GitLab; on GitHub use the gh command in SKILL.md");
+    const post = previousPost(rest[0], "Guide");
+    process.stdout.write(post ? "Newest Guide: " + post.author + ", " + post.at + "\n\n" + post.body + "\n" : "No earlier Guide.\n");
+    return 0;
+  }
   if (command === "check") {
     if (!rest[0]) throw new Error("usage: guide.js check <guide.md> [<pr>]");
     const problems = checkGuide(fs.readFileSync(rest[0], "utf8"), pullRequest(rest[1], args));
@@ -447,7 +586,7 @@ function main(argv) {
     console.error("OK: " + rest[0] + " is a finished Guide for the PR's head commit");
     return 0;
   }
-  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n  guide.js check <guide.md> [<pr>]");
+  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n  guide.js check <guide.md> [<pr>]\n  guide.js previous [<pr>]   (GitLab)\n  guide.js platform [<pr>]   (github or gitlab)\n  [--platform github|gitlab]");
   return 2;
 }
 
@@ -484,7 +623,8 @@ function checkGuide(text, pr) {
   return problems;
 }
 
-module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide, checkGuide, pullRequest };
+module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, diffLink, extractGuide, checkGuide, pullRequest,
+  platformOf, originPlatform, remoteHost, gitlabTarget, previousPost, glab };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

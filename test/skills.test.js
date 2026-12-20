@@ -262,3 +262,115 @@ test("blank lines, whitespace-only changes and imports need no block, in the ski
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(keptByExtension)), keptBySkill);
 });
+
+test("GitLab: the hooks find what a glab command posts", () => {
+  const guideHook = require(path.join(SKILLS, "pr-review-guide", "scripts", "hook.js"));
+  const assetHook = require(path.join(SKILLS, "pr-review-asset", "scripts", "hook.js"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
+  fs.writeFileSync(path.join(dir, "guide.md"), "## Guide\n\n#### A\n\nText.\n\nChanges:\n\n- [a.ts · line 1](x)\n");
+  fs.writeFileSync(path.join(dir, "bad.md"), "## Assets\n\n![Shot](shot.png)\n");
+  fs.writeFileSync(path.join(dir, "good.md"), "## Assets\n\n### G\n\n![Shot](/uploads/0123abcd9/shot.png)\n\nA shot.\n");
+  const posts = (command) => guideHook.posts(command, dir).map((p) => [p.platform, p.target, p.body && p.body.slice(0, 8)]);
+  assert.deepEqual(posts('glab api -X POST "projects/:id/merge_requests/7/notes" -F body=@guide.md'),
+    [["gitlab", { project: ":id", mr: "7", repo: null }, "## Guide"]]);
+  assert.deepEqual(posts("glab api projects/group%2Fapp/merge_requests/7/notes --raw-field=body=hi"),
+    [["gitlab", { project: "group/app", mr: "7", repo: null }, "hi"]]);
+  assert.deepEqual(posts('glab mr note 7 -R group/app -m "$(cat guide.md)"'), [["gitlab", { project: null, mr: "7", repo: "group/app" }, "## Guide"]]);
+  assert.deepEqual(posts("glab mr note create --message=hello"), [["gitlab", { project: null, mr: null, repo: null }, "hello"]]);
+  assert.deepEqual(posts("glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md").map((p) => p[1]), ["unknown"]);
+  assert.deepEqual(posts("glab mr note update 7 9 -m x").map((p) => p[1]), ["unknown"]);
+  // Reads, line notes and replies are no posts.
+  assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes"), []);
+  assert.deepEqual(posts("glab mr note 7 --file a.ts --line 3 -m x"), []);
+  assert.deepEqual(posts("glab mr note list 7"), []);
+  // Discussions start a note too; bodies from --input files and from
+  // substitutions, quoted or not.
+  fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify({ body: "## Guide\n" }));
+  fs.writeFileSync(path.join(dir, "line.json"), JSON.stringify({ body: "## Guide\n", position: { new_line: 3 } }));
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=@guide.md"),
+    [["gitlab", { project: ":id", mr: "5", repo: null }, "## Guide"]]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/notes --input note.json").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions --input line.json"), []);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=x -F position[new_line]=3"), []);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions/abc/notes -F body=@guide.md").map((p) => p[1]), ["unknown"]);
+  assert.deepEqual(posts("glab api -X PUT projects/:id/merge_requests/5/discussions/abc -F resolved=true"), []);
+  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(cat guide.md)"').map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab mr note 5 -m $(cat guide.md)").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(./make-guide)"').map((p) => p[2]), [null]);
+
+  const run = (hook, command) => hook.decide({ cwd: dir, tool_input: { command } });
+  assert.match(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md"), /new merge request note/);
+  assert.match(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@bad.md"), /not ready to post[\s\S]*not a GitLab upload/);
+  assert.equal(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@good.md"), null);
+  assert.match(run(assetHook, "glab mr note 7 -m \"$(cat <<'EOF'\n## Assets\n\n### G\nEOF\n)\""), /post it with glab api -X POST .* -F body=@<file>/);
+  assert.equal(run(guideHook, "glab mr list && glab api projects/:id/merge_requests/7/notes"), null);
+  // Notes whose text cannot be read are not posted unchecked; drafts and
+  // replies are posts too.
+  for (const command of ["glab mr note create 7 < guide.md", "cat guide.md | glab mr note 7", "glab mr note 7",
+    "glab api -X POST projects/:id/merge_requests/7/notes -F body=@-", "glab api -X POST projects/:id/merge_requests/7/notes --input -",
+    "glab mr note draft create 7", "glab mr note 7 --reply abcdef12"]) {
+    assert.match(run(guideHook, command) || "", /-F body=@<file>, so it can be checked/, command);
+    assert.match(run(assetHook, command) || "", /-F body=@<file>, so it can be checked/, command);
+  }
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes --form body=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes --form=body=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab mr note draft create 7 -m \"$(cat guide.md)\"").map((p) => [p[1].mr, p[2]]), [["7", "## Guide"]]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes -F note=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes/bulk_publish"), []);
+  assert.deepEqual(posts("glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\"").map((p) => p[1]), ["unknown"]);
+  assert.match(run(guideHook, "glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\""), /replying in a thread/);
+  assert.equal(run(guideHook, "glab mr note 7 --reply abcdef12 -m LGTM"), null);
+  assert.equal(run(guideHook, "glab mr note draft list 7"), null);
+  // Writes on notes that carry no text are no posts; -f sends "@file" as text.
+  assert.equal(run(guideHook, "glab api -X POST projects/:id/merge_requests/7/notes/9/award_emoji -f name=thumbsup"), null);
+  assert.equal(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/discussions/abc/notes/9 -f resolved=true"), null);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes -f body=@guide.md").map((p) => p[2]), ["@guide.m"]); // (posts() keeps 8 characters)
+  assert.deepEqual(posts('glab mr note -m "$(cat guide.md)" 2>/dev/null').map((p) => p[1].mr), [null]);
+  assert.deepEqual(posts('glab mr note 7 -m "$(cat guide.md)" 2> err.log').map((p) => p[1].mr), ["7"]);
+});
+
+test("GitLab: platform, Changes links and the assets check", () => {
+  const guide = require(GUIDE_JS);
+  const { checkAssets, originBase } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
+  assert.equal(guide.platformOf("https://gitlab.example.com/g/a/-/merge_requests/3", {}), "gitlab");
+  assert.equal(guide.platformOf("https://github.com/o/r/pull/3", {}), "github");
+  assert.equal(guide.platformOf(null, { platform: "gitlab" }), "gitlab");
+  assert.throws(() => guide.platformOf(null, { platform: "bitbucket" }));
+  // Unknown hosts are GitHub (Enterprise, SSH aliases) unless glab is signed in to them.
+  const { originPlatform } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
+  for (const platform of [guide.originPlatform, originPlatform]) {
+    const none = () => false;
+    assert.equal(platform("git@github.com:o/r.git", none), "github");
+    assert.equal(platform("git@github-work:acme/app.git", none), "github");
+    assert.equal(platform("https://github.acme.corp/o/r.git", none), "github");
+    assert.equal(platform("git@gitlab.example.com:g/a.git", none), "gitlab");
+    assert.equal(platform("https://code.acme.corp/g/a.git", none), "github");
+    assert.equal(platform("http://127.0.0.1:8929/root/a.git", (h) => h === "127.0.0.1:8929"), "gitlab");
+    assert.equal(platform("", none), "github");
+  }
+  for (const [url, host] of [["https://gitlab.com/g/a.git", "gitlab.com"], ["git@gitlab.example.com:g/a.git", "gitlab.example.com"],
+    ["ssh://git@host.x:2222/g/a.git", "host.x"], ["http://127.0.0.1:8929/root/a.git", "127.0.0.1"]]) assert.equal(guide.remoteHost(url), host);
+  assert.deepEqual(guide.gitlabTarget("http://127.0.0.1:8929/root/a/-/merge_requests/3"), { args: ["3", "-R", "http://127.0.0.1:8929/root/a"], env: { GITLAB_HOST: "127.0.0.1:8929" } });
+  assert.deepEqual(guide.gitlabTarget("!4").args, ["4"]);
+  assert.deepEqual(guide.gitlabTarget("feat/x").args, ["feat/x"]);
+  assert.throws(() => guide.gitlabTarget("--help"));
+
+  const diff = ["diff --git a/a b.ts b/a b.ts", "--- a/a b.ts", "+++ b/a b.ts", "@@ -1,2 +1,3 @@", " one", "+two", " three", ""].join("\n");
+  const files = guide.diffFiles(diff);
+  const base = "https://gitlab.example.com/g/a/-/merge_requests/3/diffs";
+  const sha = require("crypto").createHash("sha1").update("a b.ts").digest("hex").slice(0, 9);
+  assert.equal(guide.diffLink(base, "a b.ts", files["a b.ts"], 2, 2), base + "?file_path=a%20b.ts#line_" + sha + "_A2");
+  assert.equal(guide.diffLink(base, "a b.ts", files["a b.ts"], 3, 3), base + "?file_path=a%20b.ts#line_" + sha + "_2");
+  assert.equal(guide.diffLink(base, "a b.ts", files["a b.ts"]), base + "?file_path=a%20b.ts");
+  assert.match(guide.diffLink("https://github.com/o/r/pull/1/files", "a b.ts", files["a b.ts"], 2, 3), /#diff-[0-9a-f]{64}R2-R3$/);
+
+  assert.equal(originBase("http://user@127.0.0.1:8929/root/a.git"), "http://127.0.0.1:8929");
+  assert.equal(originBase("git@gitlab.example.com:g/a.git"), "https://gitlab.example.com");
+  const gl = { platform: "gitlab", origin: "https://gitlab.example.com" };
+  const post = (src) => "## Assets\n\n### G\n\n![Shot](" + src + ")\n\nA shot.\n";
+  assert.deepEqual(checkAssets(post("/uploads/0123abcd9/s.png"), gl).problems, []);
+  assert.deepEqual(checkAssets(post("/uploads/0123abcd9/s.png"), gl).notes, []);
+  assert.deepEqual(checkAssets(post("https://gitlab.example.com/g/a/-/raw/main/s.png"), gl).notes, []);
+  assert.match(checkAssets(post("https://example.com/s.png"), gl).notes[0], /outside this GitLab/);
+  assert.match(checkAssets(post("/uploads/0123abcd9/s.png")).problems[0], /not a hosted https URL/);
+});

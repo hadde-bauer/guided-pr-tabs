@@ -1,6 +1,6 @@
 ---
 name: pr-review-guide
-description: Writes and posts a Review Guide for the current branch's GitHub pull request, a Markdown comment that walks reviewers through the changes in semantic blocks, each linked to its exact lines in Files changed, with every changed line in exactly one block. Use when asked to add, update, refresh or regenerate a PR review guide, PR walkthrough or Guide comment, or to prepare a pull request for review with Guided PR Tabs.
+description: Writes and posts a Review Guide for the current branch's GitHub pull request or GitLab merge request, a Markdown comment that walks reviewers through the changes in semantic blocks, each linked to its exact lines in Files changed (GitLab: Changes), with every changed line in exactly one block. Use when asked to add, update, refresh or regenerate a PR or MR review guide, walkthrough or Guide comment, or to prepare a pull request or merge request for review with Guided PR Tabs.
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -12,13 +12,23 @@ hooks:
 # PR Review Guide
 
 Posts a complete Review Guide as a new comment on the current branch's
-pull request. The Guide follows [Format](#format) below; `scripts/guide.js`
-numbers the diff, and finishes a draft: exact Files changed anchors,
-checked ranges, the coverage check, and the commit line.
+pull request (on GitLab: merge request). The Guide follows
+[Format](#format) below; `scripts/guide.js` numbers the diff, and
+finishes a draft: exact Files changed anchors, checked ranges, the
+coverage check, and the commit line.
 
 In the commands, `<skill-dir>` is this skill's directory and `<work>` a
 scratch directory outside the repository (create one with `mktemp -d`).
-Run them from the repository root. Needs `gh` (signed in) and Node 18+.
+Run them from the repository root. Needs Node 18+ and, signed in, `gh`
+for GitHub or `glab` for GitLab.
+
+**GitHub or GitLab.** Ask the script once: `node <skill-dir>/scripts/guide.js
+platform` prints `github` or `gitlab`. It is GitLab when the origin
+remote's host has `gitlab` in its name or `glab` is signed in to it, and
+GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
+`--platform github|gitlab` to the scripts if that is wrong. Where a step
+has two commands, run the one for that platform. On GitLab, `<n>` is the
+merge request's number (`iid`).
 
 ## Flow
 
@@ -57,7 +67,8 @@ Copy this checklist and tick it off:
 **1. Find the PR.** Stop and report if there is none.
 
 ```sh
-gh pr view --json number,url,headRefOid,baseRefName
+gh pr view --json number,url,headRefOid,baseRefName              # GitHub
+glab mr view -F json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.iid, m.web_url, m.sha, m.target_branch)'   # GitLab
 ```
 
 **2. Number the diff.** Read all of it; stop and report if the PR has no
@@ -68,8 +79,17 @@ node <skill-dir>/scripts/guide.js diff --out <work>/diff.txt
 ```
 
 **3. Read the newest earlier Guide.** The extension shows only the newest
-Guide by the PR author or a repository owner, member or collaborator, and
+Guide by the PR author or a repository owner, member or collaborator
+(GitLab: the MR author or a member with Developer access or more), and
 it replaces earlier ones as a whole.
+
+GitLab:
+
+```sh
+node <skill-dir>/scripts/guide.js previous
+```
+
+GitHub:
 
 ```sh
 gh pr view --json author,body,comments --jq '
@@ -108,8 +128,13 @@ run the check yourself:
 `node <skill-dir>/scripts/guide.js check <work>/guide.md`.
 
 ```sh
-gh pr comment --body-file <work>/guide.md
+gh pr comment --body-file <work>/guide.md                                              # GitHub
+glab api -X POST "projects/:id/merge_requests/<n>/notes" -F body=@<work>/guide.md       # GitLab
 ```
+
+On GitLab the comment URL is the MR's URL with `#note_<id>`, the `id` the
+command prints. Post a Guide only as a new note like this, never with
+`--file`/`--reply` (line notes) or by editing a note.
 
 **7. Report** the comment URL and the chapters and blocks with their
 files.
@@ -188,16 +213,18 @@ Changes:
   `lines <start>–<end>` or `line <n>`, using the numbers of the numbered
   diff. A link with only the path takes the whole file (needed for
   binary files, which have no lines).
-- Link target: the PR's Files changed URL. The exact anchor
-  (`#diff-<sha256 of the path>R<start>-R<end>`) and the
-  `Guide for commit <sha>` line are added when the Guide is finished:
-  do not write them yourself.
+- Link target: the PR's Files changed URL (GitLab: the MR's Changes
+  URL, `…/-/merge_requests/<n>/diffs`). The exact anchor (GitHub:
+  `#diff-<sha256 of the path>R<start>-R<end>`; GitLab:
+  `?file_path=<path>#line_<sha1 of the path, 9 digits>_A<start>`) and
+  the `Guide for commit <sha>` line are added when the Guide is
+  finished: do not write them yourself.
 - Keep descriptions short: say what the reviewer can't see in the
   diff (the purpose, a risk, what to check), not a line-by-line retelling.
   A block that needs more words is two blocks.
 - Descriptions may use `code`, **bold** and links. No HTML, no
   `<details>`, no XML or other metadata sections.
-- It must read well as a normal GitHub comment.
+- It must read well as a normal GitHub comment or GitLab note.
 
 ### Example
 

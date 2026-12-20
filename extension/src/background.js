@@ -221,10 +221,26 @@
     if (job && job.state.status === "running" && job.native) job.native.postMessage({ type: "cancel" });
   }
 
+  /* A GitLab project names its host ("<host>/<path>"), and the helper
+     runs glab, with the user's login, against that host: only the
+     sending tab's own host may be named. */
+  function hostAllowed(port, message) {
+    if (message.platform !== "gitlab") return true;
+    try { return String(message.repo || "").split("/")[0] === new URL(port.sender.url).host; } catch (e) { return false; }
+  }
+
   api.runtime.onConnect.addListener(function (port) {
     if (port.name !== "gpr-agent") return;
     port.onMessage.addListener(function (message) {
       if (!message || typeof message !== "object") return;
+      if ((message.type === "start" || REVIEW_TYPES.indexOf(message.type) !== -1) && !hostAllowed(port, message)) {
+        var refused = "This page cannot name another GitLab host.";
+        try {
+          port.postMessage(message.type === "start" ? { type: "state", state: { status: "error", message: refused } }
+            : { type: "error", requestId: String(message.requestId || "") || undefined, message: refused });
+        } catch (e) {}
+        return;
+      }
       if (message.type === "detect") ask(port, { type: "detect" });
       else if (message.type === "config") {
         loadConfig().then(function (config) { try { port.postMessage({ type: "config", config: config }); } catch (e) {} },
