@@ -237,6 +237,16 @@
     return page(url, 1);
   }
 
+  /* Who the page is signed in as (GitHub's user-login meta), or null. */
+  function pageUser() {
+    var meta = root.document && root.document.querySelector('meta[name="user-login"]');
+    var login = meta && meta.getAttribute("content");
+    return Promise.resolve(login || null);
+  }
+  function signInUrl() {
+    return "https://github.com/login?return_to=" + encodeURIComponent(root.location.pathname + root.location.search);
+  }
+
   /* One review comment (GitHub REST, from the API or the helper) in the
      Guide's shape. */
   function reviewComment(c) {
@@ -382,6 +392,8 @@
     collectPosts: collectPosts,
     fetchDiff: fetchDiff,
     reviewComments: reviewComments,
+    pageUser: pageUser,
+    signInUrl: signInUrl,
     reviewComment: reviewComment,
     findTabNav: findTabNav,
     contentMount: contentMount,

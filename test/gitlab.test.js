@@ -197,6 +197,41 @@ test("review threads: diff notes in the Guide's shape, replies under their first
     [["sample/app/pricing.ts", 13, "RIGHT", false], ["sample/app/pricing.ts", 13, "RIGHT", true]]);
   assert.match(items[0].url, /\/-\/merge_requests\/3#note_\d+$/);
   assert.equal(items[0].author, "reviewer");
+  // As GitLab shows a note: name, Author and role badges.
+  assert.equal(items[0].authorName, "Test Reviewer");
+  assert.deepEqual(plain(items[0].badges), ["Author", "Maintainer"]);
+});
+
+test("a note's avatar: https or same-origin paths only", () => {
+  const { G } = load();
+  const avatar = (url) => G.reviewComment({ id: 1, author: { username: "a", name: "A", avatar_url: url } }).avatarUrl;
+  assert.equal(avatar("/uploads/-/system/user/avatar/2/a.png"), "http://127.0.0.1:8929/uploads/-/system/user/avatar/2/a.png");
+  assert.equal(avatar("https://www.gravatar.com/avatar/x"), "https://www.gravatar.com/avatar/x");
+  assert.equal(avatar("http://127.0.0.1:8929/uploads/a.png"), "http://127.0.0.1:8929/uploads/a.png", "self-managed over http: its own origin");
+  for (const bad of ["javascript:alert(1)", "http://evil.example/a.png", "//evil.example/a.png", "data:image/png;base64,x", ""]) assert.equal(avatar(bad), null, bad);
+});
+
+test("GitLab's highlighted diff lines: spans and classes only, sign and wrapper dropped", () => {
+  const { w } = load();
+  const frag = (html) => {
+    const box = w.document.createElement("div");
+    box.appendChild(w.GuidedPRExt.highlightedLine(w.document, html));
+    return box.innerHTML;
+  };
+  assert.equal(frag('+<span class="line" data-lang="ts">  <span class="na">fee</span> <span class="mi">1<span class="idiff left right addition">4</span>00</span></span>\n'),
+    '  <span class="na">fee</span> <span class="mi">1<span class="idiff left right addition">4</span>00</span>');
+  assert.equal(frag(' <span class="line"><img src=x onerror=alert(1)><a href="javascript:x">t</a><span class="k" onclick="x" style="color:red">if</span><script>x()</script></span>'),
+    't<span class="k">if</span>x()');
+  assert.equal(frag("-plain text\n"), "plain text");
+  // A sign only when the HTML has one character more than the line.
+  const line = (html, text) => {
+    const box = w.document.createElement("div");
+    box.appendChild(w.GuidedPRExt.highlightedLine(w.document, html, text));
+    return box.textContent;
+  };
+  assert.equal(line("+ x = 1", " x = 1"), " x = 1");
+  assert.equal(line("- x", "- x"), "- x", "a line that starts with - and has no sign");
+  assert.equal(frag('<span class="a&quot;b ok">x</span>'), '<span class="ok">x</span>');
 });
 
 test("outdated threads (their line gone from the diff) show under no line", async () => {
@@ -336,4 +371,21 @@ test("a text range takes the anchor's old side only when that side holds the anc
   // its old number) stays on the new side, deletions counting with it.
   assert.deepEqual(plain(claim("a.ts · lines 11–13", "11")), ["eleven", "twelve", "ELEVEN", "thirteen", "fourteen"]);
   assert.deepEqual(plain(claim("a.ts · line 11", "A11")), ["eleven", "twelve", "ELEVEN"]);
+});
+
+test("the page's user: from GitLab's page data, none when signed out", async () => {
+  const { w, G } = load();
+  const gon = (text) => {
+    w.document.querySelectorAll("script.gon").forEach((s) => s.remove());
+    const s = w.document.createElement("script");
+    s.className = "gon";
+    s.type = "text/plain"; // jsdom runs no scripts here anyway
+    s.textContent = text;
+    w.document.head.appendChild(s);
+  };
+  gon('window.gon={};gon.api_version="v4";gon.current_user_id=2;gon.current_username="reviewer";');
+  assert.equal(await G.pageUser(), "reviewer");
+  gon('window.gon={};gon.api_version="v4";gon.current_organization={"id":1};');
+  assert.equal(await G.pageUser(), null);
+  assert.equal(G.signInUrl(), "http://127.0.0.1:8929/users/sign_in?redirect_to_referer=yes");
 });

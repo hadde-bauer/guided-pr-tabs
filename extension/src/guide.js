@@ -63,25 +63,27 @@
 
   /* ---------- rows ---------- */
 
-  /* addButton: the "+" that opens a review comment on this line, or null. */
-  function codeCell(doc, kind, text, addButton) {
+  /* addButton: the "+" that opens a review comment on this line, or null.
+     highlighted: the line's text with the platform's syntax highlighting
+     (a fragment), or null for plain text. */
+  function codeCell(doc, kind, text, addButton, highlighted) {
     var code = el(doc, "td", "gpr-code");
     if (addButton) code.appendChild(addButton);
     code.appendChild(el(doc, "span", "gpr-marker", Core.lineSide({ kind: kind })));
-    code.appendChild(doc.createTextNode(text));
+    code.appendChild(highlighted || doc.createTextNode(text));
     return code;
   }
 
-  /* row: { kind, text, oldLine, newLine, expanded } */
-  function unifiedRow(doc, row, addButton) {
+  /* row: { kind, text, oldLine, newLine, expanded, highlight(row) } */
+  function unifiedRow(doc, row, addButton, highlight) {
     var tr = el(doc, "tr", "gpr-line gpr-" + row.kind + (row.expanded ? " gpr-expanded" : ""));
     tr.appendChild(el(doc, "td", "gpr-num", row.oldLine != null ? String(row.oldLine) : ""));
     tr.appendChild(el(doc, "td", "gpr-num", row.newLine != null ? String(row.newLine) : ""));
-    tr.appendChild(codeCell(doc, row.kind, row.text, addButton));
+    tr.appendChild(codeCell(doc, row.kind, row.text, addButton, highlight && highlight(row)));
     return tr;
   }
 
-  function splitHalf(doc, tr, row, side, addButton) {
+  function splitHalf(doc, tr, row, side, addButton, highlight) {
     if (!row) {
       tr.appendChild(el(doc, "td", "gpr-num gpr-empty"));
       tr.appendChild(el(doc, "td", "gpr-code gpr-empty"));
@@ -89,16 +91,16 @@
     }
     var num = side === "old" ? row.oldLine : row.newLine;
     var numCell = el(doc, "td", "gpr-num gpr-" + row.kind, num != null ? String(num) : "");
-    var code = codeCell(doc, row.kind, row.text, addButton);
+    var code = codeCell(doc, row.kind, row.text, addButton, highlight && highlight(row));
     code.className += " gpr-" + row.kind;
     tr.appendChild(numCell);
     tr.appendChild(code);
   }
 
-  function splitRow(doc, left, right, expanded, buttons) {
+  function splitRow(doc, left, right, expanded, buttons, highlight) {
     var tr = el(doc, "tr", "gpr-line gpr-split-row" + (expanded ? " gpr-expanded" : ""));
-    splitHalf(doc, tr, left, "old", buttons && buttons.left);
-    splitHalf(doc, tr, right, "new", buttons && buttons.right);
+    splitHalf(doc, tr, left, "old", buttons && buttons.left, highlight);
+    splitHalf(doc, tr, right, "new", buttons && buttons.right, highlight);
     return tr;
   }
 
@@ -350,7 +352,30 @@
     return tr;
   };
 
+  /* The textarea being typed in, if it is in this card: renders rebuild
+     the card (threads arrive, highlighting loads), so focus and caret are
+     put back. */
+  DiffCard.prototype.focusedDraft = function () {
+    var active = this.doc.activeElement;
+    if (!active || active.tagName !== "TEXTAREA" || !this.body.contains(active)) return null;
+    var thread = active.closest("[data-thread]");
+    return {
+      selector: thread ? '[data-thread="' + thread.getAttribute("data-thread") + '"] textarea' : ".gpr-thread-new textarea",
+      start: active.selectionStart, end: active.selectionEnd,
+    };
+  };
+
   DiffCard.prototype.render = function () {
+    var focused = this.focusedDraft();
+    this.draw();
+    if (!focused) return;
+    var area = this.body.querySelector(focused.selector);
+    if (!area) return;
+    area.focus();
+    try { area.setSelectionRange(focused.start, focused.end); } catch (e) {}
+  };
+
+  DiffCard.prototype.draw = function () {
     var doc = this.doc;
     var self = this;
     this.body.textContent = "";
@@ -377,7 +402,8 @@
     });
     if (run.length) items.push({ run: run, prev: prev, next: null });
 
-    var scroller = el(doc, "div", "gpr-diff-scroll");
+    var scroller = el(doc, "div", "gpr-diff-scroll" + (this.ctx.platform && this.ctx.platform.diffClasses ? " " + this.ctx.platform.diffClasses : ""));
+    var highlight = function (row) { return self.ctx.highlight ? self.ctx.highlight(self.file.path, row) : null; };
     var table = el(doc, "table", "gpr-diff" + (split ? " gpr-diff-split" : ""));
     if (split) {
       var cols = el(doc, "colgroup");
@@ -391,7 +417,7 @@
     function splitPair(left, right) {
       var lt = left ? self.targets(left).filter(function (t) { return t.side === "LEFT"; })[0] : null;
       var rt = right ? self.targets(right).filter(function (t) { return t.side === "RIGHT"; })[0] : null;
-      tbody.appendChild(splitRow(doc, left, right, (left || right).expanded, { left: self.addButton(lt), right: self.addButton(rt) }));
+      tbody.appendChild(splitRow(doc, left, right, (left || right).expanded, { left: self.addButton(lt), right: self.addButton(rt) }, highlight));
       self.annotations(tbody, [lt, rt].filter(Boolean), 4);
     }
     function flush() {
@@ -410,7 +436,7 @@
       if (!split) {
         var targets = self.targets(row);
         // One "+" per row: the head side, or the base side for deletions.
-        tbody.appendChild(unifiedRow(doc, row, self.addButton(targets[targets.length - 1])));
+        tbody.appendChild(unifiedRow(doc, row, self.addButton(targets[targets.length - 1]), highlight));
         self.annotations(tbody, targets, 3);
         return;
       }
@@ -442,6 +468,9 @@
 
   DiffCard.prototype.addButton = function (target) {
     if (!target || !this.ctx.comments) return null;
+    // Signed out, or the page and the CLI are different users: no "+".
+    var posting = this.ctx.comments.posting ? this.ctx.comments.posting() : { ok: true };
+    if (posting.reason === "signed-out" || posting.reason === "mismatch") return null;
     var self = this;
     var button = el(this.doc, "button", "gpr-add-comment");
     button.type = "button";
@@ -484,27 +513,57 @@
     var box = el(doc, "div", "gpr-thread");
     box.setAttribute("data-thread", String(thread.root.id));
     [thread.root].concat(thread.replies).forEach(function (c) {
-      var item = el(doc, "div", "gpr-comment");
-      var head = el(doc, "div", "gpr-comment-header");
-      head.appendChild(el(doc, "strong", null, c.author || "unknown"));
-      if (c.association && c.association !== "NONE") {
-        head.appendChild(el(doc, "span", "gpr-label", c.association.charAt(0) + c.association.slice(1).toLowerCase()));
+      var item = el(doc, "div", "gpr-comment" + (c.avatarUrl ? " gpr-comment-with-avatar" : ""));
+      if (c.avatarUrl) {
+        var avatar = el(doc, "img", "gpr-avatar");
+        avatar.src = c.avatarUrl;
+        avatar.alt = "";
+        avatar.loading = "lazy";
+        avatar.referrerPolicy = "no-referrer";
+        item.appendChild(avatar);
       }
+      var head = el(doc, "div", "gpr-comment-header");
+      // The platform's own way of naming the author: GitLab shows the
+      // name and @username, GitHub the login.
+      head.appendChild(el(doc, "strong", "gpr-comment-author", c.authorName || c.author || "unknown"));
+      if (c.authorName && c.author) head.appendChild(el(doc, "span", "gpr-muted gpr-comment-username", "@" + c.author));
       var when = c.url ? root.GuidedPRExt.externalLink(doc, "gpr-muted gpr-comment-time", relativeTime(c.createdAt), c.url)
         : el(doc, "span", "gpr-muted gpr-comment-time", relativeTime(c.createdAt));
       if (c.createdAt) when.title = c.createdAt;
+      // Badges: GitLab's (Author, the role) after the time, at the end of
+      // the line as GitLab puts them; GitHub's association before it.
+      var badges = c.badges ? c.badges
+        : (c.association && c.association !== "NONE" ? [c.association.charAt(0) + c.association.slice(1).toLowerCase()] : []);
+      var badgeBox = el(doc, "span", "gpr-comment-badges");
+      badges.forEach(function (b) { badgeBox.appendChild(el(doc, "span", "gpr-label", b)); });
+      if (badges.length && !c.badges) head.appendChild(badgeBox);
       head.appendChild(when);
+      if (badges.length && c.badges) head.appendChild(badgeBox);
       item.appendChild(head);
       item.appendChild(commentBody(doc, c));
       box.appendChild(item);
     });
     var id = thread.root.id;
     var footer = el(doc, "div", "gpr-thread-footer");
-    if (comments.helper === false) {
+    var posting = comments.posting ? comments.posting() : (comments.helper === false ? { reason: "helper" } : { ok: true });
+    if (posting.reason === "helper") {
       // Without the helper there is no way to post from here.
       if (thread.root.url) {
         footer.appendChild(root.GuidedPRExt.externalLink(doc, "gpr-button gpr-button-sm", "Reply on " + root.GuidedPRExt.term("site"), thread.root.url));
       }
+    } else if (posting.reason === "signed-out") {
+      // Like the platform's own threads: posting is for signed-in users.
+      var signIn = el(doc, "p", "gpr-muted gpr-thread-signin");
+      signIn.appendChild(doc.createTextNode("Please "));
+      var link = el(doc, "a", null, "sign in");
+      link.href = posting.signIn || "#";
+      signIn.appendChild(link);
+      signIn.appendChild(doc.createTextNode(" to reply"));
+      footer.appendChild(signIn);
+    } else if (posting.reason === "mismatch") {
+      footer.appendChild(el(doc, "p", "gpr-muted gpr-thread-signin",
+        posting.cli + " is signed in as @" + posting.viewer + ", this page as @" + posting.pageUser +
+        ": replies from the Guide go out as the " + posting.cli + " user, so they are off. Sign in as the same user to reply here."));
     } else if (this.replies[id]) {
       footer.appendChild(commentForm(doc, this.replies[id], { placeholder: "Reply\u2026", submit: "Reply", busy: "Posting reply\u2026" },
         function (body) { return comments.reply(id, body); },
@@ -745,6 +804,8 @@
     var disposers = [];
     var fileCache = {};
     var platform = options.platform || null;
+    var highlights = null; // the platform's highlighted diff lines, once loaded
+    var parsed = {}; // their parsed lines (fragments, or null: text differs)
     var ctx = {
       headSha: options.headSha,
       baseSha: options.baseSha,
@@ -752,6 +813,21 @@
       platform: platform,
       filesHref: options.filesHref || null,
       layout: function () { return layoutMode; },
+      // A diff line with the platform's syntax highlighting (a fragment),
+      // or null: expanded lines, before they load, or when the text differs
+      // from the diff's (another head).
+      highlight: function (path, row) {
+        if (!highlights || row.expanded || row.kind === "hunk") return null;
+        var side = row.kind === "deletion" ? "old" : "new";
+        var number = side === "old" ? row.oldLine : row.newLine;
+        var key = path + "\n" + side + "\n" + number;
+        if (!(key in parsed)) {
+          var html = highlights[path] && highlights[path][side][number];
+          var fragment = html == null ? null : root.GuidedPRExt.highlightedLine(doc, html, row.text);
+          parsed[key] = fragment && fragment.textContent === row.text ? fragment : null;
+        }
+        return parsed[key] ? parsed[key].cloneNode(true) : null;
+      },
       // A line in Files changed (side LEFT/RIGHT; no line: the file).
       fileLink: function (file, side, line) {
         if (!ctx.filesHref) return null;
@@ -951,6 +1027,16 @@
     if (blockNav.length) {
       outline.appendChild(el(doc, "p", "gpr-outline-keys", "j / k next / previous block \u00b7 x reviewed"));
       disposers.push(keyboard(doc, view, blockNav));
+    }
+    // The platform's syntax highlighting arrives after the view too.
+    if (platform && platform.highlightedLines && options.pr) {
+      var alive = true;
+      disposers.push(function () { alive = false; });
+      platform.highlightedLines(options.pr, options.headSha).then(function (lines) {
+        if (!alive) return;
+        highlights = lines;
+        cards.forEach(function (c) { c.render(); });
+      }, function () {});
     }
     // Review threads arrive after the view: show them when they do (only
     // the cards of the files that changed).

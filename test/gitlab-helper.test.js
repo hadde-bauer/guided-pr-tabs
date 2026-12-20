@@ -33,7 +33,7 @@ function fakeRun(answers) {
 }
 /* A request as the extension sends it (the page's host, the project's
    path), validated as the helper does. */
-const message = (m) => Object.assign({ platform: "gitlab", host: "127.0.0.1:8929" }, m, { repo: m.repo === PROJECT ? "root/guided-pr-tabs" : m.repo });
+const message = (m) => Object.assign({ platform: "gitlab", host: "127.0.0.1:8929", asUser: "reviewer" }, m, { repo: m.repo === PROJECT ? "root/guided-pr-tabs" : m.repo });
 const req = (m) => reviewRequest(message(m)).request;
 const nd = (items) => items.map((x) => JSON.stringify(x)).join("\n") + "\n";
 

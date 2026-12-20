@@ -76,6 +76,17 @@ function snapshot() {
     threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
     threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
     fileLink: fileLink ? fileLink.getAttribute("href") : null,
+    // GitLab's look: its syntax highlighting and word diff in the lines,
+    // its classes on the diff, names, avatars and badges on comments.
+    tokens: document.querySelectorAll(".gpr-view .gpr-code span[class]").length,
+    wordDiffs: document.querySelectorAll(".gpr-view .gpr-code .idiff").length,
+    gitlabDiff: !!document.querySelector(".gpr-view .gpr-diff-scroll.code-syntax-highlight-theme.rd-text-view-content"),
+    commentNames: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-author")).map((n) => n.textContent),
+    badges: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-badges")).map((b) => b.textContent),
+    // Posting: a reply box only for a signed-in page.
+    signInNotes: document.querySelectorAll(".gpr-view .gpr-thread-signin").length,
+    replyButtons: document.querySelectorAll(".gpr-view .gpr-reply").length,
+    addButtons: document.querySelectorAll(".gpr-view .gpr-add-comment").length,
     // Versions of a post: the menu button and the notice above the view.
     version: ((document.querySelector(".gpr-view .gpr-version-button") || {}).textContent || "").trim(),
     versionNotice: ((document.querySelector(".gpr-view .gpr-version-notice") || {}).textContent || "").trim(),
@@ -141,6 +152,12 @@ function suite(mrs) {
         s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
     { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
     { name: "Guide: the review thread with its reply", check: (s) => s.threads.length === 1 && s.threads[0] >= 2 && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
+    { name: "Guide: lines with GitLab's syntax highlighting and word diff", check: (s) => s.gitlabDiff && s.tokens > 10 && s.wordDiffs > 0 },
+    { name: "Guide: comments with names and badges, as GitLab shows them",
+      check: (s) => s.commentNames[0] === "Test Reviewer" && /Author/.test(s.badges[0] || "") && /Maintainer/.test(s.badges[0] || "") },
+    { name: "Guide: replying only when signed in", check: (s, before, layout) => (layout === "signedin"
+      ? s.signInNotes === 0 && s.replyButtons === s.threads.length && s.addButtons > 0
+      : s.signInNotes === s.threads.length && s.replyButtons === 0 && s.addButtons === 0) },
     { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.wide && s.selected.join() === "assets" && s.railItems === 2 },
     { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
@@ -316,7 +333,7 @@ async function runLayout(name, ext, mrs) {
       do {
         await sleep(400);
         s = await page.evaluate(snapshot).catch(() => null);
-        good = !!s && !stepFailed && sc.check(s, before);
+        good = !!s && !stepFailed && sc.check(s, before, name);
         if (good && sc.wait && Date.now() < deadline) continue;
         if (good) break;
       } while (Date.now() < deadline);

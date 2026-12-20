@@ -524,6 +524,12 @@ function reviewRequest(message) {
   const { platform, repo, number } = prTarget(message);
   const r = { type: message.type, repo, number };
   if (r.type === "review-comments") return { platform, request: r };
+  // Posting goes out as the CLI's user: only for the user the page is
+  // signed in as (checked against the CLI in reviewComments).
+  const asUser = String(message.asUser || "");
+  if (!asUser) throw new Error("Sign in to comment.");
+  if (!/^[A-Za-z0-9_.-]{1,255}$/.test(asUser)) throw new Error("Invalid user name.");
+  r.asUser = asUser;
   const body = String(message.body == null ? "" : message.body);
   if (!body.trim()) throw new Error("The comment is empty.");
   if (body.length > 65536) throw new Error("The comment is too long.");
@@ -546,9 +552,24 @@ function reviewRequest(message) {
   throw new Error("Unknown request.");
 }
 
+/* Listing also says who the CLI is signed in as (viewer, null when
+   unknown), so the Guide offers posting only to that user. Posting checks
+   it first. */
 async function reviewComments(message) {
   const { platform, request } = reviewRequest(message);
-  return platform.review(run, requireBin(platform.cli), request);
+  const bin = requireBin(platform.cli);
+  const who = () => platform.viewer(run, bin, request.repo);
+  if (request.type === "review-comments") {
+    const [result, viewer] = await Promise.all([platform.review(run, bin, request), who().catch(() => null)]);
+    return Object.assign(result, { viewer: viewer || null });
+  }
+  let viewer;
+  try { viewer = await who(); } catch (e) { viewer = null; }
+  if (!viewer) throw new Error(platform.cli + " could not say which user it is signed in as.");
+  if (viewer.toLowerCase() !== request.asUser.toLowerCase()) {
+    throw new Error(platform.cli + " is signed in as @" + viewer + ", but this page as @" + request.asUser + ": sign in as the same user to comment.");
+  }
+  return platform.review(run, bin, request);
 }
 
 async function handle(message) {

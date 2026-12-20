@@ -189,7 +189,7 @@ test("without the helper: threads still show, writing points to Files changed", 
 });
 
 test("helper: review-comment requests are validated before gh runs", () => {
-  const base = { host: "github.com", repo: "o/r", number: "7" };
+  const base = { host: "github.com", repo: "o/r", number: "7", asUser: "octocat" };
   const args = (m) => github.reviewArgs(reviewRequest(m).request);
   assert.deepEqual(args({ ...base, type: "review-comments" }).slice(0, 4), ["api", "--paginate", "--slurp", "repos/o/r/pulls/7/comments?per_page=100"]);
   const comment = args({ ...base, type: "comment", path: "a b/c=d.ts", line: 12, side: "LEFT", commit: HEAD, body: "@file -F x=1" });
@@ -211,6 +211,105 @@ test("helper: review-comment requests are validated before gh runs", () => {
     { ...base, host: "gitlab.com", type: "review-comments" },
   ];
   for (const message of bad) assert.throws(() => reviewRequest(message), undefined, JSON.stringify(message));
+  // Posting names the page's user; the helper checks it against the CLI's.
+  assert.throws(() => reviewRequest({ ...base, asUser: "", type: "reply", inReplyTo: 99, body: "ok" }), /Sign in/);
+  assert.throws(() => reviewRequest({ ...base, asUser: "a b", type: "reply", inReplyTo: 99, body: "ok" }), /user name/);
+  assert.equal(reviewRequest({ ...base, type: "reply", inReplyTo: 99, body: "ok" }).request.asUser, "octocat");
   const trimmed = makeWindow().GuidedPRGitHub.reviewComment({ id: 5, in_reply_to_id: 4, path: "a", line: 3, side: "LEFT", user: { login: "x" }, body: "b", body_html: "<p>b</p>", html_url: "u", created_at: "t", author_association: "OWNER" });
   assert.deepEqual(plain(trimmed), { id: 5, inReplyTo: 4, path: "a", line: 3, side: "LEFT", author: "x", association: "OWNER", body: "b", bodyHtml: "<p>b</p>", url: "u", createdAt: "t" });
+});
+
+/* Posting goes out as the CLI's user, so the Guide offers it only to the
+   user the page is signed in as. */
+function postingView(posting) {
+  const w = makeWindow();
+  const { model } = fakeModel(w, [
+    { id: 7, inReplyTo: null, path: "app/pricing.ts", line: 4, side: "RIGHT", author: "alice", body: "Hm", createdAt: "2026-01-01T00:00:00Z" },
+  ], true);
+  model.posting = () => posting;
+  return guideView(w, model);
+}
+
+test("signed out: no reply box and no +, a sign-in link instead", () => {
+  const view = postingView({ reason: "signed-out", signIn: "https://github.com/login?return_to=%2Fo%2Fr%2Fpull%2F7" });
+  assert.equal(view.querySelector(".gpr-reply"), null);
+  assert.equal(view.querySelectorAll(".gpr-add-comment").length, 0);
+  const note = view.querySelector('[data-thread="7"] .gpr-thread-signin');
+  assert.equal(note.textContent, "Please sign in to reply");
+  assert.equal(note.querySelector("a").getAttribute("href"), "https://github.com/login?return_to=%2Fo%2Fr%2Fpull%2F7");
+});
+
+test("page and CLI signed in as different users: posting is off and says why", () => {
+  const view = postingView({ reason: "mismatch", cli: "gh", viewer: "bot", pageUser: "octocat" });
+  assert.equal(view.querySelector(".gpr-reply"), null);
+  assert.equal(view.querySelectorAll(".gpr-add-comment").length, 0);
+  assert.match(view.querySelector(".gpr-thread-signin").textContent, /gh is signed in as @bot, this page as @octocat/);
+});
+
+test("the comments model: posting only as the page's user", async () => {
+  const w = makeWindow();
+  w.GuidedPRExt.askHelper = () => Promise.resolve({ comments: [], viewer: "octocat" });
+  const platform = Object.assign({}, w.GuidedPRGitHub, { pageUser: () => Promise.resolve("octocat"), reviewComments: () => Promise.resolve([]) });
+  const pr = w.GuidedPRGitHub.parsePrUrl(w.location);
+  const model = w.GuidedPRComments.create(pr, { platform });
+  await model.load();
+  assert.deepEqual(plain(model.posting()), { ok: true });
+  model.pageUser = "someone";
+  assert.equal(model.posting().reason, "mismatch");
+  model.pageUser = null;
+  assert.equal(model.posting().reason, "signed-out");
+  model.helper = false;
+  assert.equal(model.posting().reason, "helper");
+});
+
+/* A GitLab-like platform: threads from the page, posts through the helper. */
+function pagePlatform(w, reads, user) {
+  return Object.assign({}, w.GuidedPRGitHub, {
+    readsPageComments: true,
+    pageUser: () => user,
+    reviewComments: () => reads.shift() || Promise.resolve([]),
+    reviewComment: (c) => c,
+  });
+}
+const note = (id, body) => ({ id, inReplyTo: null, path: "app/pricing.ts", line: 4, side: "RIGHT", author: "octocat", body });
+
+test("the comments model: the + stays offered until the page's user is known; posts wait for it", async () => {
+  const w = makeWindow();
+  let signedIn;
+  const user = new Promise((r) => { signedIn = r; });
+  const sent = [];
+  w.GuidedPRExt.askHelper = (m) => {
+    sent.push(m);
+    return m.type === "review-comments" ? Promise.resolve({ comments: [], viewer: "octocat" }) : Promise.resolve({ comment: note(5, m.body) });
+  };
+  const model = w.GuidedPRComments.create(w.GuidedPRGitHub.parsePrUrl(w.location), { platform: pagePlatform(w, [], user) });
+  model.load();
+  await tick();
+  assert.equal(model.posting().ok, true, "not known yet: offered");
+  const posting = model.reply(1, "ok");
+  await tick();
+  assert.equal(sent.filter((m) => m.type === "reply").length, 0, "the post waits for the page's user");
+  signedIn("octocat");
+  await posting;
+  assert.equal(sent.find((m) => m.type === "reply").asUser, "octocat");
+});
+
+test("the comments model: a lagging read of the page keeps what was posted, and nothing twice", async () => {
+  const w = makeWindow();
+  let lagging;
+  const reads = [Promise.resolve([note(1, "first")]), new Promise((r) => { lagging = r; })];
+  w.GuidedPRExt.askHelper = (m) => (m.type === "review-comments" ? Promise.resolve({ comments: [], viewer: "octocat" })
+    : Promise.resolve({ comment: note(2, m.body) }));
+  const model = w.GuidedPRComments.create(w.GuidedPRGitHub.parsePrUrl(w.location), { platform: pagePlatform(w, reads, Promise.resolve("octocat")) });
+  await model.load();
+  await model.reply(1, "second");
+  const bodies = () => plain(model.threads.list.flatMap((t) => [t.root].concat(t.replies)).map((c) => c.body));
+  assert.deepEqual(bodies(), ["first", "second"]);
+  lagging([note(1, "first")]); // a replica without the new note yet
+  await tick();
+  assert.deepEqual(bodies(), ["first", "second"], "the posted note stays");
+  reads.push(Promise.resolve([note(1, "first"), note(2, "second")]));
+  await model.reply(1, "second"); // the helper answers with id 2 again: no duplicate
+  await tick();
+  assert.deepEqual(bodies(), ["first", "second"]);
 });

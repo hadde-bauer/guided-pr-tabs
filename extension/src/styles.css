@@ -627,3 +627,111 @@ html.gpr-on-gitlab {
   --diffBlob-hunkLine-fgColor: var(--gl-text-color-subtle);
   --diffBlob-emptyLine-bgColor: var(--gl-background-color-subtle);
 }
+
+/* GitLab: the Guide's diffs like its Changes tab (Rapid Diffs). The diff
+   wrapper carries GitLab's own classes (gitlab.js diffClasses), so its
+   theme's colours (--code-*, light or dark, the user's syntax theme) and
+   Rapid Diffs' variables (--rd-*) apply; these rules only map our rows
+   onto them. Lines come with GitLab's syntax highlighting when it loads. */
+html.gpr-on-gitlab .gpr-file {
+  border-color: var(--gl-border-color-default); border-radius: .5rem;
+}
+html.gpr-on-gitlab .gpr-file-header {
+  min-height: 2.5rem; padding: .5rem .75rem;
+  background: var(--gl-background-color-subtle);
+  border-bottom-color: var(--gl-border-color-default);
+  font-size: .875rem;
+}
+html.gpr-on-gitlab .gpr-file-path { font-family: inherit; color: var(--gl-text-color-default); }
+html.gpr-on-gitlab .gpr-add { color: var(--gl-text-color-success); }
+html.gpr-on-gitlab .gpr-del { color: var(--gl-text-color-danger); }
+html.gpr-on-gitlab .gpr-diff-scroll.rd-text-view-content {
+  display: block; margin: 0;
+  /* What GitLab sets on its .rd-diff-file, which the Guide does not use. */
+  --rd-body-font-size: .78125rem; --rd-body-font-line-height: 1.6;
+}
+html.gpr-on-gitlab .gpr-diff {
+  font-family: var(--default-mono-font, "GitLab Mono"), "JetBrains Mono", Menlo, "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
+  font-size: var(--rd-body-font-size, .78125rem); line-height: var(--rd-body-font-line-height, 1.6);
+  background: var(--code-background, #fff);
+}
+html.gpr-on-gitlab .gpr-num {
+  min-width: 50px; padding: 0 10px 0 5px !important;
+  background: var(--code-line-number-background-color, #fff);
+  color: var(--rd-line-link-color, #8a8888);
+}
+html.gpr-on-gitlab .gpr-diff:not(.gpr-diff-split) .gpr-num + .gpr-num,
+html.gpr-on-gitlab .gpr-diff-split td.gpr-num {
+  border-right: 1px solid var(--rd-line-theme-border-color, #dcdcde);
+}
+html.gpr-on-gitlab .gpr-code { padding: 0 1.5em 0 .75em !important; color: var(--gl-text-color-default); }
+html.gpr-on-gitlab .gpr-marker { width: 1.25em; }
+html.gpr-on-gitlab .gpr-addition .gpr-num, html.gpr-on-gitlab .gpr-num.gpr-addition {
+  background: var(--rd-line-added-background-color); color: var(--rd-line-added-number-color);
+}
+html.gpr-on-gitlab .gpr-deletion .gpr-num, html.gpr-on-gitlab .gpr-num.gpr-deletion {
+  background: var(--rd-line-removed-background-color); color: var(--rd-line-removed-number-color);
+}
+html.gpr-on-gitlab .gpr-addition .gpr-num:first-child, html.gpr-on-gitlab .gpr-num.gpr-addition { box-shadow: inset 1px 0 var(--rd-line-added-accent-color); }
+html.gpr-on-gitlab .gpr-deletion .gpr-num:first-child, html.gpr-on-gitlab .gpr-num.gpr-deletion { box-shadow: inset 1px 0 var(--rd-line-removed-accent-color); }
+html.gpr-on-gitlab .gpr-addition .gpr-code, html.gpr-on-gitlab .gpr-code.gpr-addition { background: var(--rd-line-added-background-color); }
+html.gpr-on-gitlab .gpr-deletion .gpr-code, html.gpr-on-gitlab .gpr-code.gpr-deletion { background: var(--rd-line-removed-background-color); }
+html.gpr-on-gitlab .gpr-addition .gpr-marker, html.gpr-on-gitlab .gpr-code.gpr-addition .gpr-marker { color: var(--code-new-diff-sign-color, #9bb0a1); }
+html.gpr-on-gitlab .gpr-deletion .gpr-marker, html.gpr-on-gitlab .gpr-code.gpr-deletion .gpr-marker { color: var(--code-old-diff-sign-color, #ae979a); }
+html.gpr-on-gitlab .gpr-diff-split .gpr-empty { background: var(--code-empty-background, var(--code-background)); }
+html.gpr-on-gitlab .gpr-expander .gpr-expander-buttons { background: var(--code-diff-expand-button-background-color, #dcdbd9); }
+html.gpr-on-gitlab .gpr-expander .gpr-expander-text {
+  background: var(--code-diff-hunk-header-background-color, #ecebea);
+  color: var(--code-diff-hunk-header-color, #8a8888);
+}
+html.gpr-on-gitlab .gpr-expand { color: var(--code-diff-expand-button-color, var(--gl-text-color-subtle)); }
+html.gpr-on-gitlab .gpr-expand:hover:not(:disabled) {
+  color: var(--code-diff-expand-button-hover-color, #3a383d);
+  background: var(--code-diff-expand-button-hover-background-color, #c1bfbe);
+}
+html.gpr-on-gitlab .gpr-line:hover .gpr-num:not(.gpr-addition):not(.gpr-deletion) {
+  background: var(--code-line-number-hover-background-color, #e1daf7);
+  color: var(--code-line-number-hover-color, #646163);
+}
+html.gpr-on-gitlab .gpr-add-comment {
+  background: var(--gl-button-confirm-primary-background-color-default); border-radius: 50%;
+}
+.gpr-comment-badges { display: inline-flex; gap: 4px; }
+
+/* GitLab: review threads like its own diff discussions. */
+html.gpr-on-gitlab .gpr-annotation-row > td.gpr-annotation {
+  padding: 0 !important;
+  background: var(--code-background, var(--gl-background-color-default));
+  border-color: var(--gl-border-color-default);
+  font-family: var(--default-regular-font, "GitLab Sans"), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu, sans-serif;
+}
+html.gpr-on-gitlab .gpr-thread {
+  max-width: 1080px; margin: 0; border: 0; border-right: 1px solid var(--gl-border-color-default); border-radius: 0;
+  background: var(--gl-background-color-default); font-size: .875rem; color: var(--gl-text-color-default);
+}
+html.gpr-on-gitlab .gpr-thread + .gpr-thread { margin-top: 0; border-top: 1px solid var(--gl-border-color-default); }
+html.gpr-on-gitlab .gpr-comment { padding: .75rem 1rem; }
+html.gpr-on-gitlab .gpr-comment + .gpr-comment { border-top-color: var(--gl-border-color-default); }
+html.gpr-on-gitlab .gpr-comment-with-avatar { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: .75rem; }
+html.gpr-on-gitlab .gpr-avatar { grid-row: 1 / span 2; width: 24px; height: 24px; border-radius: 50%; margin-top: 2px; }
+html.gpr-on-gitlab .gpr-comment-header { font-size: .875rem; line-height: 1.5rem; gap: .25rem .5rem; flex-wrap: wrap; }
+html.gpr-on-gitlab .gpr-comment-header strong { color: var(--gl-text-color-default); font-weight: 600; }
+html.gpr-on-gitlab .gpr-comment-username, html.gpr-on-gitlab .gpr-comment-time { color: var(--gl-text-color-subtle); }
+html.gpr-on-gitlab .gpr-comment-badges { margin-left: auto; }
+html.gpr-on-gitlab .gpr-comment-badges .gpr-label {
+  border: 0; border-radius: 1rem; padding: 0 .5rem; line-height: 1.25rem; font-size: .75rem; font-weight: 400;
+  background: var(--gl-badge-neutral-background-color-default, var(--gl-status-neutral-background-color));
+  color: var(--gl-badge-neutral-text-color-default, var(--gl-text-color-default));
+}
+html.gpr-on-gitlab .gpr-comment-body { font-size: .875rem; margin-top: 0; color: var(--gl-text-color-default); }
+html.gpr-on-gitlab .gpr-thread-footer {
+  padding: .75rem 1rem; background: transparent; border-top-color: var(--gl-border-color-default); border-radius: 0;
+}
+html.gpr-on-gitlab .gpr-thread-signin { margin: 0; text-align: center; }
+html.gpr-on-gitlab .gpr-thread-footer .gpr-reply {
+  display: block; width: 100%; height: auto; padding: .375rem .75rem; text-align: left; font-weight: 400;
+  color: var(--gl-text-color-subtle); background: var(--gl-control-background-color-default, var(--gl-background-color-default));
+  border: 1px solid var(--gl-control-border-color-default, var(--gl-border-color-strong)); border-radius: .25rem;
+  box-shadow: none; cursor: text;
+}
+html.gpr-on-gitlab .gpr-thread-footer .gpr-reply:hover { border-color: var(--gl-control-border-color-hover, var(--gl-border-color-strong)); }

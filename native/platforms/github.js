@@ -55,6 +55,11 @@ async function postComment(run, gh, project, number, file) {
   return posted.html_url;
 }
 
+/* The user gh is signed in as. */
+async function viewer(run, gh) {
+  return String(await run(gh, ["api", "user", "--jq", ".login"], { timeout: 30 * 1000 })).trim();
+}
+
 /* The gh arguments for a review-comment request (validated). gh runs
    without a shell; values go in as -f (raw string) fields. */
 function reviewArgs(r) {
@@ -91,6 +96,6 @@ function error(e) {
 
 module.exports = {
   id: "github", label: "GitHub", cli: "gh", terms: { pr: "pull request", ref: "#" },
-  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error,
+  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, viewer,
   tokenEnv: /^(GH|GITHUB)_.*TOKEN$|^GH_ENTERPRISE_TOKEN$|^GITHUB_TOKEN$/i,
 };
