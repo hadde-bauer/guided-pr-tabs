@@ -186,7 +186,7 @@ test("blank lines, whitespace-only changes and imports need no block, in the ski
   const sandbox = {};
   sandbox.window = sandbox;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "extension", "src", "core.js"), "utf8"), sandbox);
-  const Core = sandbox.GPTCore;
+  const Core = sandbox.GuidedPRCore;
   const diff = [
     "diff --git a/src/a.ts b/src/a.ts",
     "--- a/src/a.ts",

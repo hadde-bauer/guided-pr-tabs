@@ -52,7 +52,7 @@ function load(page, url, options = {}) {
   w.HTMLElement.prototype.scrollIntoView = function () {};
   Object.defineProperty(w, "crypto", { value: crypto.webcrypto });
   loadScripts(w, options.main ? ["agent.js"] : ["agent.js", "main.js"]);
-  return { w, doc: w.document, calls, G: w.GPTGitLab };
+  return { w, doc: w.document, calls, G: w.GuidedPRGitLab };
 }
 
 async function until(fn, ms = 3000) {
@@ -84,7 +84,7 @@ test("parsePrUrl: merge request pages in nested groups, other pages not", () => 
 
 test("anchors: Rapid Diffs and older links name the file, the link text the lines", () => {
   const { w, G } = load();
-  const ref = (text, href) => w.GPTCore.refFromLink(text, href, G.anchors);
+  const ref = (text, href) => w.GuidedPRCore.refFromLink(text, href, G.anchors);
   const rapid = ref("pricing.ts · lines 10–16", URL_MR + "/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_A13");
   assert.deepEqual([rapid.file, rapid.anchor, rapid.start, rapid.end, rapid.side], ["sample/app/pricing.ts", "c9d40aed6", 10, 16, "new"]);
   const one = ref("pricing.ts", URL_MR + "/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_13");
@@ -103,7 +103,7 @@ test("anchors: Rapid Diffs and older links name the file, the link text the line
 
 test("fileLink writes the line ids of the Changes view the page uses", async () => {
   const { w, doc, G } = load();
-  const files = await w.GPTCore.anchorFiles(w.GPTCore.parseUnifiedDiff(DIFF), crypto.webcrypto.subtle, "SHA-1");
+  const files = await w.GuidedPRCore.anchorFiles(w.GuidedPRCore.parseUnifiedDiff(DIFF), crypto.webcrypto.subtle, "SHA-1");
   const pricing = files.find((f) => f.path === "sample/app/pricing.ts");
   const href = "/root/guided-pr-tabs/-/merge_requests/3/diffs";
   // Rapid Diffs: added lines by their new number, others by the old one.
@@ -118,8 +118,8 @@ test("fileLink writes the line ids of the Changes view the page uses", async () 
   assert.equal(G.fileLink(href, pricing, "RIGHT", null), href + "#" + pricing.anchor);
   // What a link writes, the anchors read back.
   doc.body.innerHTML = '<article class="rd-app"></article>';
-  const back = w.GPTCore.refFromLink("pricing.ts", G.fileLink(href, pricing, "RIGHT", 13), G.anchors);
-  assert.equal(w.GPTCore.resolveRefFile(files, back), pricing);
+  const back = w.GuidedPRCore.refFromLink("pricing.ts", G.fileLink(href, pricing, "RIGHT", 13), G.anchors);
+  assert.equal(w.GuidedPRCore.resolveRefFile(files, back), pricing);
   assert.equal(G.rawUrl({ project: "a/b" }, "abc", "x y/z.png"), "http://127.0.0.1:8929/a/b/-/raw/abc/x%20y/z.png");
   assert.equal(G.blobUrl({ project: "a/b" }, "abc", "z.md"), "http://127.0.0.1:8929/a/b/-/blob/abc/z.md");
 });
@@ -161,24 +161,24 @@ test("posts: description, then comments; trusted are the author and Developer an
 test("the captured Guide covers MR !3's diff line by line", async () => {
   const { w, G } = load();
   const posts = G.collectPosts(G.prData(MR), { discussions: DISCUSSIONS });
-  const sel = w.GPTCore.selectVersion(posts, "guide");
+  const sel = w.GuidedPRCore.selectVersion(posts, "guide");
   assert.equal(sel.active.id, "note_2");
-  const files = await w.GPTCore.anchorFiles(w.GPTCore.parseUnifiedDiff(DIFF), crypto.webcrypto.subtle, "SHA-1");
-  const plan = w.GPTCore.planGuide(sel.active.guide, files);
+  const files = await w.GuidedPRCore.anchorFiles(w.GuidedPRCore.parseUnifiedDiff(DIFF), crypto.webcrypto.subtle, "SHA-1");
+  const plan = w.GuidedPRCore.planGuide(sel.active.guide, files);
   assert.equal(plan.covered, plan.total);
   assert.deepEqual(plain(plan.blocks.map((b) => b.refs.map((r) => r.file.path))), [["sample/app/pricing.ts"], ["sample/app/history.ts"]]);
 });
 
 test("the changes API gives the same diff as the .diff URL", () => {
   const { w, G } = load();
-  const changes = w.GPTCore.parseUnifiedDiff(DIFF).map((f) => ({
+  const changes = w.GuidedPRCore.parseUnifiedDiff(DIFF).map((f) => ({
     old_path: f.oldPath || f.path, new_path: f.path, new_file: false, deleted_file: false, renamed_file: false,
     diff: DIFF.split(/^diff --git .*$/m).filter(Boolean)[f.index].split("\n").filter((l) => /^[ +\-@\\]/.test(l) && !/^(\+\+\+|---) /.test(l)).join("\n") + "\n",
   }));
-  const rebuilt = w.GPTCore.parseUnifiedDiff(G.diffFromChanges(changes));
+  const rebuilt = w.GuidedPRCore.parseUnifiedDiff(G.diffFromChanges(changes));
   const shape = (files) => files.map((f) => [f.path, f.status, f.lines.map((l) => l.kind + l.oldLine + "/" + l.newLine).join(",")]);
-  assert.deepEqual(shape(rebuilt), shape(w.GPTCore.parseUnifiedDiff(DIFF)));
-  const added = w.GPTCore.parseUnifiedDiff(G.diffFromChanges([{ old_path: "n.txt", new_path: "n.txt", new_file: true, diff: "@@ -0,0 +1 @@\n+hi\n" }]));
+  assert.deepEqual(shape(rebuilt), shape(w.GuidedPRCore.parseUnifiedDiff(DIFF)));
+  const added = w.GuidedPRCore.parseUnifiedDiff(G.diffFromChanges([{ old_path: "n.txt", new_path: "n.txt", new_file: true, diff: "@@ -0,0 +1 @@\n+hi\n" }]));
   assert.equal(added[0].status, "added");
 });
 
@@ -198,8 +198,8 @@ test("review threads: diff notes in the Guide's shape, replies under their first
 for (const page of ["gitlab-overview-mr3.html", "gitlab-loggedout-mr3.html"]) {
   test(page + ": tabs beside GitLab's, in the sticky copy too; views open in place", async () => {
     const { w, doc, G } = load(page, URL_MR, { main: true });
-    const tabs = await until(() => doc.querySelectorAll(".merge-request-tabs-container .gpt-tab").length === 2 &&
-      doc.querySelectorAll(".merge-request-tabs-container .gpt-tab"));
+    const tabs = await until(() => doc.querySelectorAll(".merge-request-tabs-container .gpr-tab").length === 2 &&
+      doc.querySelectorAll(".merge-request-tabs-container .gpr-tab"));
     assert.deepEqual(Array.from(tabs).map((t) => t.textContent.trim().replace(/\s+/g, " ")), ["Review Guide 2", "Review Assets 1"]);
     const nav = G.findTabNav(doc);
     const natives = G.nativeTabs(nav);
@@ -208,57 +208,57 @@ for (const page of ["gitlab-overview-mr3.html", "gitlab-loggedout-mr3.html"]) {
       assert.equal(tab.parentElement.tagName, "LI");
       assert.equal(tab.hasAttribute("data-toggle") || tab.hasAttribute("data-action") || tab.hasAttribute("data-target"), false);
     }
-    const mirrors = await until(() => doc.querySelectorAll(".issue-sticky-header .gpt-tab-mirror").length === 2 &&
-      doc.querySelectorAll(".issue-sticky-header .gpt-tab-mirror"));
-    assert.equal(doc.documentElement.classList.contains("gpt-on-gitlab"), true);
+    const mirrors = await until(() => doc.querySelectorAll(".issue-sticky-header .gpr-tab-mirror").length === 2 &&
+      doc.querySelectorAll(".issue-sticky-header .gpr-tab-mirror"));
+    assert.equal(doc.documentElement.classList.contains("gpr-on-gitlab"), true);
 
     // Placeholders before the Guide and Assets comments.
-    const holders = await until(() => doc.querySelectorAll(".gpt-placeholder").length === 2 && doc.querySelectorAll(".gpt-placeholder"));
+    const holders = await until(() => doc.querySelectorAll(".gpr-placeholder").length === 2 && doc.querySelectorAll(".gpr-placeholder"));
     assert.deepEqual(Array.from(holders).map((h) => h.nextElementSibling.id), ["note_2", "note_3"]);
     assert.match(holders[0].textContent, /reviewer posted a Guide \(2 blocks\)/);
 
     // The sticky copy opens a view like the real tab.
     mirrors[0].click();
-    const view = await until(() => doc.querySelector("#gpt-guide-panel .gpt-block"));
-    assert.equal(w.location.hash, "#gpt-guide");
-    assert.equal(doc.querySelector(".gpt-view").parentElement.id, "diff-notes-app");
-    assert.ok(view.closest(".gpt-view").querySelectorAll(".gpt-line").length > 0);
+    const view = await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+    assert.equal(w.location.hash, "#gpr-guide");
+    assert.equal(doc.querySelector(".gpr-view").parentElement.id, "diff-notes-app");
+    assert.ok(view.closest(".gpr-view").querySelectorAll(".gpr-line").length > 0);
     assert.ok(tabs[0].parentElement.classList.contains("active"));
     assert.ok(mirrors[0].parentElement.classList.contains("active"));
     assert.equal(natives[0].parentElement.classList.contains("active"), false);
-    const link = await until(() => doc.querySelector(".gpt-file-link"));
+    const link = await until(() => doc.querySelector(".gpr-file-link"));
     assert.match(link.getAttribute("href"), /\/diffs\?file_path=sample%2Fapp%2Fpricing\.ts#line_c9d40aed6_10$/);
-    assert.match(doc.querySelector(".gpt-view").textContent, /View in Changes/);
+    assert.match(doc.querySelector(".gpr-view").textContent, /View in Changes/);
 
     tabs[1].click();
-    await until(() => doc.querySelector("#gpt-assets-panel"));
+    await until(() => doc.querySelector("#gpr-assets-panel"));
     // Overview (the page showing): close and stay.
     natives[0].click();
-    assert.equal(doc.querySelector(".gpt-view"), null);
+    assert.equal(doc.querySelector(".gpr-view"), null);
     assert.equal(w.location.hash, "");
     assert.ok(natives[0].parentElement.classList.contains("active"));
     assert.equal(tabs[1].parentElement.classList.contains("active"), false);
   });
 }
 
-test("a tab click elsewhere drops the #gpt- hash GitLab carries to the new tab", async () => {
-  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#gpt-guide", { main: true });
-  await until(() => doc.querySelector("#gpt-guide-panel"));
+test("a tab click elsewhere drops the #gpr- hash GitLab carries to the new tab", async () => {
+  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#gpr-guide", { main: true });
+  await until(() => doc.querySelector("#gpr-guide-panel"));
   const commits = G.nativeTabs(G.findTabNav(doc)).find((a) => /\/commits$/.test(a.getAttribute("href")));
   // GitLab's own tab script: switch the tab, keep the hash.
   commits.addEventListener("click", (e) => { e.preventDefault(); w.history.pushState(null, "", commits.getAttribute("href") + w.location.hash); });
   commits.click();
   await until(() => w.location.pathname.endsWith("/commits") && w.location.hash === "");
-  assert.equal(doc.querySelector(".gpt-view"), null);
+  assert.equal(doc.querySelector(".gpr-view"), null);
   assert.ok(commits.parentElement.classList.contains("active"));
 });
 
 test("re-rendered tab lists get the tabs back, once (the sticky copy too)", async () => {
   const { doc } = load("gitlab-overview-mr3.html", URL_MR, { main: true });
-  await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab-mirror").length === 2);
-  doc.querySelectorAll(".gpt-tab-item").forEach((li) => li.remove());
-  await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab-mirror").length === 2);
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2 && doc.querySelectorAll(".gpr-tab-mirror").length === 2);
+  doc.querySelectorAll(".gpr-tab-item").forEach((li) => li.remove());
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2 && doc.querySelectorAll(".gpr-tab-mirror").length === 2);
   await new Promise((r) => setTimeout(r, 400));
-  assert.equal(doc.querySelectorAll(".merge-request-tabs-container .gpt-tab-item").length, 2);
-  assert.equal(doc.querySelectorAll(".issue-sticky-header .gpt-tab-item").length, 2);
+  assert.equal(doc.querySelectorAll(".merge-request-tabs-container .gpr-tab-item").length, 2);
+  assert.equal(doc.querySelectorAll(".issue-sticky-header .gpr-tab-item").length, 2);
 });

@@ -2,7 +2,7 @@
    API, the local helper, DOM helpers, fetching, and the platform registry.
 
    Platforms (github.js; gitlab.js later) register an adapter with
-   GPTExt.registerPlatform; main.js uses the first whose parsePrUrl matches
+   GuidedPRExt.registerPlatform; main.js uses the first whose parsePrUrl matches
    the page. An adapter has (see github.js for the reference):
      id, name, cli                       "github", "GitHub", "gh"
      parsePrUrl(location)                -> pr { platform, project, number, page, key, base } | null
@@ -119,7 +119,7 @@
     var absolute = new URL(url, root.location.origin).href;
     var extension = api();
     if (extension && extension.runtime.sendMessage && backgroundHost(absolute)) {
-      return Promise.resolve(extension.runtime.sendMessage({ type: "gpt-fetch-text", url: absolute }))
+      return Promise.resolve(extension.runtime.sendMessage({ type: "gpr-fetch-text", url: absolute }))
         .then(function (res) {
           if (!res) throw new Error("no response from background");
           if (!res.ok) throw new Error("HTTP " + res.status + (res.error ? " " + res.error : ""));
@@ -147,7 +147,7 @@
   function connectHelper() {
     var extension = api();
     if (!extension || !extension.runtime.connect) return null;
-    try { return extension.runtime.connect({ name: "gpt-agent" }); } catch (e) { return null; }
+    try { return extension.runtime.connect({ name: "gpr-agent" }); } catch (e) { return null; }
   }
 
   var nextId = 1;
@@ -179,7 +179,7 @@
     return { platform: pr.platform, repo: pr.project, number: pr.number };
   }
 
-  root.GPTExt = {
+  root.GuidedPRExt = {
     api: api,
     registerPlatform: registerPlatform,
     platformFor: platformFor,
@@ -195,5 +195,5 @@
     askHelper: askHelper,
     helperTarget: helperTarget,
   };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTExt;
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRExt;
 })(typeof window !== "undefined" ? window : globalThis);

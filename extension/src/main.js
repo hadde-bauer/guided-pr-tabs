@@ -5,9 +5,9 @@
    re-renders. Knows nothing about a particular platform or tab. */
 (function (root) {
   "use strict";
-  var Core = root.GPTCore;
-  var Ext = root.GPTExt;
-  var Tabs = root.GPTTabs;
+  var Core = root.GuidedPRCore;
+  var Ext = root.GuidedPRExt;
+  var Tabs = root.GuidedPRTabs;
 
   var state = {
     key: null,        // the PR the caches belong to (pr.key)
@@ -80,29 +80,37 @@
   }
 
   function ensureTab(navEl, tab, count) {
-    var el = navEl.querySelector('[data-gpt="' + tab.id + '"]');
+    var el = navEl.querySelector('[data-gpr="' + tab.id + '"]');
     if (!el) {
       el = state.platform.addTab(navEl, tab.id, tab.label, tab.icon);
       if (!el) return null;
-      el.setAttribute("data-gpt", tab.id);
+      el.setAttribute("data-gpr", tab.id);
       el.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
         if (state.active !== tab.id) activate(tab.id, true);
       });
     }
-    el.href = location.pathname + location.search + "#gpt-" + tab.id;
+    el.href = location.pathname + location.search + "#gpr-" + tab.id;
     state.platform.setTabCount(el, count);
     return el;
   }
 
   function removeTabs() {
-    document.querySelectorAll(".gpt-tab-item, .gpt-tab").forEach(function (tab) { tab.remove(); });
+    document.querySelectorAll(".gpr-tab-item, .gpr-tab").forEach(function (tab) { tab.remove(); });
+  }
+
+  /* What a build from before the rename (gpt-) left on an open page when
+     the extension was updated: its tabs, placeholders and view. */
+  function removeLegacy() {
+    document.querySelectorAll(".gpt-tab-item, .gpt-tab, .gpt-placeholder, .gpt-view").forEach(function (node) { node.remove(); });
+    document.querySelectorAll(".gpt-source-hidden").forEach(function (node) { node.classList.remove("gpt-source-hidden"); });
+    document.documentElement.classList.remove("gpt-view-open");
   }
 
   function markSelection() {
     var navEl = nav();
-    if (navEl && state.active) state.platform.select(navEl, navEl.querySelector('[data-gpt="' + state.active + '"]'));
+    if (navEl && state.active) state.platform.select(navEl, navEl.querySelector('[data-gpr="' + state.active + '"]'));
   }
 
   /* ---------- views ---------- */
@@ -110,7 +118,7 @@
   /* Remove a view and what it keeps alive (listeners, ports). */
   function discard(view) {
     if (!view) return;
-    if (view.gptDispose) view.gptDispose();
+    if (view.gprDispose) view.gprDispose();
     view.remove();
   }
 
@@ -120,7 +128,7 @@
     if (state.view && state.view !== view) discard(state.view);
     spot.parent.insertBefore(view, spot.before);
     state.view = view;
-    document.documentElement.classList.add("gpt-view-open");
+    document.documentElement.classList.add("gpr-view-open");
     return true;
   }
 
@@ -151,7 +159,7 @@
       replace: function (view) {
         if (!ctx.isActive()) { discard(view); return; }
         if (state.view && state.view.isConnected) {
-          if (state.view.gptDispose) state.view.gptDispose();
+          if (state.view.gprDispose) state.view.gprDispose();
           state.view.replaceWith(view);
         }
         state.view = view;
@@ -170,8 +178,8 @@
     state.active = id;
     if (!mount(buildView(tab))) { state.active = null; return; }
     markSelection();
-    if (pushHash && location.hash !== "#gpt-" + id) {
-      history.pushState(history.state, "", location.pathname + location.search + "#gpt-" + id);
+    if (pushHash && location.hash !== "#gpr-" + id) {
+      history.pushState(history.state, "", location.pathname + location.search + "#gpr-" + id);
     }
     var navEl = nav();
     if (navEl && navEl.getBoundingClientRect().top < 0) navEl.scrollIntoView({ block: "start" });
@@ -183,9 +191,9 @@
     state.view = null;
     state.active = null;
     state.token = null;
-    document.documentElement.classList.remove("gpt-view-open");
+    document.documentElement.classList.remove("gpr-view-open");
     if (state.platform) state.platform.unselect(document, handTo);
-    if (clearHash && /^#gpt-/.test(location.hash)) {
+    if (clearHash && /^#gpr-/.test(location.hash)) {
       history.replaceState(history.state, "", location.pathname + location.search);
     }
   }
@@ -217,16 +225,16 @@
   /* ---------- conversation placeholders ---------- */
 
   function placeholderFor(post) {
-    if (document.getElementById("gpt-ph-" + post.id)) return;
+    if (document.getElementById("gpr-ph-" + post.id)) return;
     var kinds = Tabs.list().filter(function (tab) { return post[tab.id] && post[tab.id].present; });
     if (!kinds.length) return;
     var container = state.platform.liveContainer(document, post);
     if (!container || !container.parentElement) return;
     var holder = document.createElement("div");
-    holder.className = "gpt-placeholder";
-    holder.id = "gpt-ph-" + post.id;
+    holder.className = "gpr-placeholder";
+    holder.id = "gpr-ph-" + post.id;
     var textBox = document.createElement("span");
-    textBox.className = "gpt-placeholder-text";
+    textBox.className = "gpr-placeholder-text";
     var who = document.createElement("strong");
     who.textContent = post.author || "unknown";
     textBox.appendChild(who);
@@ -235,16 +243,16 @@
     }).join(" and ")));
     holder.appendChild(textBox);
     kinds.forEach(function (tab) {
-      holder.appendChild(Ext.button(document, "gpt-button gpt-button-sm", "Open " + tab.label,
+      holder.appendChild(Ext.button(document, "gpr-button gpr-button-sm", "Open " + tab.label,
         function () { activate(tab.id, true); }));
     });
-    var sourceButton = Ext.button(document, "gpt-button gpt-button-sm gpt-button-invisible", "Show source", function () {
-      var hidden = container.classList.toggle("gpt-source-hidden");
+    var sourceButton = Ext.button(document, "gpr-button gpr-button-sm gpr-button-invisible", "Show source", function () {
+      var hidden = container.classList.toggle("gpr-source-hidden");
       sourceButton.textContent = hidden ? "Show source" : "Hide source";
     });
     holder.appendChild(sourceButton);
     container.parentElement.insertBefore(holder, container);
-    container.classList.add("gpt-source-hidden");
+    container.classList.add("gpr-source-hidden");
   }
 
   /* ---------- main loop ---------- */
@@ -276,7 +284,7 @@
       state.key = pr.key;
       state.platform = found.platform;
       // Lets the stylesheet follow the platform's theme tokens.
-      document.documentElement.classList.add("gpt-on-" + found.platform.id);
+      document.documentElement.classList.add("gpr-on-" + found.platform.id);
       state.ctx = null;
       state.cache = {};
       resetMeta();
@@ -285,8 +293,8 @@
       // Soft navigation to another tab of the same PR: drop our view.
       if (state.active && state.path !== null) deactivate(false);
       // Some platforms (GitLab) carry the hash over to the tab they open:
-      // #gpt-… there would open our view again.
-      if (state.leftFor === location.pathname && /^#gpt-/.test(location.hash)) {
+      // #gpr-… there would open our view again.
+      if (state.leftFor === location.pathname && /^#gpr-/.test(location.hash)) {
         history.replaceState(history.state, "", location.pathname + location.search);
       }
       state.leftFor = null;
@@ -297,14 +305,16 @@
     try { meta = await loadMeta(pr); } catch (e) { return; }
     if (pr.page === "conversation") {
       // The page shows comments the loaded data may lack (just posted, or
-      // rendered late): when it shows one the data lacks, reload the
-      // comments JSON. Only DOM changes trigger this, so it cannot loop.
+      // rendered late) or no longer has one it had (deleted): then reload
+      // the comments JSON. Only DOM changes trigger this, so it cannot loop.
       var ids = state.platform.liveCommentIds(document);
       var sig = ids.join(",");
       var known = {};
       meta.posts.forEach(function (post) { known[post.id] = true; });
-      var unknown = ids.some(function (id) { return !known[id]; });
-      if (state.liveSig !== null && sig !== state.liveSig && unknown) {
+      var before = state.liveSig ? state.liveSig.split(",") : [];
+      var changed = ids.some(function (id) { return !known[id]; }) ||
+        before.some(function (id) { return known[id] && ids.indexOf(id) === -1; });
+      if (state.liveSig !== null && sig !== state.liveSig && changed) {
         state.commentsPromise = null;
         state.metaPromise = null;
         state.liveSig = sig;
@@ -325,7 +335,11 @@
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
     }
 
-    var hashed = /^#gpt-([\w-]+)$/.exec(location.hash);
+    // #gpt-…: links from before the rename.
+    var hashed = /^#gp[rt]-([\w-]+)$/.exec(location.hash);
+    if (hashed && /^#gpt-/.test(location.hash) && Tabs.get(hashed[1])) {
+      history.replaceState(history.state, "", location.pathname + location.search + "#gpr-" + hashed[1]);
+    }
     var wanted = hashed && Tabs.get(hashed[1]) ? hashed[1] : null;
     if (wanted && state.active !== wanted) {
       activate(wanted, false);
@@ -351,12 +365,12 @@
     if (!state.active || !event.target || !event.target.closest) return;
     var link = event.target.closest("a[href]");
     var navEl = nav();
-    if (!link || !navEl || !navEl.contains(link) || link.classList.contains("gpt-tab")) return;
+    if (!link || !navEl || !navEl.contains(link) || link.classList.contains("gpr-tab")) return;
     var target = new URL(link.href, location.href);
     var same = target.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
     // Leaving for another tab: hand the selection to that tab, not back to
     // the one we took it from (the page does not always clear it again).
-    // Leaving for another page keeps #gpt-… on this history entry, so Back
+    // Leaving for another page keeps #gpr-… on this history entry, so Back
     // returns to the view; staying on this page drops it.
     deactivate(same, same ? null : link);
     state.leftFor = same ? null : target.pathname;
@@ -367,11 +381,12 @@
     for (var i = 0; i < records.length; i++) {
       var target = records[i].target;
       // Ignore mutations inside our own views.
-      if (target && target.closest && target.closest(".gpt-view")) continue;
+      if (target && target.closest && target.closest(".gpr-view")) continue;
       schedule();
       return;
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
+  removeLegacy();
   window.addEventListener("popstate", schedule);
   window.addEventListener("hashchange", schedule);
   document.addEventListener("turbo:load", schedule);

@@ -4,18 +4,18 @@
    whenever a file under extension/ changes, and takes commands on
    127.0.0.1:9333 so an agent can drive and inspect the same window.
 
-     npm run dev                        (GPT_PROFILE=<dir> keeps a sign-in)
+     npm run dev                        (GPR_PROFILE=<dir> keeps a sign-in)
 
    A second instance beside the first needs its own port and directory:
-     GPT_DEV_PORT=9334 GPT_DEV_DIR=<dir> npm run dev
-   GPT_DEV_DIR holds the token file, the extension copy and (unless
-   GPT_PROFILE says otherwise) the profile.
+     GPR_DEV_PORT=9334 GPR_DEV_DIR=<dir> npm run dev
+   GPR_DEV_DIR holds the token file, the extension copy and (unless
+   GPR_PROFILE says otherwise) the profile.
 
    Commands: POST a JSON object with the token from
-   ~/.cache/guided-pr-tabs/dev-token (or GPT_DEV_DIR/dev-token; new on
+   ~/.cache/guided-pr-tabs/dev-token (or GPR_DEV_DIR/dev-token; new on
    every start), e.g.
      curl -s 127.0.0.1:9333 -H "x-dev-token: $(cat ~/.cache/guided-pr-tabs/dev-token)" \
-       -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpt-guide"}'
+       -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpr-guide"}'
    ops: goto {url, wait?} · url · click {selector | text} · key {key}
         tabs · tab {index | match} (drive another tab)
         eval {js} · text {selector?} · shot {file, selector?, full?}
@@ -23,6 +23,7 @@
 
    Closing the window ends the process. */
 "use strict";
+require("./legacy-env.js");
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
@@ -31,9 +32,9 @@ const puppeteer = require("puppeteer-core");
 
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
-const PORT = Number(process.env.GPT_DEV_PORT || 9333);
-const DIR = process.env.GPT_DEV_DIR ? path.resolve(process.env.GPT_DEV_DIR) : null;
-const PROFILE = path.resolve(process.env.GPT_PROFILE || path.join(DIR || path.join(os.homedir(), ".cache", "guided-pr-tabs"), "firefox-profile"));
+const PORT = Number(process.env.GPR_DEV_PORT || 9333);
+const DIR = process.env.GPR_DEV_DIR ? path.resolve(process.env.GPR_DEV_DIR) : null;
+const PROFILE = path.resolve(process.env.GPR_PROFILE || path.join(DIR || path.join(os.homedir(), ".cache", "guided-pr-tabs"), "firefox-profile"));
 const COPY = DIR ? path.join(DIR, "extension") : path.join(os.tmpdir(), "guided-pr-tabs-dev-extension");
 // Every command needs this token (header x-dev-token): the server drives a
 // signed-in browser, so no web page may reach it.
@@ -114,7 +115,7 @@ async function main() {
         if (c.selector) await page.click(c.selector);
         else {
           const ok = await page.evaluate((t) => {
-            const el = Array.from(document.querySelectorAll("a, button, [role=tab], summary, label, [data-gpt]"))
+            const el = Array.from(document.querySelectorAll("a, button, [role=tab], summary, label, [data-gpr]"))
               .find((e) => e.getClientRects().length && e.textContent.replace(/\s+/g, " ").trim().includes(t));
             if (el) el.click();
             return !!el;

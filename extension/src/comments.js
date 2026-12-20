@@ -6,7 +6,7 @@
    token passes through the page. */
 (function (root) {
   "use strict";
-  var Ext = root.GPTExt;
+  var Ext = root.GuidedPRExt;
 
   /* The PR's comments as threads: { root, replies[] } keyed by
      path, side and line. Outdated threads (no current line) are left out:
@@ -64,8 +64,10 @@
             })
             .then(function (items) { comments = (items || []).map(platform.reviewComment); }, function () {})
             .then(function () {
-              // Only cards with threads need to render again.
-              if (comments.length) changed(comments.map(function (c) { return c.path; }));
+              // Only cards with threads need to render again; all of them
+              // without the helper (an open form becomes a note).
+              if (model.helper === false) changed(null);
+              else if (comments.length) changed(comments.map(function (c) { return c.path; }));
               return model;
             });
         }
@@ -101,6 +103,6 @@
     return model;
   }
 
-  root.GPTComments = { create: create, Threads: Threads };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTComments;
+  root.GuidedPRComments = { create: create, Threads: Threads };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRComments;
 })(typeof window !== "undefined" ? window : globalThis);

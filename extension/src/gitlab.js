@@ -11,8 +11,8 @@
    placeholders go. */
 (function (root) {
   "use strict";
-  var Core = root.GPTCore;
-  var Ext = root.GPTExt;
+  var Core = root.GuidedPRCore;
+  var Ext = root.GuidedPRExt;
 
   /* Developer (30) and above can push: they count like GitHub's owners,
      members and collaborators. The MR author counts too, whatever their
@@ -20,8 +20,12 @@
   var TRUSTED_ACCESS = 30;
   var ACCESS_LEVELS = { GUEST: 10, PLANNER: 15, REPORTER: 20, DEVELOPER: 30, MAINTAINER: 40, OWNER: 50 };
 
-  /* /<group/sub/project>/-/merge_requests/<iid>[/diffs|/commits|/pipelines|/reports] */
+  /* /<group/sub/project>/-/merge_requests/<iid>[/diffs|/commits|/pipelines|/reports],
+     on any host the content script runs on but github.com: GitLab is
+     self-hosted under many names (the manifest lists the ones served). */
   function parsePrUrl(location) {
+    var hostname = location.hostname || String(location.host || "").replace(/:\d+$/, "");
+    if (/(^|\.)github\.com$/.test(hostname)) return null;
     var match = (location.pathname || "").match(/^\/((?:[^/]+\/)+?[^/]+)\/-\/merge_requests\/(\d+)(?:\/(diffs|commits|pipelines|reports))?\/?$/);
     if (!match) return null;
     var project = match[1];
@@ -246,24 +250,31 @@
   /* The MR's diff, parsed: /-/merge_requests/N.diff (the latest version,
      from the merge base, like the Changes tab), else the changes API. */
   function fetchDiff(pr) {
+    // Both are this page's origin: fetched here, with the page's session
+    // (also in containers), not through the background script.
     var attempts = [
-      { source: "mr-diff", load: function () { return Ext.fetchText(pr.base + ".diff"); } },
+      { source: "mr-diff", load: function () { return fetchSameOrigin(pr.base + ".diff"); } },
       { source: "changes-api", load: function () { return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/diffs").then(diffFromChanges); } },
     ];
     var errors = [];
     function next(i) {
       if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+      var skip = function (why) { errors.push(attempts[i].source + ": " + why); return next(i + 1); };
       return attempts[i].load().then(function (textValue) {
-        if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
-        var files = Core.parseUnifiedDiff(textValue);
+        if (!/^diff --git /.test(textValue || "")) return skip(textValue && textValue.trim() ? "not a diff" : "empty diff");
+        var files;
+        try { files = Core.parseUnifiedDiff(textValue); } catch (e) { return skip(e.message); }
         files.source = attempts[i].source;
         return Core.anchorFiles(files, null, ANCHORS.algorithm);
-      }).catch(function (error) {
-        errors.push(attempts[i].source + ": " + error.message);
-        return next(i + 1);
-      });
+      }, function (error) { return skip(error.message); });
     }
     return next(0);
+  }
+  function fetchSameOrigin(url) {
+    return fetch(new URL(url, root.location.origin).href, { credentials: "include" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
   }
 
   /* ---------- the page ---------- */
@@ -306,7 +317,7 @@
   /* The MR's own tabs (their links), excluding ours. */
   function nativeTabs(nav) {
     return Array.prototype.filter.call(nav.querySelectorAll("li > a[href]"), function (a) {
-      return !a.classList.contains("gpt-tab");
+      return !a.classList.contains("gpr-tab");
     });
   }
 
@@ -319,9 +330,9 @@
     var doc = nav.ownerDocument;
     var item = sample.parentElement.cloneNode(false);
     Array.prototype.slice.call(item.attributes).forEach(function (attr) { item.removeAttribute(attr.name); });
-    item.className = "gpt-tab-item";
+    item.className = "gpr-tab-item";
     var tab = doc.createElement("a");
-    tab.className = ((sample.getAttribute("class") || "") + " gpt-tab").trim();
+    tab.className = ((sample.getAttribute("class") || "") + " gpr-tab").trim();
     tab.appendChild(doc.createTextNode(label + " "));
     var badge = sample.querySelector(".gl-badge");
     var counter;
@@ -330,15 +341,15 @@
       Array.prototype.forEach.call(badge.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
       counter = badge.querySelector(".gl-badge-content") || badge;
       counter.textContent = "";
-      badge.classList.add("gpt-badge");
+      badge.classList.add("gpr-badge");
       tab.appendChild(badge);
     } else {
       counter = doc.createElement("span");
       tab.appendChild(counter);
     }
-    counter.classList.add("gpt-counter");
+    counter.classList.add("gpr-counter");
     item.appendChild(tab);
-    var ours = nav.querySelectorAll(".gpt-tab-item");
+    var ours = nav.querySelectorAll(".gpr-tab-item");
     var after = ours.length ? ours[ours.length - 1] : natives[natives.length - 1].parentElement;
     after.insertAdjacentElement("afterend", item);
     return tab;
@@ -353,15 +364,15 @@
   function mirrorOf(tab) {
     var sticky = stickyNav(tab.ownerDocument);
     if (!sticky) return null;
-    var id = tab.getAttribute("data-gpt");
-    var mirror = id ? sticky.querySelector('.gpt-tab-mirror[data-gpt-mirror="' + id + '"]') : null;
+    var id = tab.getAttribute("data-gpr");
+    var mirror = id ? sticky.querySelector('.gpr-tab-mirror[data-gpr-mirror="' + id + '"]') : null;
     if (!mirror && id) {
       var item = tab.parentElement.cloneNode(true);
       mirror = item.querySelector("a");
-      mirror.classList.remove("gpt-tab");
-      mirror.classList.add("gpt-tab-mirror");
-      mirror.removeAttribute("data-gpt");
-      mirror.setAttribute("data-gpt-mirror", id);
+      mirror.classList.remove("gpr-tab");
+      mirror.classList.add("gpr-tab-mirror");
+      mirror.removeAttribute("data-gpr");
+      mirror.setAttribute("data-gpr-mirror", id);
       mirror.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
@@ -375,8 +386,8 @@
 
   function setCount(tab, count) {
     var value = count == null ? "" : String(count);
-    var counter = tab.querySelector(".gpt-counter");
-    var badge = tab.querySelector(".gpt-badge") || counter;
+    var counter = tab.querySelector(".gpr-counter");
+    var badge = tab.querySelector(".gpr-badge") || counter;
     if (badge && badge.hidden !== (count == null)) badge.hidden = count == null;
     if (counter && counter.textContent !== value) counter.textContent = value;
   }
@@ -392,11 +403,11 @@
   /* While a view is open, a native tab in the sticky copy acts like the
      same tab in the real nav (main.js closes the view on that one). */
   function forwardStickyClicks(doc) {
-    if (!doc || doc.gptGitLabSticky) return;
-    doc.gptGitLabSticky = true;
+    if (!doc || doc.gprGitLabSticky) return;
+    doc.gprGitLabSticky = true;
     doc.addEventListener("click", function (event) {
       var link = event.target && event.target.closest && event.target.closest(".issue-sticky-header ul.merge-request-tabs a[href]");
-      if (!link || link.classList.contains("gpt-tab-mirror") || !doc.documentElement.classList.contains("gpt-view-open")) return;
+      if (!link || link.classList.contains("gpr-tab-mirror") || !doc.documentElement.classList.contains("gpr-view-open")) return;
       var nav = findTabNav(doc);
       var twin = nav && nativeTabs(nav).filter(function (a) { return a.getAttribute("href") === link.getAttribute("href"); })[0];
       if (!twin) return;
@@ -424,7 +435,7 @@
       deselected = current;
       setSelected(current, false);
     }
-    nav.querySelectorAll(".gpt-tab").forEach(function (other) { setSelected(other, other === tab); });
+    nav.querySelectorAll(".gpr-tab").forEach(function (other) { setSelected(other, other === tab); });
     syncSticky(nav.ownerDocument);
   }
   /* The sticky copy shows the same selection as the real nav. */
@@ -433,9 +444,9 @@
     var nav = findTabNav(doc);
     if (!sticky || !nav) return;
     var active = nav.querySelector("li.active > a");
-    var key = active ? (active.getAttribute("data-gpt") || active.getAttribute("href")) : null;
+    var key = active ? (active.getAttribute("data-gpr") || active.getAttribute("href")) : null;
     sticky.querySelectorAll("li > a[href]").forEach(function (a) {
-      var mine = a.getAttribute("data-gpt-mirror") || a.getAttribute("href");
+      var mine = a.getAttribute("data-gpr-mirror") || a.getAttribute("href");
       var on = mine === key;
       if (a.parentElement.classList.contains("active") !== on) setSelected(a, on);
     });
@@ -452,7 +463,7 @@
     var target = handTo || here || deselected;
     natives.forEach(function (a) { if (a !== target) setSelected(a, false); });
     if (target && target.isConnected) setSelected(target, true);
-    doc.querySelectorAll(".gpt-tab").forEach(function (tab) { setSelected(tab, false); });
+    doc.querySelectorAll(".gpr-tab").forEach(function (tab) { setSelected(tab, false); });
     deselected = null;
     syncSticky(doc);
   }
@@ -538,8 +549,8 @@
           if (n.system) return;
           out.push(Object.assign({}, n, {
             position: n.position || first.position,
-            gpt_reply_to: i ? first.id : null,
-            gpt_url: n.noteable_note_url || (root.location.origin + pr.base + "#note_" + n.id),
+            gpr_reply_to: i ? first.id : null,
+            gpr_url: n.noteable_note_url || (root.location.origin + pr.base + "#note_" + n.id),
           }));
         });
       });
@@ -555,7 +566,7 @@
     // discussions.json writes ids as strings, the REST API as numbers.
     return {
       id: String(n.id),
-      inReplyTo: n.gpt_reply_to ? String(n.gpt_reply_to) : null,
+      inReplyTo: n.gpr_reply_to ? String(n.gpr_reply_to) : null,
       path: pos.new_path || pos.old_path || null,
       line: onNew ? pos.new_line : (pos.old_line == null ? null : pos.old_line),
       side: onNew ? "RIGHT" : "LEFT",
@@ -563,12 +574,12 @@
       association: n.human_access ? String(n.human_access).toUpperCase() : null,
       body: typeof n.note === "string" ? n.note : (n.body || ""),
       bodyHtml: n.note_html || n.body_html || null,
-      url: n.gpt_url || n.noteable_note_url || n.web_url || null,
+      url: n.gpr_url || n.noteable_note_url || n.web_url || null,
       createdAt: n.created_at || null,
     };
   }
 
-  root.GPTGitLab = {
+  root.GuidedPRGitLab = {
     id: "gitlab",
     name: "GitLab",
     cli: "glab",
@@ -602,6 +613,6 @@
     nativeTabs: nativeTabs,
     usesRapidDiffs: usesRapidDiffs,
   };
-  Ext.registerPlatform(root.GPTGitLab);
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGitLab;
+  Ext.registerPlatform(root.GuidedPRGitLab);
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRGitLab;
 })(typeof window !== "undefined" ? window : globalThis);

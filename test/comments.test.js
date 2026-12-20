@@ -33,28 +33,28 @@ const GUIDE = "## Guide\n\n#### Fee amount\n\nFee rises.\n\n- [pricing.ts · lin
 
 const HEAD = "2".repeat(40);
 
-/* A comments model like GPTComments.create's, without the network. */
+/* A comments model like GuidedPRComments.create's, without the network. */
 function fakeModel(w, comments, helperAvailable) {
   const listeners = [];
   const calls = [];
   const model = {
     headSha: HEAD,
     helper: helperAvailable,
-    threads: new w.GPTComments.Threads(comments),
+    threads: new w.GuidedPRComments.Threads(comments),
     onChange(fn) { listeners.push(fn); return () => {}; },
     load() { return Promise.resolve(model); },
     post(target) {
       calls.push(["post", target]);
       const c = { id: 900 + calls.length, inReplyTo: null, path: target.path, line: target.line, side: target.side, author: "me", body: target.body, bodyHtml: "<p>" + target.body + "</p>", createdAt: new Date().toISOString() };
       comments.push(c);
-      model.threads = new w.GPTComments.Threads(comments);
+      model.threads = new w.GuidedPRComments.Threads(comments);
       listeners.forEach((fn) => fn(model));
       return Promise.resolve(c);
     },
     reply(id, body) {
       calls.push(["reply", id, body]);
       comments.push({ id: 990, inReplyTo: id, path: "app/pricing.ts", line: null, side: "RIGHT", author: "me", body, createdAt: new Date().toISOString() });
-      model.threads = new w.GPTComments.Threads(comments);
+      model.threads = new w.GuidedPRComments.Threads(comments);
       listeners.forEach((fn) => fn(model));
       return Promise.resolve({});
     },
@@ -63,10 +63,10 @@ function fakeModel(w, comments, helperAvailable) {
 }
 
 function guideView(w, model) {
-  const posts = [{ id: "issuecomment-1", order: 0, author: "octocat", association: "OWNER", trusted: true, ...w.GPTCore.parsePost(GUIDE) }];
-  const selection = w.GPTCore.selectVersion(posts, "guide");
-  const files = w.GPTCore.parseUnifiedDiff(DIFF);
-  const view = w.GPTGuide.buildGuideView(w.document, selection, files, { headSha: HEAD, pr: w.GPTGitHub.parsePrUrl(w.location), platform: w.GPTGitHub, prKey: "o/r/7", comments: model });
+  const posts = [{ id: "issuecomment-1", order: 0, author: "octocat", association: "OWNER", trusted: true, ...w.GuidedPRCore.parsePost(GUIDE) }];
+  const selection = w.GuidedPRCore.selectVersion(posts, "guide");
+  const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);
+  const view = w.GuidedPRGuide.buildGuideView(w.document, selection, files, { headSha: HEAD, pr: w.GuidedPRGitHub.parsePrUrl(w.location), platform: w.GuidedPRGitHub, prKey: "o/r/7", comments: model });
   w.document.body.appendChild(view);
   return view;
 }
@@ -76,7 +76,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test("threads group replies under their root and skip outdated ones", () => {
   const w = makeWindow();
-  const threads = new w.GPTComments.Threads([
+  const threads = new w.GuidedPRComments.Threads([
     { id: 2, inReplyTo: 1, path: "a.ts", line: null, side: "RIGHT", createdAt: "2026-01-02" },
     { id: 1, inReplyTo: null, path: "a.ts", line: 3, side: "RIGHT", createdAt: "2026-01-01" },
     { id: 3, inReplyTo: null, path: "a.ts", line: null, side: "RIGHT", createdAt: "2026-01-03" },
@@ -99,43 +99,43 @@ test("existing threads show under their line, on the right side", async () => {
   ], true);
   const view = guideView(w, model);
   await tick();
-  const threads = view.querySelectorAll(".gpt-thread");
+  const threads = view.querySelectorAll(".gpr-thread");
   assert.equal(threads.length, 2);
   // The RIGHT thread follows the added line 2, the LEFT one the deleted line 2.
   const added = threads[1].closest("tr").previousElementSibling;
-  assert.match(added.className, /gpt-addition/);
-  assert.equal(added.querySelectorAll(".gpt-num")[1].textContent, "2");
+  assert.match(added.className, /gpr-addition/);
+  assert.equal(added.querySelectorAll(".gpr-num")[1].textContent, "2");
   const deleted = threads[0].closest("tr").previousElementSibling;
-  assert.match(deleted.className, /gpt-deletion/);
-  assert.deepEqual(Array.from(threads[1].querySelectorAll(".gpt-comment-header strong"), (s) => s.textContent), ["alice", "bob"]);
-  const body = threads[1].querySelector(".gpt-comment-body");
+  assert.match(deleted.className, /gpr-deletion/);
+  assert.deepEqual(Array.from(threads[1].querySelectorAll(".gpr-comment-header strong"), (s) => s.textContent), ["alice", "bob"]);
+  const body = threads[1].querySelector(".gpr-comment-body");
   assert.equal(body.querySelector("strong").textContent, "550");
   assert.equal(body.querySelector("script"), null);
   assert.equal(body.querySelector("img").hasAttribute("onerror"), false);
-  assert.equal(threads[1].querySelector(".gpt-comment-time").getAttribute("href"), "https://github.com/o/r/pull/7#discussion_r1");
+  assert.equal(threads[1].querySelector(".gpr-comment-time").getAttribute("href"), "https://github.com/o/r/pull/7#discussion_r1");
 });
 
 test("the + on a line opens a form that posts to that line and side", async () => {
   const w = makeWindow();
   const { model, calls } = fakeModel(w, [], true);
   const view = guideView(w, model);
-  const rows = Array.from(view.querySelectorAll("tr.gpt-line"));
+  const rows = Array.from(view.querySelectorAll("tr.gpr-line"));
   // Only diff lines get a "+": 5 diff rows here, one button each.
-  assert.equal(view.querySelectorAll(".gpt-add-comment").length, rows.length);
-  const deletion = rows.find((r) => /gpt-deletion/.test(r.className));
-  deletion.querySelector(".gpt-add-comment").click();
-  const area = view.querySelector(".gpt-thread-new textarea");
+  assert.equal(view.querySelectorAll(".gpr-add-comment").length, rows.length);
+  const deletion = rows.find((r) => /gpr-deletion/.test(r.className));
+  deletion.querySelector(".gpr-add-comment").click();
+  const area = view.querySelector(".gpr-thread-new textarea");
   assert.ok(area);
   area.value = "Keep 500?";
   area.dispatchEvent(new w.Event("input"));
-  view.querySelector(".gpt-comment-submit").click();
+  view.querySelector(".gpr-comment-submit").click();
   await tick();
   assert.deepEqual(plain(calls[0]), ["post", { path: "app/pricing.ts", side: "LEFT", line: 2, body: "Keep 500?" }]);
-  assert.equal(view.querySelector(".gpt-thread-new"), null, "form closes");
-  assert.equal(view.querySelectorAll(".gpt-thread").length, 1, "the new comment shows");
-  const addition = Array.from(view.querySelectorAll("tr.gpt-line")).filter((r) => /gpt-addition/.test(r.className)).pop();
-  addition.querySelector(".gpt-add-comment").click();
-  const second = view.querySelector(".gpt-thread-new textarea");
+  assert.equal(view.querySelector(".gpr-thread-new"), null, "form closes");
+  assert.equal(view.querySelectorAll(".gpr-thread").length, 1, "the new comment shows");
+  const addition = Array.from(view.querySelectorAll("tr.gpr-line")).filter((r) => /gpr-addition/.test(r.className)).pop();
+  addition.querySelector(".gpr-add-comment").click();
+  const second = view.querySelector(".gpr-thread-new textarea");
   second.value = "New line";
   second.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
   await tick();
@@ -147,15 +147,15 @@ test("a failed post keeps the draft and shows the error", async () => {
   const { model } = fakeModel(w, [], true);
   model.post = () => Promise.reject(new Error("line must be part of the diff"));
   const view = guideView(w, model);
-  view.querySelector("tr.gpt-addition .gpt-add-comment").click();
-  const area = view.querySelector(".gpt-thread-new textarea");
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  const area = view.querySelector(".gpr-thread-new textarea");
   area.value = "Draft";
   area.dispatchEvent(new w.Event("input"));
-  view.querySelector(".gpt-comment-submit").click();
+  view.querySelector(".gpr-comment-submit").click();
   await tick();
   await tick();
-  assert.equal(view.querySelector(".gpt-thread-new textarea").value, "Draft");
-  assert.match(view.querySelector(".gpt-comment-error").textContent, /part of the diff/);
+  assert.equal(view.querySelector(".gpr-thread-new textarea").value, "Draft");
+  assert.match(view.querySelector(".gpr-comment-error").textContent, /part of the diff/);
 });
 
 test("replying from a thread", async () => {
@@ -164,14 +164,14 @@ test("replying from a thread", async () => {
     { id: 7, inReplyTo: null, path: "app/pricing.ts", line: 4, side: "RIGHT", author: "alice", body: "Hm", createdAt: "2026-01-01T00:00:00Z" },
   ], true);
   const view = guideView(w, model);
-  view.querySelector(".gpt-reply").click();
+  view.querySelector(".gpr-reply").click();
   const area = view.querySelector('[data-thread="7"] textarea');
   area.value = "Agreed";
   area.dispatchEvent(new w.Event("input"));
-  view.querySelector('[data-thread="7"] .gpt-comment-submit').click();
+  view.querySelector('[data-thread="7"] .gpr-comment-submit').click();
   await tick();
   assert.deepEqual(plain(calls[0]), ["reply", 7, "Agreed"]);
-  assert.equal(view.querySelectorAll('[data-thread="7"] .gpt-comment').length, 2);
+  assert.equal(view.querySelectorAll('[data-thread="7"] .gpr-comment').length, 2);
 });
 
 test("without the helper: threads still show, writing points to Files changed", async () => {
@@ -180,11 +180,11 @@ test("without the helper: threads still show, writing points to Files changed", 
     { id: 7, inReplyTo: null, path: "app/pricing.ts", line: 4, side: "RIGHT", author: "alice", body: "Hm", url: "https://github.com/o/r/pull/7#discussion_r7", createdAt: "2026-01-01T00:00:00Z" },
   ], false);
   const view = guideView(w, model);
-  assert.equal(view.querySelector(".gpt-reply"), null);
-  assert.equal(view.querySelector('[data-thread="7"] a.gpt-button').textContent, "Reply on GitHub");
-  view.querySelector("tr.gpt-addition .gpt-add-comment").click();
-  assert.equal(view.querySelector(".gpt-thread-new textarea"), null);
-  assert.match(view.querySelector(".gpt-comment-note").textContent, /native\/install\.sh/);
+  assert.equal(view.querySelector(".gpr-reply"), null);
+  assert.equal(view.querySelector('[data-thread="7"] a.gpr-button').textContent, "Reply on GitHub");
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  assert.equal(view.querySelector(".gpr-thread-new textarea"), null);
+  assert.match(view.querySelector(".gpr-comment-note").textContent, /native\/install\.sh/);
 });
 
 test("helper: review-comment requests are validated before gh runs", () => {
@@ -208,6 +208,6 @@ test("helper: review-comment requests are validated before gh runs", () => {
     { repo: "o/r", number: "7a", type: "review-comments" },
   ];
   for (const message of bad) assert.throws(() => github.reviewArgs(message), undefined, JSON.stringify(message));
-  const trimmed = makeWindow().GPTGitHub.reviewComment({ id: 5, in_reply_to_id: 4, path: "a", line: 3, side: "LEFT", user: { login: "x" }, body: "b", body_html: "<p>b</p>", html_url: "u", created_at: "t", author_association: "OWNER" });
+  const trimmed = makeWindow().GuidedPRGitHub.reviewComment({ id: 5, in_reply_to_id: 4, path: "a", line: 3, side: "LEFT", user: { login: "x" }, body: "b", body_html: "<p>b</p>", html_url: "u", created_at: "t", author_association: "OWNER" });
   assert.deepEqual(plain(trimmed), { id: 5, inReplyTo: 4, path: "a", line: 3, side: "LEFT", author: "x", association: "OWNER", body: "b", bodyHtml: "<p>b</p>", url: "u", createdAt: "t" });
 });

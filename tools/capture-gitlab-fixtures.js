@@ -126,7 +126,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const write = (file, text) => { fs.writeFileSync(path.join(OUT, file), text); console.log("wrote", file, text.length, "bytes"); };
   for (const signedIn of [true, false]) {
-    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gpt-capture-"));
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-capture-"));
     const browser = await puppeteer.launch({
       browser: "firefox",
       executablePath: process.env.FIREFOX || "/usr/bin/firefox",
