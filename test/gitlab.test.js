@@ -250,7 +250,7 @@ for (const page of ["gitlab-overview-mr3.html", "gitlab-loggedout-mr3.html"]) {
     // The sticky copy opens a view like the real tab.
     mirrors[0].click();
     const view = await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
-    assert.equal(w.location.hash, "#gpr-guide");
+    assert.equal(w.location.hash, "#guide");
     assert.equal(doc.querySelector(".gpr-view").parentElement.id, "diff-notes-app");
     assert.ok(view.closest(".gpr-view").querySelectorAll(".gpr-line").length > 0);
     assert.ok(tabs[0].parentElement.classList.contains("active"));
@@ -271,8 +271,8 @@ for (const page of ["gitlab-overview-mr3.html", "gitlab-loggedout-mr3.html"]) {
   });
 }
 
-test("a tab click elsewhere drops the #gpr- hash GitLab carries to the new tab", async () => {
-  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#gpr-guide", { main: true });
+test("a tab click elsewhere drops the #guide hash GitLab carries to the new tab", async () => {
+  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#guide", { main: true });
   await until(() => doc.querySelector("#gpr-guide-panel"));
   const commits = G.nativeTabs(G.findTabNav(doc)).find((a) => /\/commits$/.test(a.getAttribute("href")));
   // GitLab's own tab script: switch the tab, keep the hash.
@@ -309,7 +309,7 @@ test("only notes that are posts count as live comments: diff and system notes ne
 });
 
 test("without GitLab support in the helper: no Generate button, line comments link to GitLab", async () => {
-  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#gpr-guide", { main: true });
+  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#guide", { main: true });
   assert.equal(G.helper, false);
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   assert.equal(doc.querySelector(".gpr-regenerate"), null);

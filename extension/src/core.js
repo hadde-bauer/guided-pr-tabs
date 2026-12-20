@@ -326,25 +326,71 @@
     return { guide: parseGuide(blocks, scheme), assets: parseAssets(blocks) };
   }
 
+  /* A post's short name in URLs (#guide-<name>): its comment's number
+     (issuecomment-123, note_123: "123"), or "description". */
+  function postSlug(post) {
+    if (post.isDescription) return "description";
+    var match = /(\d+)$/.exec(String(post.id || ""));
+    return match ? match[1] : String(post.id || "");
+  }
+
+  /* A tab's URL hash: #guide is the latest valid post, #guide-123 the one
+     in comment 123, #guide-description the one in the description.
+     Builds from before used #gpr-guide and #gpt-guide (legacy: true).
+     Returns { tab, version, legacy } or null; whether tab names a tab is
+     for the caller to check. */
+  function parseTabHash(hash) {
+    var match = /^#(gp[rt]-)?([a-z]+)(?:-(\d+|description))?$/.exec(String(hash || ""));
+    return match ? { tab: match[2], version: match[3] || null, legacy: !!match[1] } : null;
+  }
+
+  function tabHash(tab, version) {
+    return "#" + tab + (version ? "-" + version : "");
+  }
+
   /* posts: parsed posts in timeline order, each with trusted/order fields.
      Latest valid trusted version wins; a broken newer one keeps the last
-     good version visible and reports a warning. */
-  function selectVersion(posts, type) {
+     good version visible and reports a warning. version (a postSlug) asks
+     for one post instead: if it is not a valid post of this type, the
+     latest is shown and missing says why.
+     Returns { active, latest, superseded, warning (only while the latest
+     is shown), missing: { version, post (the broken one, or null) },
+     versions: [{ post, version, valid }] (every trusted post of the type,
+     oldest first) }. */
+  function selectVersion(posts, type, version) {
     var candidates = posts.filter(function (post) {
       return post[type] && post[type].present && post.trusted;
     });
+    var versions = candidates.map(function (post) {
+      return { post: post, version: postSlug(post), valid: !!post[type].valid };
+    });
     var valid = candidates.filter(function (post) { return post[type].valid; });
     // None usable: the newest broken one says why (for the empty state).
-    if (!valid.length) return { active: null, superseded: [], warning: candidates[candidates.length - 1] || null };
-    var active = valid[valid.length - 1];
+    if (!valid.length) {
+      return { active: null, latest: null, superseded: [], missing: null, versions: versions,
+        warning: candidates[candidates.length - 1] || null };
+    }
+    var latest = valid[valid.length - 1];
+    var active = latest;
+    var missing = null;
+    if (version) {
+      var hit = versions.filter(function (v) { return v.version === String(version); })[0];
+      if (hit && hit.valid) active = hit.post;
+      else missing = { version: String(version), post: hit ? hit.post : null };
+    }
     var warning = null;
-    candidates.forEach(function (post) {
-      if (post.order > active.order && !post[type].valid) warning = post;
-    });
+    if (active === latest) {
+      candidates.forEach(function (post) {
+        if (post.order > latest.order && !post[type].valid) warning = post;
+      });
+    }
     return {
       active: active,
-      superseded: valid.filter(function (post) { return post !== active; }),
+      latest: latest,
+      superseded: valid.filter(function (post) { return post !== latest; }),
       warning: warning,
+      missing: missing,
+      versions: versions,
     };
   }
 
@@ -782,6 +828,9 @@
     GITHUB_ANCHORS: GITHUB_ANCHORS,
     parsePost: parsePost,
     selectVersion: selectVersion,
+    postSlug: postSlug,
+    parseTabHash: parseTabHash,
+    tabHash: tabHash,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRCore;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -16,7 +16,8 @@ feature by feature.
 | --- | --- | --- |
 | Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ✅ |
 | Every page layout (GitHub: logged out, React, Overview preview; GitLab: signed in and out, the sticky tab bar, Rapid Diffs and the older Changes view) | ✅ | ⚠️ |
-| Links that open a tab (`#gpr-guide`, `#gpr-assets`), Back/Forward, reload | ✅ | ✅ |
+| Links that open a tab (`#guide`, `#assets`; older `#gpr-guide` links still work), Back/Forward, reload | ✅ | ✅ |
+| Every post on its own: `#guide-<comment number>` (`#guide-description`), a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ⚠️ |
 | Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ✅ |
 | Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ✅ |
 | Only trusted authors count (GitHub: author, owner, member, collaborator; GitLab: author, Developer and up); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ✅ |
@@ -111,7 +112,11 @@ there is a post, Review Guide offers **Generate Guide locally** (see below)
 and Review Assets shows how to post one; if the newest post is broken, the
 tab says why. Only posts
 whose GitHub badge is Author, Owner, Member, or Collaborator count,
-and the newest valid post wins per tab. See
+and the newest valid post wins per tab. Older posts stay readable: the
+tab's version menu switches between them, each placeholder's Open button
+opens its own post, and `#guide-<comment number>` (or `#assets-…`,
+`#guide-description`) links to one; `#guide` and `#assets` always mean the
+newest. See
 [sample/comments](sample/comments) for copy-paste drafts and
 [sample](sample) for the test material this project develops against.
 
@@ -254,8 +259,9 @@ deletes them afterwards.
 Content scripts load in manifest order; each module is a global
 (`GuidedPRCore`, `GuidedPRExt`, …) without a build step.
 
-- `core.js`: posts, diffs and Guide plans; no DOM and no platform (also
-  runs in Node).
+- `core.js`: posts, diffs and Guide plans, which post version a tab
+  shows and its URL hash (`#guide`, `#guide-123`); no DOM and no
+  platform (also runs in Node).
 - `ext.js`: what every module shares: the browser API, the local helper,
   DOM helpers, fetching, and the **platform registry**, with the adapter
   interface documented at its top.
@@ -267,7 +273,7 @@ Content scripts load in manifest order; each module is a global
   requests, its own anchor scheme for Guide links (core takes it from
   the adapter), the tabs in GitLab's tab bar and its sticky copy.
 - `tabs.js`: the **tab registry** and the views every tab shares (empty
-  state, message). `guide.js` and `assets.js` each register their tab
+  state, message, the version menu and its notices). `guide.js` and `assets.js` each register their tab
   (label, icon, count, empty state, render). **A new tab** is one module
   that registers here, plus its manifest line.
 - `comments.js` (review threads), `agent.js` (the Generate Guide dialog),

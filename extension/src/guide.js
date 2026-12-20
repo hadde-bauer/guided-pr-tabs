@@ -777,7 +777,8 @@
      files: Core.parseUnifiedDiff result for the PR.
      options: { pr, platform (adapter: links to Files changed, raw files),
                 headSha, baseSha, prKey, filesHref, actions,
-                comments (GuidedPRComments model: review threads, posting) } */
+                comments (GuidedPRComments model: review threads, posting),
+                versions (GuidedPRTabs.versionUi: picker and notices) } */
   function buildGuideView(doc, selection, files, options) {
     options = options || {};
     var guide = selection.active.guide;
@@ -1009,6 +1010,8 @@
       ctx.comments.load();
     }
     if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);
+    root.GuidedPRTabs.placeVersions(view, options.versions);
+    if (options.versions && options.versions.picker) disposers.push(options.versions.picker.gprDispose);
     // Called when the view goes away: listeners, ports.
     view.gprDispose = function () {
       disposers.splice(0).forEach(function (dispose) { dispose(); });
@@ -1056,6 +1059,7 @@
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
         actions: root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr) ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
+        versions: ctx.versions,
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);
@@ -1072,7 +1076,8 @@
     icon: "book",
     order: 10,
     noun: "Guide",
-    count: function (sel) { return sel.active ? sel.active.guide.blocks.length : 0; },
+    count: function (sel) { return sel.latest ? sel.latest.guide.blocks.length : 0; },
+    size: function (guide) { var n = guide.blocks ? guide.blocks.length : 0; return n + (n === 1 ? " block" : " blocks"); },
     describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
     empty: function (ctx) {
       var generate = !!root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr);

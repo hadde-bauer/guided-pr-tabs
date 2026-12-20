@@ -135,7 +135,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     const guideTab = await until(() => doc.querySelector('[data-gpr="guide"]'));
     guideTab.click();
     const view = await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
-    assert.equal(w.location.hash, "#gpr-guide");
+    assert.equal(w.location.hash, "#guide");
     assert.deepEqual(current(doc), ["guide"]);
     assert.ok(doc.querySelector(".gpr-view").closest('[class*="PageLayoutContent"], main'), "mounted in the content area");
     assert.ok(view.querySelectorAll(".gpr-line").length > 0, "diff lines");
@@ -172,23 +172,23 @@ for (const layout of Object.keys(LAYOUTS)) {
     assert.ok(!source.classList.contains("gpr-source-hidden"));
     Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Open Review Guide").click();
     await until(() => doc.querySelector("#gpr-guide-panel"));
-    assert.equal(w.location.hash, "#gpr-guide");
+    assert.equal(w.location.hash, "#guide-7876638099", "the placeholder opens its own version");
   });
 }
 
-test("a link from before the rename (#gpt-guide) opens the Guide and becomes #gpr-guide", async () => {
+test("a link from before the rename (#gpt-guide) opens the Guide and becomes #guide", async () => {
   const { w, doc } = load("overview");
   await until(() => doc.querySelector('[data-gpr="guide"]'));
   w.history.pushState(null, "", w.location.pathname + "#gpt-guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
-  assert.equal(w.location.hash, "#gpr-guide");
+  assert.equal(w.location.hash, "#guide");
 });
 
-test("a #gpr-guide link opens the Guide on load, and Back closes it again", async () => {
+test("a #guide link opens the Guide on load, and Back closes it again", async () => {
   const { w, doc } = load("overview");
   await until(() => doc.querySelector('[data-gpr="guide"]'));
-  w.history.pushState(null, "", w.location.pathname + "#gpr-guide");
+  w.history.pushState(null, "", w.location.pathname + "#guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   assert.deepEqual(current(doc), ["guide"]);
@@ -255,7 +255,7 @@ test("a PR without posts: both tabs counting 0, empty states with a way to get o
   assert.match(guide.textContent, /No Review Guide yet/);
   assert.match(guide.querySelector(".gpr-flash-warn").textContent, /latest Guide post by @hadde-bauer could not be used/);
   assert.equal(guide.querySelector(".gpr-regenerate").textContent, "Generate Guide locally");
-  assert.equal(w.location.hash, "#gpr-guide");
+  assert.equal(w.location.hash, "#guide");
   tabs[1].click();
   const assets = await until(() => doc.querySelector("#gpr-assets-panel .gpr-empty-state"));
   assert.match(assets.textContent, /No Review Assets yet/);
@@ -296,7 +296,7 @@ test("a regenerated Guide replaces the open one in place, also when GitHub's dat
   let lag = 1; // the first answer after posting still lacks the comment
   const { w, doc, calls } = load("overview", { port, comments: () => (posted && lag-- <= 0 ? COMMENTS.concat([fresh]) : COMMENTS) });
   await until(() => doc.querySelector('[data-gpr="guide"]'));
-  w.history.pushState(null, "", w.location.pathname + "#gpr-guide");
+  w.history.pushState(null, "", w.location.pathname + "#guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   const before = Array.from(doc.querySelectorAll("#gpr-guide-panel .gpr-outline-item"), (n) => n.textContent.trim());
@@ -308,6 +308,102 @@ test("a regenerated Guide replaces the open one in place, also when GitHub's dat
   listeners.forEach((fn) => fn({ type: "state", state: { status: "done", finishedAt: 1, commentUrl: fresh.url, warnings: [], blocks: 1 } }));
   await until(() => /Regenerated block/.test((doc.querySelector("#gpr-guide-panel .gpr-outline") || {}).textContent || ""), 8000);
   assert.ok(calls.filter((p) => p.endsWith("/issue_comments")).length >= requests + 2, "asked again after the lagging answer");
-  assert.equal(w.location.hash, "#gpr-guide", "still on the Guide");
+  assert.equal(w.location.hash, "#guide", "still on the Guide");
   assert.deepEqual(current(doc), ["guide"]);
+});
+
+// PR 9 with a second, newer Guide: comment 7876638099 becomes the older version.
+const NEWER = Object.assign({}, COMMENTS[0], {
+  id: "7900000001", createdAt: "2026-12-21T09:00:00+01:00", url: PR + "#issuecomment-7900000001",
+  body: "## Guide\n\n#### Newer block\n\nNew text.\n\n#### Another block\n\nMore.\n\n- [sample/app/checkout.css \u00b7 lines 20\u201330](" + PR + "/files)\n",
+});
+const BROKEN = Object.assign({}, COMMENTS[0], { id: "7900000002", createdAt: "2026-12-22T09:00:00+01:00", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
+
+const outline = (doc) => (doc.querySelector("#gpr-guide-panel .gpr-outline") || {}).textContent || "";
+const notice = (doc) => { const n = doc.querySelector("#gpr-guide-panel .gpr-version-notice"); return n ? n.textContent : null; };
+
+test("versions: #guide is the latest, #guide-<comment> an older one with a notice; the menu and the tab switch back", async () => {
+  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER]) });
+  const tab = await until(() => doc.querySelector('[data-gpr="guide"]'));
+  assert.equal(tab.getAttribute("href"), "/hadde-bauer/guided-pr-tabs/pull/9#guide");
+  assert.equal(tab.querySelector(".gpr-counter").textContent, "2", "the latest Guide's blocks");
+  w.history.pushState(null, "", w.location.pathname + "#guide-7876638099");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /Confirm button colour/.test(outline(doc)));
+  assert.match(notice(doc), /viewing an older Guide post \(version 1 of 2, by @hadde-bauer/);
+  assert.deepEqual(current(doc), ["guide"]);
+  assert.equal(tab.querySelector(".gpr-counter").textContent, "2", "the counter stays on the latest");
+  const picker = doc.querySelector("#gpr-guide-panel .gpr-toolbar-title .gpr-version-button");
+  assert.equal(picker.textContent, "Version 1 of 2");
+  picker.click();
+  const items = Array.from(doc.querySelectorAll(".gpr-version-item"));
+  assert.deepEqual(items.map((i) => i.getAttribute("data-gpr-version")), ["7900000001", "7876638099"], "newest first");
+  assert.deepEqual(items.map((i) => i.getAttribute("aria-checked")), ["false", "true"]);
+  assert.match(items[0].textContent, /Version 2Latest/);
+  assert.equal(items[0].getAttribute("href"), "/hadde-bauer/guided-pr-tabs/pull/9#guide");
+  assert.equal(items[1].getAttribute("href"), "/hadde-bauer/guided-pr-tabs/pull/9#guide-7876638099");
+  items[0].click();
+  await until(() => /Newer block/.test(outline(doc)));
+  assert.equal(w.location.hash, "#guide");
+  assert.equal(notice(doc), null);
+  assert.equal(doc.querySelector(".gpr-version-button").textContent, "Version 2 of 2 (latest)");
+  // Back: the older version again; the tab: the latest again.
+  w.history.back();
+  await until(() => /Confirm button colour/.test(outline(doc)));
+  assert.equal(w.location.hash, "#guide-7876638099");
+  tab.click();
+  await until(() => /Newer block/.test(outline(doc)));
+  assert.equal(w.location.hash, "#guide");
+  // The notice's Show latest does the same.
+  w.history.pushState(null, "", w.location.pathname + "#guide-7876638099");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => notice(doc));
+  Array.from(doc.querySelectorAll(".gpr-version-notice button")).find((b) => b.textContent === "Show latest").click();
+  await until(() => /Newer block/.test(outline(doc)) && !notice(doc));
+  assert.equal(w.location.hash, "#guide");
+});
+
+test("versions: each placeholder opens its own version", async () => {
+  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER]) });
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
+  // Only comments the page shows get placeholders: the fixture page has the older one.
+  const holder = await until(() => doc.querySelector("#gpr-ph-issuecomment-7876638099"));
+  holder.querySelector('[data-gpr-open="guide"]').click();
+  await until(() => /Confirm button colour/.test(outline(doc)));
+  assert.equal(w.location.hash, "#guide-7876638099");
+  assert.match(notice(doc), /older Guide post/);
+  holder.querySelector('[data-gpr-open="assets"]').click();
+  await until(() => doc.querySelector("#gpr-assets-panel"));
+  assert.equal(w.location.hash, "#assets-7876638099");
+  assert.equal(doc.querySelector("#gpr-assets-panel .gpr-version-notice"), null, "the only Assets post is the latest");
+  assert.equal(doc.querySelector("#gpr-assets-panel .gpr-version-button"), null, "no menu for a single version");
+});
+
+test("versions: a missing or broken comment shows the latest with a notice; old #gpr- links keep their version", async () => {
+  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
+  w.history.pushState(null, "", w.location.pathname + "#guide-123");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => notice(doc));
+  assert.match(notice(doc), /There is no Guide post in comment 123 on this pull request, so the latest version is shown/);
+  assert.match(outline(doc), /Newer block/);
+  w.history.pushState(null, "", w.location.pathname + "#guide-7900000002");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /could not be read/.test(notice(doc) || ""));
+  assert.match(notice(doc), /The Guide post in comment 7900000002 could not be read/);
+  // The broken one is listed, greyed out and not a link.
+  doc.querySelector(".gpr-version-button").click();
+  const broken = doc.querySelector('.gpr-version-item[data-gpr-version="7900000002"]');
+  assert.equal(broken.tagName, "SPAN");
+  assert.equal(broken.getAttribute("aria-disabled"), "true");
+  // On the latest, the newer broken one is the usual warning.
+  w.history.pushState(null, "", w.location.pathname + "#gpr-guide-7876638099");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /Confirm button colour/.test(outline(doc)));
+  assert.equal(w.location.hash, "#guide-7876638099");
+  assert.equal(doc.querySelectorAll("#gpr-guide-panel .gpr-flash-warn").length, 1, "only the older-version notice");
+  w.history.pushState(null, "", w.location.pathname + "#guide");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /Newer block/.test(outline(doc)));
+  assert.match(doc.querySelector("#gpr-guide-panel .gpr-flash-warn").textContent, /A newer Guide by @hadde-bauer could not be read/);
 });
