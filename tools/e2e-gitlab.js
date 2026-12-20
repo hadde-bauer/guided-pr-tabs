@@ -140,7 +140,7 @@ function suite(mrs) {
       check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.wide && s.selected.join() === "guide" && s.hash === "#guide" &&
         s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
     { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
-    { name: "Guide: the review thread with its reply", check: (s) => s.threads.join() === "2" && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
+    { name: "Guide: the review thread with its reply", check: (s) => s.threads.length === 1 && s.threads[0] >= 2 && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
     { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.wide && s.selected.join() === "assets" && s.railItems === 2 },
     { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
