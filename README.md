@@ -154,11 +154,13 @@ Then open a pull request — PR #1 of this repository is the live demo.
 Chromium works too for development: “Load unpacked” with the
 `extension/` folder.
 
-GitLab: the manifest lists gitlab.com and `http://127.0.0.1` (the local
-test instance from [tools/gitlab-local](tools/gitlab-local/README.md)).
-For another self-hosted GitLab, add its origin to `host_permissions`,
-`content_scripts.matches` and `web_accessible_resources.matches` (match
-patterns take no port).
+GitLab: the manifest lists gitlab.com. For a self-hosted GitLab, add
+its origin to `host_permissions`, `content_scripts.matches` and
+`web_accessible_resources.matches` (match patterns take no port). The
+local test instance from [tools/gitlab-local](tools/gitlab-local/README.md)
+is not in the released manifest: `npm run dev` adds `http://127.0.0.1/*`
+to its copy of the extension (`GPR_DEV_HOSTS`, see
+`tools/dev-manifest.js`).
 
 ## Regenerate a Guide with a local agent
 

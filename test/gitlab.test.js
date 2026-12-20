@@ -90,8 +90,14 @@ test("anchors: Rapid Diffs and older links name the file, the link text the line
   const one = ref("pricing.ts", URL_MR + "/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_13");
   assert.deepEqual([one.start, one.end, one.side], [13, 13, "old"]);
   const sha = crypto.createHash("sha1").update("sample/app/pricing.ts").digest("hex");
+  // The older view's ids name both counters, also for deletions: no side,
+  // so the link text gives the range.
   const classic = ref("pricing.ts", URL_MR + "/diffs#" + sha + "_13_13");
-  assert.deepEqual([classic.anchor, classic.start, classic.side], [sha, 13, "new"]);
+  assert.deepEqual([classic.anchor, classic.wholeFile], [sha, true]);
+  const classicText = ref("pricing.ts · line 13", URL_MR + "/diffs#" + sha + "_13_14");
+  assert.deepEqual([classicText.anchor, classicText.start, classicText.side], [sha, 13, "new"]);
+  const deleted = ref("pricing.ts", URL_MR + "/diffs#" + sha + "_13_");
+  assert.deepEqual([deleted.start, deleted.side], [13, "old"]);
   const whole = ref("pricing.ts", URL_MR + "/diffs?file_path=sample%2Fapp%2Fpricing.ts");
   assert.equal(whole.wholeFile, true);
   // Text only, like on GitHub; prose links are no refs.
@@ -261,4 +267,48 @@ test("re-rendered tab lists get the tabs back, once (the sticky copy too)", asyn
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(doc.querySelectorAll(".merge-request-tabs-container .gpr-tab-item").length, 2);
   assert.equal(doc.querySelectorAll(".issue-sticky-header .gpr-tab-item").length, 2);
+  // The mirror made before still opens the view, through the new tab.
+  doc.querySelector('.gpr-tab-mirror[data-gpr-mirror="guide"]').click();
+  await until(() => doc.querySelector("#gpr-guide-panel"));
+  assert.ok(doc.querySelector('.merge-request-tabs-container .gpr-tab[data-gpr="guide"]').parentElement.classList.contains("active"));
+});
+
+test("only notes that are posts count as live comments: diff and system notes never trigger a reload", async () => {
+  const { doc, G, calls } = load("gitlab-overview-mr3.html", URL_MR, { main: true });
+  await until(() => doc.querySelectorAll(".gpr-placeholder").length === 2);
+  assert.deepEqual(plain(G.liveCommentIds(doc)), ["note_2", "note_3"]);
+  const fetches = () => calls.filter((c) => c.includes("discussions.json")).length;
+  const before = fetches();
+  doc.querySelector("#note_4").parentElement.appendChild(doc.createElement("div"));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(fetches(), before);
+});
+
+test("without GitLab support in the helper: no Generate button, line comments link to GitLab", async () => {
+  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#gpr-guide", { main: true });
+  assert.equal(G.helper, false);
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(doc.querySelector(".gpr-regenerate"), null);
+  doc.querySelector(".gpr-view .gpr-add-comment").click();
+  const note = await until(() => doc.querySelector(".gpr-thread-new .gpr-comment-note"));
+  assert.match(note.textContent, /not available on GitLab yet: comment in Changes\./);
+  assert.equal(doc.querySelector(".gpr-thread-new textarea"), null);
+  const reply = await until(() => Array.from(doc.querySelectorAll(".gpr-view a.gpr-button")).find((a) => /Reply on GitLab/.test(a.textContent)));
+  assert.match(reply.href, /#note_4$/);
+  assert.equal(w.GuidedPRExt.helperServes({ platform: "github" }), true);
+});
+
+test("an upload that /-/project/<id>/uploads does not serve is tried at /<project>/uploads", () => {
+  const { w, doc, G } = load();
+  const post = G.collectPosts(G.prData(MR), { pr: G.parsePrUrl(w.location), discussions: DISCUSSIONS })
+    .find((p) => p.assets && p.assets.assets.length);
+  const src = post.assets.assets[0].src;
+  assert.match(src, /\/-\/project\/1\/uploads\//);
+  const img = doc.createElement("img");
+  img.setAttribute("src", src);
+  doc.body.appendChild(img);
+  img.dispatchEvent(new w.Event("error"));
+  assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
+  img.dispatchEvent(new w.Event("error"));
+  assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
 });

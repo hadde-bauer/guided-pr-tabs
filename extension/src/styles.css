@@ -544,6 +544,8 @@
 .gpr-brand .gpr-brand-on-dark { display: none; }
 html[data-color-mode="dark"] .gpr-brand .gpr-brand-on-dark { display: inline; }
 html[data-color-mode="dark"] .gpr-brand .gpr-brand-on-light { display: none; }
+html.gpr-on-gitlab.gl-dark .gpr-brand .gpr-brand-on-dark { display: inline; }
+html.gpr-on-gitlab.gl-dark .gpr-brand .gpr-brand-on-light { display: none; }
 @media (prefers-color-scheme: dark) {
   html[data-color-mode="auto"] .gpr-brand .gpr-brand-on-dark { display: inline; }
   html[data-color-mode="auto"] .gpr-brand .gpr-brand-on-light { display: none; }
@@ -558,12 +560,14 @@ html.gpr-on-gitlab {
   --fgColor-success: var(--gl-text-color-success);
   --fgColor-attention: var(--gl-text-color-warning);
   --fgColor-accent: var(--gl-text-color-link);
-  --fgColor-onEmphasis: var(--gl-text-color-default);
+  /* Text on an emphasis background ("+" buttons, the expand hover):
+     GitLab's confirm-button pair, light on blue, dark on light blue. */
+  --fgColor-onEmphasis: var(--gl-button-confirm-primary-foreground-color-default);
   --bgColor-default: var(--gl-background-color-default);
   --bgColor-muted: var(--gl-background-color-subtle);
   --bgColor-neutral-muted: var(--gl-status-neutral-background-color);
   --bgColor-accent-muted: var(--gl-feedback-info-background-color);
-  --bgColor-accent-emphasis: var(--gl-feedback-info-border-color);
+  --bgColor-accent-emphasis: var(--gl-button-confirm-primary-background-color-default);
   --bgColor-attention-muted: var(--gl-feedback-warning-background-color);
   --bgColor-danger-muted: var(--gl-feedback-danger-background-color);
   --bgColor-success-emphasis: var(--gl-color-green-500);

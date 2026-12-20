@@ -29,10 +29,14 @@ function client(baseUrl, token) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
-    const data = text ? JSON.parse(text) : null;
     if (res.status === 404 && method === 'GET') return null;
+    // Errors first: a 502 while GitLab starts is an HTML page, not JSON.
     if (!res.ok) throw new Error(`${method} ${route} -> ${res.status}: ${text.slice(0, 300)}`);
-    return data;
+    try {
+      return text ? JSON.parse(text) : null;
+    } catch (e) {
+      throw new Error(`${method} ${route} -> ${res.status}: not JSON: ${text.slice(0, 300)}`);
+    }
   };
 }
 

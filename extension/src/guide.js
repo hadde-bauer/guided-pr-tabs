@@ -184,8 +184,10 @@
   /* Without the local helper: how to comment instead. */
   function helperNote(doc, ctx, file, target) {
     var note = el(doc, "div", "gpr-comment-note");
-    note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your " +
-      (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or "));
+    var served = !ctx.platform || ctx.platform.helper !== false;
+    note.appendChild(doc.createTextNode(served ? "Commenting from the Guide uses the local helper and your " +
+      (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or " :
+      "Commenting from the Guide is not available on " + root.GuidedPRExt.term("site") + " yet: "));
     var link = el(doc, "a", null, "comment in " + root.GuidedPRExt.term("files"));
     link.href = ctx.fileLink(file, target.side, target.line) || "#";
     note.appendChild(link);
@@ -1052,7 +1054,7 @@
         baseSha: ctx.refs.baseSha,
         prKey: ctx.pr.key,
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
-        actions: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
+        actions: root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr) ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
@@ -1073,12 +1075,13 @@
     count: function (sel) { return sel.active ? sel.active.guide.blocks.length : 0; },
     describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
     empty: function (ctx) {
+      var generate = !!root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr);
       return {
         title: "No Review Guide yet",
         text: "A Review Guide walks through this " + root.GuidedPRExt.term("pr") + "\u2019s changes in meaningful blocks, each explained and shown " +
-          "with its part of the diff. Generate one with an agent CLI on your computer.",
-        action: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
-        hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in " + root.GuidedPRExt.term("files") + ".",
+          "with its part of the diff." + (generate ? " Generate one with an agent CLI on your computer." : ""),
+        action: generate ? root.GuidedPRAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
+        hint: (generate ? "Or post" : "Post") + " a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in " + root.GuidedPRExt.term("files") + ".",
       };
     },
     render: render,

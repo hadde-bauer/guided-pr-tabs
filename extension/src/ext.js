@@ -163,7 +163,10 @@
         if (!reply || reply.requestId !== id || done) return;
         done = true;
         try { port.disconnect(); } catch (e) {}
-        if (reply.type === "unavailable") reject(Object.assign(new Error(reply.message), { unavailable: true }));
+        // An older helper without this platform counts as no helper.
+        if (reply.type === "unavailable" || (reply.type === "error" && /^Unknown platform\b/.test(reply.message || ""))) {
+          reject(Object.assign(new Error(reply.message), { unavailable: true }));
+        }
         else if (reply.type === "error") reject(new Error(reply.message || "The local helper failed."));
         else resolve(reply);
       });
@@ -175,6 +178,13 @@
   }
 
   /* What the helper needs to find a PR: its platform, project and number. */
+  /* Whether the local helper serves the PR's platform (adapter field
+     helper: false while it does not). */
+  function helperServes(pr) {
+    var platform = platformOf(pr);
+    return !!platform && platform.helper !== false;
+  }
+
   function helperTarget(pr) {
     return { platform: pr.platform, repo: pr.project, number: pr.number };
   }
@@ -194,6 +204,7 @@
     connectHelper: connectHelper,
     askHelper: askHelper,
     helperTarget: helperTarget,
+    helperServes: helperServes,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRExt;
 })(typeof window !== "undefined" ? window : globalThis);

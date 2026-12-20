@@ -29,6 +29,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const puppeteer = require("puppeteer-core");
+const { addDevHosts } = require("./dev-manifest.js");
 
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
@@ -46,6 +47,8 @@ const RELOAD_DELAY_MS = 400;
 function copyExtension() {
   fs.rmSync(COPY, { recursive: true, force: true });
   fs.cpSync(SOURCE, COPY, { recursive: true });
+  // The local GitLab is a development host only (tools/dev-manifest.js).
+  addDevHosts(COPY);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

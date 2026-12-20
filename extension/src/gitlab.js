@@ -65,7 +65,9 @@
       if (rapid) {
         var n = parseInt(rapid[3], 10);
         range = { start: n, end: n, side: rapid[2] ? "new" : "old" };
-      } else if (classic && (classic[2] || classic[3])) {
+      } else if (classic && (classic[2] || classic[3]) && !(classic[2] && classic[3])) {
+        // Only one counter: the side is known. Both (the usual case, also
+        // for deletions) do not tell the side: the link text gives the range.
         var line = parseInt(classic[3] || classic[2], 10);
         range = { start: line, end: line, side: classic[3] ? "new" : "old" };
       }
@@ -88,9 +90,30 @@
      project, and serves them at /-/project/<id>/uploads/… (older
      versions: /<project>/uploads/…): make them absolute so the Assets tab
      loads them. */
+  var uploadFallbacks = {};
   function uploadUrl(where, src) {
     if (!/^\/uploads\/[0-9a-f]+\//.test(src)) return src;
-    return root.location.origin + (where.projectId ? "/-/project/" + where.projectId : "/" + where.project) + src;
+    var legacy = root.location.origin + "/" + where.project + src;
+    if (!where.projectId) return legacy;
+    var url = root.location.origin + "/-/project/" + where.projectId + src;
+    uploadFallbacks[url] = legacy;
+    watchUploadErrors(root.document);
+    return url;
+  }
+  /* An upload that does not load from /-/project/<id>/uploads (older
+     self-hosted GitLab) is tried once more at /<project>/uploads. */
+  function watchUploadErrors(doc) {
+    if (!doc || doc.gprUploadFallback) return;
+    doc.gprUploadFallback = true;
+    doc.addEventListener("error", function (event) {
+      var node = event.target;
+      var src = node && node.getAttribute && node.getAttribute("src");
+      var legacy = src && uploadFallbacks[new URL(src, root.location.href).href];
+      if (!legacy || node.getAttribute("data-gpr-upload-fallback")) return;
+      node.setAttribute("data-gpr-upload-fallback", "1");
+      node.setAttribute("src", legacy);
+      if (node.parentElement && node.parentElement.tagName === "VIDEO") node.parentElement.load();
+    }, true);
   }
 
   function makePost(where, fields, markdown) {
@@ -192,12 +215,20 @@
 
   /* Overview comments: every note of a discussion that is not on a diff
      line (those are review threads), no system notes. */
+  // Notes the page shows that are no posts (system notes, notes in diff
+  // threads): liveCommentIds leaves them out, so they never look new.
+  var notPosts = {};
+
   function overviewNotes(discussions) {
     var out = [];
     (discussions || []).forEach(function (d) {
       var notes = (d && d.notes) || [];
-      if (!notes.length || notes[0].type === "DiffNote" || notes[0].position) return;
-      notes.forEach(function (n) { if (n && !n.system && typeof n.note === "string") out.push(n); });
+      var diffThread = notes.length && (notes[0].type === "DiffNote" || notes[0].position);
+      notes.forEach(function (n) {
+        if (!n) return;
+        if (!diffThread && !n.system && typeof n.note === "string") out.push(n);
+        else if (n.id != null) notPosts["note_" + n.id] = true;
+      });
     });
     return out;
   }
@@ -306,7 +337,7 @@
   /* Overview comment ids the page shows. */
   function liveCommentIds(doc) {
     return Array.prototype.map.call(doc.querySelectorAll('#notes li[id^="note_"], #notes [id^="note_"].note'), function (node) { return node.id; })
-      .filter(function (id, i, all) { return /^note_\d+$/.test(id) && all.indexOf(id) === i; });
+      .filter(function (id, i, all) { return /^note_\d+$/.test(id) && all.indexOf(id) === i && !notPosts[id]; });
   }
 
   function postIdOf(url) {
@@ -373,10 +404,14 @@
       mirror.classList.add("gpr-tab-mirror");
       mirror.removeAttribute("data-gpr");
       mirror.setAttribute("data-gpr-mirror", id);
+      // The tab of this moment: GitLab may have rebuilt the main list
+      // since the mirror was made.
       mirror.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
-        if (tab.isConnected) tab.click();
+        var nav = findTabNav(mirror.ownerDocument);
+        var current = nav && nav.querySelector('[data-gpr="' + id + '"]');
+        if (current) current.click();
       });
       sticky.appendChild(item);
     }
@@ -585,6 +620,9 @@
     cli: "glab",
     terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
     anchors: ANCHORS,
+    // The local helper has no GitLab support yet: no Generate Guide, and
+    // line comments and replies link to GitLab.
+    helper: false,
     parsePrUrl: parsePrUrl,
     fetchPr: fetchPr,
     fetchComments: fetchComments,

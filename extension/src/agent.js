@@ -46,11 +46,17 @@
 
   /* ---------- progress: steps and the agent's current action ---------- */
 
-  var STEP_LABELS = {
-    start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the " + root.GuidedPRExt.term("pr"),
-    read: "Read the " + root.GuidedPRExt.term("pr"), agent: "Write the Guide", validate: "Check that every line has a block",
-    retry: "Place the leftover lines", post: "Post the comment",
-  };
+  /* Built when shown: after soft navigation the page may be another
+     platform's. */
+  function stepLabel(id) {
+    var term = root.GuidedPRExt.term;
+    var labels = {
+      start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the " + term("pr"),
+      read: "Read the " + term("pr"), agent: "Write the Guide", validate: "Check that every line has a block",
+      retry: "Place the leftover lines", post: "Post the comment",
+    };
+    return labels[id] || id;
+  }
   function seconds(ms) {
     var s = Math.max(0, Math.round(ms / 1000));
     return s < 60 ? s + " s" : elapsed(ms);
@@ -70,7 +76,7 @@
       var mark = el(doc, "span", "gpr-step-mark", kind === "failed" ? "\u2715" : kind === "done" ? "\u2713" : "");
       if (kind === "running") mark.appendChild(spinner(doc));
       item.appendChild(mark);
-      item.appendChild(el(doc, "span", "gpr-step-label", STEP_LABELS[step.id] || step.id));
+      item.appendChild(el(doc, "span", "gpr-step-label", stepLabel(step.id)));
       var time = el(doc, "span", "gpr-step-time", step.endedAt ? seconds(step.endedAt - step.startedAt) : "");
       if (!step.endedAt) time.dataset.since = String(step.startedAt);
       item.appendChild(time);
