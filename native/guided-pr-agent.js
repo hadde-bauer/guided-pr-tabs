@@ -564,7 +564,8 @@ async function reviewComments(message) {
     return Object.assign(result, { viewer: viewer || null });
   }
   let viewer;
-  try { viewer = await who(); } catch (e) { throw new Error(platform.cli + " could not say which user it is signed in as."); }
+  try { viewer = await who(); } catch (e) { viewer = null; }
+  if (!viewer) throw new Error(platform.cli + " could not say which user it is signed in as.");
   if (viewer.toLowerCase() !== request.asUser.toLowerCase()) {
     throw new Error(platform.cli + " is signed in as @" + viewer + ", but this page as @" + request.asUser + ": sign in as the same user to comment.");
   }

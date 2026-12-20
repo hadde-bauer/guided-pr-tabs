@@ -805,6 +805,7 @@
     var fileCache = {};
     var platform = options.platform || null;
     var highlights = null; // the platform's highlighted diff lines, once loaded
+    var parsed = {}; // their parsed lines (fragments, or null: text differs)
     var ctx = {
       headSha: options.headSha,
       baseSha: options.baseSha,
@@ -818,10 +819,14 @@
       highlight: function (path, row) {
         if (!highlights || row.expanded || row.kind === "hunk") return null;
         var side = row.kind === "deletion" ? "old" : "new";
-        var html = highlights[path] && highlights[path][side][side === "old" ? row.oldLine : row.newLine];
-        if (html == null) return null;
-        var fragment = root.GuidedPRExt.highlightedLine(doc, html);
-        return fragment.textContent === row.text ? fragment : null;
+        var number = side === "old" ? row.oldLine : row.newLine;
+        var key = path + "\n" + side + "\n" + number;
+        if (!(key in parsed)) {
+          var html = highlights[path] && highlights[path][side][number];
+          var fragment = html == null ? null : root.GuidedPRExt.highlightedLine(doc, html, row.text);
+          parsed[key] = fragment && fragment.textContent === row.text ? fragment : null;
+        }
+        return parsed[key] ? parsed[key].cloneNode(true) : null;
       },
       // A line in Files changed (side LEFT/RIGHT; no line: the file).
       fileLink: function (file, side, line) {

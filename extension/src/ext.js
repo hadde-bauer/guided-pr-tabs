@@ -127,7 +127,9 @@
      a fragment of doc: only spans and their class names, and text; any
      other element gives just its text. The leading +/-/space sign and the
      line break GitLab adds are dropped; a span.line wrapper is unwrapped. */
-  function highlightedLine(doc, html) {
+  /* text: the diff line's text; a leading +, - or space is the line's
+     sign only when the HTML's text is one longer than it. */
+  function highlightedLine(doc, html, text) {
     var body = new DOMParser().parseFromString(String(html || ""), "text/html").body;
     var line = body.querySelector("span.line");
     var source = line ? line.childNodes : body.childNodes;
@@ -145,8 +147,9 @@
       Array.prototype.forEach.call(node.childNodes, function (child) { copy(child, target); });
     }
     Array.prototype.forEach.call(source, function (node) { copy(node, out); });
-    if (!line && out.firstChild && out.firstChild.nodeType === 3) out.firstChild.nodeValue = out.firstChild.nodeValue.replace(/^[+\- ]/, "");
     if (out.lastChild && out.lastChild.nodeType === 3) out.lastChild.nodeValue = out.lastChild.nodeValue.replace(/\r?\n$/, "");
+    var signed = text == null || out.textContent.length === String(text).length + 1;
+    if (!line && signed && out.firstChild && out.firstChild.nodeType === 3) out.firstChild.nodeValue = out.firstChild.nodeValue.replace(/^[+\- ]/, "");
     return out;
   }
 

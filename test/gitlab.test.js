@@ -207,6 +207,7 @@ test("a note's avatar: https or same-origin paths only", () => {
   const avatar = (url) => G.reviewComment({ id: 1, author: { username: "a", name: "A", avatar_url: url } }).avatarUrl;
   assert.equal(avatar("/uploads/-/system/user/avatar/2/a.png"), "http://127.0.0.1:8929/uploads/-/system/user/avatar/2/a.png");
   assert.equal(avatar("https://www.gravatar.com/avatar/x"), "https://www.gravatar.com/avatar/x");
+  assert.equal(avatar("http://127.0.0.1:8929/uploads/a.png"), "http://127.0.0.1:8929/uploads/a.png", "self-managed over http: its own origin");
   for (const bad of ["javascript:alert(1)", "http://evil.example/a.png", "//evil.example/a.png", "data:image/png;base64,x", ""]) assert.equal(avatar(bad), null, bad);
 });
 
@@ -222,6 +223,14 @@ test("GitLab's highlighted diff lines: spans and classes only, sign and wrapper 
   assert.equal(frag(' <span class="line"><img src=x onerror=alert(1)><a href="javascript:x">t</a><span class="k" onclick="x" style="color:red">if</span><script>x()</script></span>'),
     't<span class="k">if</span>x()');
   assert.equal(frag("-plain text\n"), "plain text");
+  // A sign only when the HTML has one character more than the line.
+  const line = (html, text) => {
+    const box = w.document.createElement("div");
+    box.appendChild(w.GuidedPRExt.highlightedLine(w.document, html, text));
+    return box.textContent;
+  };
+  assert.equal(line("+ x = 1", " x = 1"), " x = 1");
+  assert.equal(line("- x", "- x"), "- x", "a line that starts with - and has no sign");
   assert.equal(frag('<span class="a&quot;b ok">x</span>'), '<span class="ok">x</span>');
 });
 

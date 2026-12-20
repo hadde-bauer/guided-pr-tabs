@@ -599,6 +599,16 @@
     });
   }
 
+  /* A note author's avatar: https, the page's own origin (self-managed
+     GitLab over http too), or a path on it; nothing else. */
+  function avatarUrl(url) {
+    url = String(url || "");
+    if (/^\/[^/]/.test(url)) return root.location.origin + url;
+    if (/^https:\/\//.test(url)) return url;
+    if (url.indexOf(root.location.origin + "/") === 0) return url;
+    return null;
+  }
+
   /* Who the page is signed in as: GitLab's page data (gon, an inline
      script on every page) names the signed-in user and leaves it out when
      signed out. Without it, the API answers for the session (401 signed
@@ -634,8 +644,7 @@
       association: n.human_access ? String(n.human_access).toUpperCase() : null,
       // As GitLab shows a note: name, avatar, and its Author / role badges.
       authorName: (n.author && n.author.name) || null,
-      avatarUrl: n.author && /^https:\/\//.test(String(n.author.avatar_url || "")) ? n.author.avatar_url
-        : (n.author && /^\/[^/]/.test(String(n.author.avatar_url || "")) ? root.location.origin + n.author.avatar_url : null),
+      avatarUrl: avatarUrl(n.author && n.author.avatar_url),
       badges: [n.is_noteable_author ? "Author" : null, n.human_access || null].filter(Boolean),
       body: typeof n.note === "string" ? n.note : (n.body || ""),
       bodyHtml: n.note_html || n.body_html || null,

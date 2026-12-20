@@ -261,3 +261,55 @@ test("the comments model: posting only as the page's user", async () => {
   model.helper = false;
   assert.equal(model.posting().reason, "helper");
 });
+
+/* A GitLab-like platform: threads from the page, posts through the helper. */
+function pagePlatform(w, reads, user) {
+  return Object.assign({}, w.GuidedPRGitHub, {
+    readsPageComments: true,
+    pageUser: () => user,
+    reviewComments: () => reads.shift() || Promise.resolve([]),
+    reviewComment: (c) => c,
+  });
+}
+const note = (id, body) => ({ id, inReplyTo: null, path: "app/pricing.ts", line: 4, side: "RIGHT", author: "octocat", body });
+
+test("the comments model: the + stays offered until the page's user is known; posts wait for it", async () => {
+  const w = makeWindow();
+  let signedIn;
+  const user = new Promise((r) => { signedIn = r; });
+  const sent = [];
+  w.GuidedPRExt.askHelper = (m) => {
+    sent.push(m);
+    return m.type === "review-comments" ? Promise.resolve({ comments: [], viewer: "octocat" }) : Promise.resolve({ comment: note(5, m.body) });
+  };
+  const model = w.GuidedPRComments.create(w.GuidedPRGitHub.parsePrUrl(w.location), { platform: pagePlatform(w, [], user) });
+  model.load();
+  await tick();
+  assert.equal(model.posting().ok, true, "not known yet: offered");
+  const posting = model.reply(1, "ok");
+  await tick();
+  assert.equal(sent.filter((m) => m.type === "reply").length, 0, "the post waits for the page's user");
+  signedIn("octocat");
+  await posting;
+  assert.equal(sent.find((m) => m.type === "reply").asUser, "octocat");
+});
+
+test("the comments model: a lagging read of the page keeps what was posted, and nothing twice", async () => {
+  const w = makeWindow();
+  let lagging;
+  const reads = [Promise.resolve([note(1, "first")]), new Promise((r) => { lagging = r; })];
+  w.GuidedPRExt.askHelper = (m) => (m.type === "review-comments" ? Promise.resolve({ comments: [], viewer: "octocat" })
+    : Promise.resolve({ comment: note(2, m.body) }));
+  const model = w.GuidedPRComments.create(w.GuidedPRGitHub.parsePrUrl(w.location), { platform: pagePlatform(w, reads, Promise.resolve("octocat")) });
+  await model.load();
+  await model.reply(1, "second");
+  const bodies = () => plain(model.threads.list.flatMap((t) => [t.root].concat(t.replies)).map((c) => c.body));
+  assert.deepEqual(bodies(), ["first", "second"]);
+  lagging([note(1, "first")]); // a replica without the new note yet
+  await tick();
+  assert.deepEqual(bodies(), ["first", "second"], "the posted note stays");
+  reads.push(Promise.resolve([note(1, "first"), note(2, "second")]));
+  await model.reply(1, "second"); // the helper answers with id 2 again: no duplicate
+  await tick();
+  assert.deepEqual(bodies(), ["first", "second"]);
+});
