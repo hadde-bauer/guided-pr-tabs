@@ -252,3 +252,13 @@ test("a tab click elsewhere drops the #gpt- hash GitLab carries to the new tab",
   assert.equal(doc.querySelector(".gpt-view"), null);
   assert.ok(commits.parentElement.classList.contains("active"));
 });
+
+test("re-rendered tab lists get the tabs back, once (the sticky copy too)", async () => {
+  const { doc } = load("gitlab-overview-mr3.html", URL_MR, { main: true });
+  await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab-mirror").length === 2);
+  doc.querySelectorAll(".gpt-tab-item").forEach((li) => li.remove());
+  await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab-mirror").length === 2);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(doc.querySelectorAll(".merge-request-tabs-container .gpt-tab-item").length, 2);
+  assert.equal(doc.querySelectorAll(".issue-sticky-header .gpt-tab-item").length, 2);
+});
