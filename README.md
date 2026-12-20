@@ -172,8 +172,9 @@ Chromium works too for development: “Load unpacked” with the
 GitLab: gitlab.com works as is. For a self-managed GitLab, open the
 add-on's settings (`about:addons` › Guided PR Tabs › Preferences), enter
 its address (`https://gitlab.example.com`) and click **Add**; Firefox
-asks for access to the host. Access covers every port of a host
-(Firefox's match patterns match nothing when they name a port), and the
+asks for access to the host. Access covers the host over http and
+https, on every port (Firefox's match patterns match nothing when they
+name a port), and the
 background script registers the content scripts for every host granted
 this way. **Remove** revokes the access again. Regenerate Guide and
 comments use `glab`, so sign in to the host there too

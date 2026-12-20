@@ -7,9 +7,10 @@
   "use strict";
 
   /* A host as typed ("gitlab.example.com", "http://127.0.0.1:8929/x") ->
-     the match pattern to ask for ("http://127.0.0.1/*"); throws with the
-     reason when there is none. Firefox takes a port in a pattern but then
-     matches nothing, so access covers every port of the host. */
+     the match pattern to ask for ("*://127.0.0.1/*"); throws with the
+     reason when there is none. The pattern covers http and https, and
+     every port: Firefox takes a port in a pattern but then matches
+     nothing. background.js registers the scripts for these patterns. */
   function hostPattern(input) {
     var text = String(input || "").trim();
     if (!text) throw new Error("Enter your GitLab's address, e.g. https://gitlab.example.com.");
@@ -19,8 +20,9 @@
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Only http and https addresses work.");
     if (!url.hostname || url.hostname.indexOf("*") !== -1) throw new Error("Enter one host, without wildcards.");
     if (/^(github|gitlab)\.com$/.test(url.hostname)) throw new Error(url.hostname + " works without adding it.");
-    return url.protocol + "//" + url.hostname + "/*";
+    return "*://" + url.hostname + "/*";
   }
+  var HOST = /^\*:\/\/([^*/]+)\/\*$/;
 
   function isText(value) { return typeof value === "string" && value.trim() !== ""; }
   function isObject(value) { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -72,16 +74,15 @@
     }
     function failed(id) { return function (e) { say(id, String(e && e.message || e), true); }; }
 
-    var builtIn = api.runtime.getManifest().host_permissions || [];
     function showHosts() {
       return Promise.resolve(api.permissions.getAll()).then(function (all) {
-        var origins = (all.origins || []).filter(function (o) { return builtIn.indexOf(o) === -1; });
+        var origins = (all.origins || []).filter(function (o) { return HOST.test(o); });
         var list = $("hosts");
         list.textContent = "";
         origins.forEach(function (origin) {
           var item = doc.createElement("li");
           var name = doc.createElement("span");
-          name.textContent = origin.replace(/\/\*$/, "");
+          name.textContent = HOST.exec(origin)[1];
           var remove = doc.createElement("button");
           remove.type = "button";
           remove.textContent = "Remove";
@@ -102,7 +103,7 @@
       event.preventDefault();
       var pattern;
       try { pattern = hostPattern($("host").value); } catch (e) { say("host-status", e.message, true); return; }
-      var name = pattern.replace(/\/\*$/, "");
+      var name = HOST.exec(pattern)[1];
       // Right in the event handler: Firefox only asks during user input.
       api.permissions.request({ origins: [pattern] }).then(function (granted) {
         if (!granted) { say("host-status", "Firefox was not allowed to give access to " + name + ".", true); return; }

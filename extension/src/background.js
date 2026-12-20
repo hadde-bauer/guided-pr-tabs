@@ -29,24 +29,26 @@
 })();
 
 /* Self-managed GitLab hosts. The manifest's content scripts run on
-   github.com and gitlab.com; every other host the user granted (settings
-   page, optional_host_permissions) gets the same scripts and CSS,
-   registered here. The granted origins are the list: nothing else is
-   stored, and a host revoked in the Add-ons Manager drops out too. */
+   github.com and gitlab.com; every host the user added on the settings
+   page (an optional host permission "*://<host>/*") gets the same scripts
+   and CSS, registered here. The granted permissions are the list: nothing
+   else is stored, and a host revoked in the Add-ons Manager drops out too.
+   Access to all websites, which the Add-ons Manager can grant, is no
+   host: the scripts would run twice on github.com. */
 (function () {
   "use strict";
   var api = typeof browser !== "undefined" ? browser : chrome;
   if (!api.scripting || !api.permissions) return;
   var ID = "gpr-hosts";
+  var ADDED = /^\*:\/\/[^*/]+\/\*$/;
   var manifest = api.runtime.getManifest();
-  var builtIn = manifest.host_permissions || [];
   var scripts = manifest.content_scripts[0];
   // getManifest() has them as full moz-extension: URLs; registering takes paths.
   function paths(files) { return (files || []).map(function (f) { return f.replace(/^[\w-]+:\/\/[^/]+\//, ""); }); }
 
   function sync() {
     return Promise.all([api.permissions.getAll(), api.scripting.getRegisteredContentScripts({ ids: [ID] })]).then(function (found) {
-      var origins = (found[0].origins || []).filter(function (o) { return builtIn.indexOf(o) === -1; });
+      var origins = (found[0].origins || []).filter(function (o) { return ADDED.test(o); });
       var unregister = found[1].length ? api.scripting.unregisterContentScripts({ ids: [ID] }) : Promise.resolve();
       return unregister.then(function () {
         if (!origins.length) return;

@@ -18,7 +18,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
-const { LAUNCH, addHosts } = require("./dev-hosts.js");
+const { launchOptions, addHosts } = require("./dev-hosts.js");
 const { loadEnv } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
@@ -213,8 +213,7 @@ async function runLayout(name, ext, mrs) {
     headless: !process.env.HEADFUL,
     userDataDir: profile,
     defaultViewport: { width: 1440, height: 1000 },
-    env: LAUNCH.env,
-    extraPrefsFirefox: LAUNCH.extraPrefsFirefox,
+    ...launchOptions(profile),
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;

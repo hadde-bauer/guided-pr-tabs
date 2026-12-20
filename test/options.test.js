@@ -13,10 +13,10 @@ const DEFAULTS = JSON.parse(fs.readFileSync(path.join(EXTENSION, "config/agents.
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(EXTENSION, "manifest.json"), "utf8"));
 
 test("a host as typed becomes a pattern for the whole host", () => {
-  assert.equal(hostPattern("gitlab.example.com"), "https://gitlab.example.com/*");
-  assert.equal(hostPattern("  https://gitlab.example.com/group/project  "), "https://gitlab.example.com/*");
-  assert.equal(hostPattern("http://127.0.0.1:8929"), "http://127.0.0.1/*");
-  assert.equal(hostPattern("HTTP://Git.Example.COM"), "http://git.example.com/*");
+  assert.equal(hostPattern("gitlab.example.com"), "*://gitlab.example.com/*");
+  assert.equal(hostPattern("  https://gitlab.example.com/group/project  "), "*://gitlab.example.com/*");
+  assert.equal(hostPattern("http://127.0.0.1:8929"), "*://127.0.0.1/*");
+  assert.equal(hostPattern("HTTP://Git.Example.COM"), "*://git.example.com/*");
 });
 
 test("hosts that cannot be added say why", () => {
@@ -74,19 +74,19 @@ function loadBackground(origins) {
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
 test("granted hosts beyond the manifest's get the manifest's content scripts", async () => {
-  const bg = loadBackground(MANIFEST.host_permissions.concat(["https://gitlab.example.com/*"]));
+  const bg = loadBackground(MANIFEST.host_permissions.concat(["*://gitlab.example.com/*"]));
   await settle();
   assert.equal(bg.registered.length, 1);
   const entry = bg.registered[0];
-  assert.deepEqual(entry.matches, ["https://gitlab.example.com/*"]);
+  assert.deepEqual(entry.matches, ["*://gitlab.example.com/*"]);
   assert.deepEqual(entry.js, MANIFEST.content_scripts[0].js);
   assert.deepEqual(entry.css, MANIFEST.content_scripts[0].css);
   assert.equal(entry.runAt, "document_idle");
 
-  bg.origins.push("http://127.0.0.1/*");
+  bg.origins.push("*://127.0.0.1/*");
   bg.listeners.added();
   await settle();
-  assert.deepEqual(bg.registered.map((s) => s.matches), [["https://gitlab.example.com/*", "http://127.0.0.1/*"]]);
+  assert.deepEqual(bg.registered.map((s) => s.matches), [["*://gitlab.example.com/*", "*://127.0.0.1/*"]]);
 
   bg.origins.splice(0, bg.origins.length, ...MANIFEST.host_permissions);
   bg.listeners.removed();
@@ -94,8 +94,8 @@ test("granted hosts beyond the manifest's get the manifest's content scripts", a
   assert.deepEqual(bg.registered, []);
 });
 
-test("without granted hosts nothing is registered", async () => {
-  const bg = loadBackground(MANIFEST.host_permissions);
+test("without added hosts nothing is registered; access to all websites is no host", async () => {
+  const bg = loadBackground(MANIFEST.host_permissions.concat(["*://*/*", "<all_urls>"]));
   await settle();
   assert.deepEqual(bg.registered, []);
 });

@@ -28,7 +28,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const puppeteer = require("puppeteer-core");
-const { LAUNCH, devHosts, addHosts } = require("./dev-hosts.js");
+const { launchOptions, devHosts, addHosts } = require("./dev-hosts.js");
 
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
@@ -61,6 +61,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main() {
   fs.mkdirSync(PROFILE, { recursive: true });
   copyExtension();
+  const launch = launchOptions(PROFILE);
   const browser = await puppeteer.launch({
     browser: "firefox",
     executablePath: process.env.FIREFOX || "/usr/bin/firefox",
@@ -68,8 +69,8 @@ async function main() {
     userDataDir: PROFILE,
     defaultViewport: null,
     args: ["--width=1400", "--height=1000"],
-    env: LAUNCH.env,
-    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false }, LAUNCH.extraPrefsFirefox),
+    env: launch.env,
+    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false }, launch.extraPrefsFirefox),
   });
   browser.on("disconnected", () => { console.log("Firefox closed"); process.exit(0); });
   let extension = await install(browser);
