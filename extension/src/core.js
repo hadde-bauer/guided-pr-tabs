@@ -354,7 +354,8 @@
      for one post instead: if it is not a valid post of this type, the
      latest is shown and missing says why.
      Returns { active, latest, superseded, warning (only while the latest
-     is shown), missing: { version, post (the broken one, or null) },
+     is shown), requested (version, or null),
+     missing: { version, post (the broken one, or null) },
      versions: [{ post, version, valid }] (every trusted post of the type,
      oldest first) }. */
   function selectVersion(posts, type, version) {
@@ -365,19 +366,16 @@
       return { post: post, version: postSlug(post), valid: !!post[type].valid };
     });
     var valid = candidates.filter(function (post) { return post[type].valid; });
+    var requested = version ? String(version) : null;
+    var hit = requested && versions.filter(function (v) { return v.version === requested; })[0];
+    var missing = requested && !(hit && hit.valid) ? { version: requested, post: hit ? hit.post : null } : null;
     // None usable: the newest broken one says why (for the empty state).
     if (!valid.length) {
-      return { active: null, latest: null, superseded: [], missing: null, versions: versions,
+      return { active: null, latest: null, superseded: [], requested: requested, missing: missing, versions: versions,
         warning: candidates[candidates.length - 1] || null };
     }
     var latest = valid[valid.length - 1];
-    var active = latest;
-    var missing = null;
-    if (version) {
-      var hit = versions.filter(function (v) { return v.version === String(version); })[0];
-      if (hit && hit.valid) active = hit.post;
-      else missing = { version: String(version), post: hit ? hit.post : null };
-    }
+    var active = missing || !hit ? latest : hit.post;
     var warning = null;
     if (active === latest) {
       candidates.forEach(function (post) {
@@ -389,6 +387,7 @@
       latest: latest,
       superseded: valid.filter(function (post) { return post !== latest; }),
       warning: warning,
+      requested: requested,
       missing: missing,
       versions: versions,
     };

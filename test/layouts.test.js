@@ -387,6 +387,11 @@ test("versions: a missing or broken comment shows the latest with a notice; old 
   await until(() => notice(doc));
   assert.match(notice(doc), /There is no Guide post in comment 123 on this pull request, so the latest version is shown/);
   assert.match(outline(doc), /Newer block/);
+  // Latest in the menu: the plain #guide, without the notice (the same post).
+  doc.querySelector(".gpr-version-button").click();
+  doc.querySelector(".gpr-version-item[aria-checked=true]").click();
+  await until(() => !notice(doc));
+  assert.equal(w.location.hash, "#guide");
   w.history.pushState(null, "", w.location.pathname + "#guide-7900000002");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /could not be read/.test(notice(doc) || ""));

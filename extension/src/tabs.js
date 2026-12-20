@@ -128,7 +128,7 @@
       if (v.post === sel.latest) line.appendChild(el(doc, "span", "gpr-version-latest", "Latest"));
       text.appendChild(line);
       text.appendChild(el(doc, "span", "gpr-muted gpr-version-meta",
-        byline(v.post) + " \u00B7 " + (v.valid ? tab.size(v.post[tab.id]) : ((v.post[tab.id].errors || [])[0] || "could not be read"))));
+        byline(v.post) + " \u00B7 " + (v.valid ? (tab.size ? tab.size(v.post[tab.id]) : "") : ((v.post[tab.id].errors || [])[0] || "could not be read"))));
       item.appendChild(text);
       if (v.valid) {
         var target = v.post === sel.latest ? null : v.version;
@@ -137,7 +137,9 @@
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
           event.preventDefault();
           close();
-          if (v.post !== current) choose(target);
+          // Also when the URL names another post than the one shown
+          // (a missing one, or the latest by its number).
+          if (v.post !== current || sel.requested !== target) choose(target);
         });
         if (!first || v.post === current) first = item;
       } else {

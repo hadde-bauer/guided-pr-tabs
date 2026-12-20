@@ -146,11 +146,12 @@
   }
 
   /* Why the newest post of a tab's type did not count (no valid one
-     exists). */
+     exists), or the one the URL names (#guide-123). */
   function problemOf(sel, tab) {
-    var post = sel.warning;
+    var named = sel.missing && sel.missing.post;
+    var post = named || sel.warning;
     if (!post || !post[tab.id]) return null;
-    return "The latest " + tab.noun + " post" + (post.author ? " by @" + post.author : "") +
+    return "The " + (named ? "" : "latest ") + tab.noun + " post" + (post.author ? " by @" + post.author : "") +
       " could not be used: " + (post[tab.id].errors || []).join("; ") + ".";
   }
 
@@ -195,7 +196,8 @@
     if (state.active && state.active !== id) deactivate(false);
     state.active = id;
     state.version = version || null;
-    if (!mount(buildView(tab))) { state.active = null; state.version = null; return; }
+    // No place for it: also drop the view of the version that was open.
+    if (!mount(buildView(tab))) { deactivate(false); return; }
     markSelection();
     var hash = Core.tabHash(id, state.version);
     if (pushHash && location.hash !== hash) {

@@ -1065,7 +1065,10 @@
       ctx.replace(view);
     }).catch(function (error) {
       if (!ctx.isActive()) return;
-      ctx.replace(root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen));
+      var failed = root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen);
+      // Still say which version was asked for (older, missing).
+      root.GuidedPRTabs.placeVersions(failed, ctx.versions && { picker: null, notices: ctx.versions.notices });
+      ctx.replace(failed);
     });
     return root.GuidedPRTabs.message(doc, "guide", "Loading the " + root.GuidedPRExt.term("pr") + " diff\u2026");
   }
