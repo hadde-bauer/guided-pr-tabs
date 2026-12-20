@@ -6,15 +6,16 @@
 
      npm run dev                        (GPT_PROFILE=<dir> keeps a sign-in)
 
-   Commands: POST a JSON object, e.g.
-     curl -s 127.0.0.1:9333 -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpt-guide"}'
+   Commands: POST a JSON object with the token from
+   ~/.cache/guided-pr-tabs/dev-token (new on every start), e.g.
+     curl -s 127.0.0.1:9333 -H "x-dev-token: $(cat ~/.cache/guided-pr-tabs/dev-token)" \
+       -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpt-guide"}'
    ops: goto {url, wait?} · url · click {selector | text} · key {key}
         tabs · tab {index | match} (drive another tab)
         eval {js} · text {selector?} · shot {file, selector?, full?}
         reload-ext · log (console lines and page errors since last call)
 
-   The add-on gets only the GitHub host permission, so Firefox asks for
-   nothing. Closing the window ends the process. */
+   Closing the window ends the process. */
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -27,16 +28,16 @@ const SOURCE = path.join(REPO, "extension");
 const PORT = Number(process.env.GPT_DEV_PORT || 9333);
 const PROFILE = path.resolve(process.env.GPT_PROFILE || path.join(os.homedir(), ".cache", "guided-pr-tabs", "firefox-profile"));
 const COPY = path.join(os.tmpdir(), "guided-pr-tabs-dev-extension");
+// Every command needs this token (header x-dev-token): the server drives a
+// signed-in browser, so no web page may reach it.
+const TOKEN_FILE = path.join(os.homedir(), ".cache", "guided-pr-tabs", "dev-token");
+const TOKEN = require("crypto").randomBytes(24).toString("hex");
 // Editors write a file in several steps: wait for them to settle.
 const RELOAD_DELAY_MS = 400;
 
 function copyExtension() {
   fs.rmSync(COPY, { recursive: true, force: true });
   fs.cpSync(SOURCE, COPY, { recursive: true });
-  const file = path.join(COPY, "manifest.json");
-  const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-  manifest.host_permissions = ["https://github.com/*"];
-  fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -141,7 +142,16 @@ async function main() {
     }
   }
 
+  fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
+  fs.writeFileSync(TOKEN_FILE, TOKEN, { mode: 0o600 });
   http.createServer((req, res) => {
+    // Browsers send an Origin with cross-site requests; tools don't.
+    if (req.headers.origin || req.headers["x-dev-token"] !== TOKEN) {
+      res.statusCode = 403;
+      res.end(JSON.stringify({ ok: false, error: "forbidden" }));
+      req.resume();
+      return;
+    }
     let body = "";
     req.on("data", (d) => { body += d; });
     req.on("end", () => {
@@ -155,7 +165,7 @@ async function main() {
     });
   }).listen(PORT, "127.0.0.1", () => {
     console.log("Firefox is up with extension/ loaded; it reloads on every change.");
-    console.log("Commands on 127.0.0.1:" + PORT + ", profile " + PROFILE);
+    console.log("Commands on 127.0.0.1:" + PORT + " (header x-dev-token from " + TOKEN_FILE + "), profile " + PROFILE);
   });
 }
 

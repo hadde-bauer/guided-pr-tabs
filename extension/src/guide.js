@@ -979,7 +979,8 @@
        then the ignored ones (blank lines, whitespace-only changes and
        imports, which need no block but are never hidden). */
     function leftovers(id, title, text, items, label, outlineText, outlineClass) {
-      var section = el(doc, "section", id === "gpt-remaining" ? "gpt-block gpt-remaining" : "gpt-block gpt-remaining " + id);
+      // Both are outside the Guide's blocks (gpt-leftover); only the first is unassigned.
+      var section = el(doc, "section", "gpt-block gpt-leftover " + id);
       section.id = id;
       var note = el(doc, "div", "gpt-block-note");
       var inner = el(doc, "div", "gpt-block-note-inner");

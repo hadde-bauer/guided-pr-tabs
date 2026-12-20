@@ -264,6 +264,27 @@ test("writeGuide asks once more for leftover lines and keeps only a better answe
   }
 });
 
+test("the retry keeps the answer with fewer problem lines, not fewer entries", async () => {
+  const { writeGuide, fixPrompt } = require("../native/guided-pr-agent.js");
+  // Round 1: one line left in each of two files. Round 2: 150 lines in one.
+  const results = {
+    first: { coverage: { total: 300, covered: 298, overlapLines: 0, unassigned: ["a.js R5 in no block", "b.js R9 in no block"], overlaps: [] } },
+    worse: { coverage: { total: 300, covered: 150, overlapLines: 0, unassigned: ["a.js R1–R150 in no block"], overlaps: [] } },
+    better: { coverage: { total: 300, covered: 299, overlapLines: 0, unassigned: ["a.js R5 in no block"], overlaps: [] } },
+  };
+  const finish = (answer) => ({ ...results[answer.replace("## Guide\n\n### x\n", "").trim()] });
+  const run = (second) => writeGuide("# Task", async (text, round) => (round === 1 ? "first" : second), finish);
+  assert.equal((await run("worse")).coverage.covered, 298);
+  assert.equal((await run("better")).coverage.covered, 299);
+  const kept = await run("worse");
+  assert.equal(kept.rounds, 2);
+  assert.equal(kept.used, 1);
+
+  // An answer with its own ~~~ fence can't end the quoted answer early.
+  const text = fixPrompt("# Task", "## Guide\n\n~~~\ncode\n~~~\n", ["a.js R5 in no block"]);
+  assert.match(text, /\n~~~~markdown\n## Guide\n\n~~~\ncode\n~~~\n~~~~\n/);
+});
+
 test("Claude's live output: its current action and its answer", () => {
   const { claudeActivity, claudeAnswer, claudeFailure } = require("../native/guided-pr-agent.js");
   const ctx = { checkout: "/tmp/x/repo" };
@@ -288,5 +309,4 @@ test("Claude's live output: its current action and its answer", () => {
   assert.equal(claudeFailure("not json"), null);
   // A relative path counts from the checkout.
   assert.equal(claudeActivity(use("Read", { file_path: "src/a/index.js" }), ctx), "Reading src/a/index.js");
-
 });
