@@ -57,6 +57,8 @@ function snapshot() {
     inPlace: !!(view && view.closest("#diff-notes-app")),
     // As wide as the page's panel, like GitLab's own Changes tab.
     wide: !!view && view.getBoundingClientRect().width >= (document.querySelector(".js-static-panel-inner, .content-wrapper") || document.body).getBoundingClientRect().width - 80,
+    // The fixed-width layout's limit (both test users have it) is back.
+    limited: (document.querySelector("#content-body") || document.body).getBoundingClientRect().width <= 1300,
     diffSource: view ? view.getAttribute("data-gpr-diff-source") : null,
     blocks: document.querySelectorAll(".gpr-block:not(.gpr-leftover)").length,
     rows: document.querySelectorAll(".gpr-view .gpr-line").length,
@@ -145,7 +147,7 @@ function suite(mrs) {
     { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
-      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
+      check: (s) => noView(s) && s.limited && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
     { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
@@ -273,8 +275,9 @@ async function runLayout(name, ext, mrs) {
     executablePath: process.env.FIREFOX || "/usr/bin/firefox",
     headless: !process.env.HEADFUL,
     userDataDir: profile,
-    // Wide enough that the fixed-width layout's limit (1296px) shows.
-    defaultViewport: { width: 2200, height: 1000 },
+    // Wide enough that the fixed-width layout's limit (1296px) shows;
+    // GPR_WIDTH for a narrower screen when watching (HEADFUL).
+    defaultViewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
     ...LAUNCH,
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
