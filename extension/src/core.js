@@ -651,11 +651,19 @@
     var total = 0;
     var covered = 0;
     var remaining = [];
+    // Ignored lines no block shows: listed apart, so nothing is hidden.
+    var ignoredLeft = [];
+    var ignoredCount = 0;
     files.forEach(function (file) {
       var left = [];
+      var skipped = [];
       var ignored = ignoredLines(file.lines, lineSide);
       file.lines.forEach(function (line, i) {
-        if (!isChange(line) || ignored[i]) return;
+        if (!isChange(line)) return;
+        if (ignored[i]) {
+          if (!claimed[file.index][i]) skipped.push(i);
+          return;
+        }
         total++;
         if (claimed[file.index][i]) covered++;
         else left.push(i);
@@ -663,8 +671,12 @@
       if (left.length || (file.binary && !referenced[file.index])) {
         remaining.push({ file: file, indexes: left });
       }
+      if (skipped.length) {
+        ignoredLeft.push({ file: file, indexes: skipped });
+        ignoredCount += skipped.length;
+      }
     });
-    return { blocks: blocks, remaining: remaining, total: total, covered: covered };
+    return { blocks: blocks, remaining: remaining, ignored: ignoredLeft, ignoredCount: ignoredCount, total: total, covered: covered };
   }
 
   root.GPTCore = {

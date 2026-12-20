@@ -975,29 +975,42 @@
       sync();
     });
 
+    /* Changes outside every block, as plain diffs: the unassigned ones,
+       then the ignored ones (blank lines, whitespace-only changes and
+       imports, which need no block but are never hidden). */
+    function leftovers(id, title, text, items, label, outlineText, outlineClass) {
+      var section = el(doc, "section", id === "gpt-remaining" ? "gpt-block gpt-remaining" : "gpt-block gpt-remaining " + id);
+      section.id = id;
+      var note = el(doc, "div", "gpt-block-note");
+      var inner = el(doc, "div", "gpt-block-note-inner");
+      inner.appendChild(el(doc, "h4", "gpt-block-title", title));
+      inner.appendChild(el(doc, "p", "gpt-block-desc", text));
+      note.appendChild(inner);
+      section.appendChild(note);
+      var diffs = el(doc, "div", "gpt-block-diffs");
+      items.forEach(function (item) {
+        diffs.appendChild(card(item.file, item.indexes, { label: label, context: CONTEXT_LINES, filesHref: options.filesHref }));
+      });
+      section.appendChild(diffs);
+      main.appendChild(section);
+      outlineItem(outlineText, id, outlineClass);
+    }
+    function lines(n) { return n + " changed " + (n === 1 ? "line" : "lines"); }
+    var ignoredItems = plan.ignored || [];
+    if (plan.remaining.length || ignoredItems.length) {
+      main.appendChild(el(doc, "h3", "gpt-chapter", "Remaining changes"));
+      outline.appendChild(el(doc, "div", "gpt-outline-chapter", "Remaining"));
+    }
     if (plan.remaining.length) {
       var count = plan.total - plan.covered;
-      main.appendChild(el(doc, "h3", "gpt-chapter", "Remaining changes"));
-      var rest = el(doc, "section", "gpt-block gpt-remaining");
-      rest.id = "gpt-remaining";
-      var restNote = el(doc, "div", "gpt-block-note");
-      var restInner = el(doc, "div", "gpt-block-note-inner");
-      restInner.appendChild(el(doc, "h4", "gpt-block-title", "Not covered by the Guide"));
-      restInner.appendChild(el(doc, "p", "gpt-block-desc",
-        count + " changed " + (count === 1 ? "line is" : "lines are") +
-        " not assigned to any block. Review them like a normal diff."));
-      restNote.appendChild(restInner);
-      rest.appendChild(restNote);
-      var restDiffs = el(doc, "div", "gpt-block-diffs");
-      plan.remaining.forEach(function (item) {
-        restDiffs.appendChild(card(item.file, item.indexes, {
-          label: "Unassigned", context: CONTEXT_LINES, filesHref: options.filesHref,
-        }));
-      });
-      rest.appendChild(restDiffs);
-      main.appendChild(rest);
-      outline.appendChild(el(doc, "div", "gpt-outline-chapter", "Remaining"));
-      outlineItem(count + " unassigned " + (count === 1 ? "line" : "lines"), "gpt-remaining", "gpt-outline-remaining");
+      leftovers("gpt-remaining", "Not covered by the Guide",
+        lines(count) + (count === 1 ? " is" : " are") + " not assigned to any block. Review them like a normal diff.",
+        plan.remaining, "Unassigned", count + " unassigned " + (count === 1 ? "line" : "lines"), "gpt-outline-remaining");
+    }
+    if (ignoredItems.length) {
+      leftovers("gpt-ignored", "Ignored changes",
+        lines(plan.ignoredCount) + " in no block: blank lines, whitespace-only changes and imports. They don't count toward coverage.",
+        ignoredItems, "Ignored", plan.ignoredCount + " ignored " + (plan.ignoredCount === 1 ? "line" : "lines"), "gpt-outline-remaining");
     }
     updateCount();
     if (blockNav.length) {

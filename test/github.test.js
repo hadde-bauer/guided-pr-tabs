@@ -253,3 +253,34 @@ test("split layout pairs deletions with additions side by side", () => {
   ]);
   w.localStorage.removeItem("gpt:diff-layout");
 });
+
+test("ignored changes in no block get their own section and don't count", () => {
+  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
+  const files = w.GPTCore.parseUnifiedDiff([
+    "diff --git a/app/a.ts b/app/a.ts",
+    "--- a/app/a.ts",
+    "+++ b/app/a.ts",
+    "@@ -1,3 +1,6 @@",
+    "+import { fee } from \"./fee\";",
+    " const a = 1;",
+    "-const b = 2;",
+    "+const b = fee();",
+    "+",
+    " const c = 3;",
+    "-  return a;",
+    "+    return a;",
+  ].join("\n") + "\n");
+  const post = { author: "octocat", guide: { commit: "0123456789abcdef0123456789abcdef01234567",
+    blocks: [{ title: "Fee", chapter: "Fees", description: "Uses fee().", refs: [{ file: "a.ts", start: 3, end: 3 }] }] } };
+  const view = w.GPTGuide.buildGuideView(w.document, { active: post, warning: null }, files,
+    { headSha: post.guide.commit, prKey: "o/r/7", filesHref: "/o/r/pull/7/changes" });
+  // Only -b/+b count, and both are in the block.
+  assert.match(view.querySelector(".gpt-coverage").textContent, /100%.*\(2\/2\)/);
+  assert.equal(view.querySelector("#gpt-remaining"), null);
+  const ignored = view.querySelector("#gpt-ignored");
+  assert.match(ignored.textContent, /Ignored changes/);
+  assert.match(ignored.textContent, /4 changed lines in no block/);
+  const changed = Array.from(ignored.querySelectorAll(".gpt-addition .gpt-code, .gpt-deletion .gpt-code"), (td) => td.textContent.trim());
+  assert.deepEqual(changed, ["+import { fee } from \"./fee\";", "+", "-  return a;", "+    return a;"]);
+  assert.match(view.querySelector(".gpt-outline").textContent, /4 ignored lines/);
+});

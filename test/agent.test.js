@@ -197,3 +197,13 @@ test("extractGuide keeps text that mentions a commit line or <details>", () => {
   assert.match(guide, /`COMMIT_RE` reads the `<sub>Guide for commit <sha><\/sub>` line; `<details>` sections are skipped\./);
   assert.doesNotMatch(guide, /<summary>|Guide for commit 1234567/);
 });
+
+test("leftover lines get one fix round with the exact list", () => {
+  const { fixPrompt, problems } = require("../native/guided-pr-agent.js");
+  const list = problems({ coverage: { unassigned: ["src/a.js R5–R6 in no block"], overlaps: ["src/b.js R2 in more than one block: «A» and «B»"] } });
+  assert.equal(list.length, 2);
+  const text = fixPrompt("# Task\n\nWrite a Guide.\n", "## Guide\n\n#### A\n", list);
+  assert.match(text, /^# Task\n\nWrite a Guide\.\n\n## Your previous answer\n\n~~~markdown\n## Guide\n\n#### A\n~~~/);
+  assert.match(text, /- src\/a\.js R5–R6 in no block\n- src\/b\.js R2 in more than one block/);
+  assert.match(text, /complete Guide again/);
+});
