@@ -122,14 +122,14 @@ function suite(mrs) {
     { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
     { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
-      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.hash === "#gpr-guide" &&
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.hash === "#guide" &&
         s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
     { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
     { name: "Guide: the review thread with its reply", check: (s) => s.threads.join() === "2" && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
     { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 },
     { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
-    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
@@ -151,7 +151,7 @@ function suite(mrs) {
     { name: "unmarking it", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / 2 reviewed" },
 
     // --- Changes page ---
-    { name: "Changes: Guide in place", go: u(P, "diffs", "#gpr-guide"),
+    { name: "Changes: Guide in place", go: u(P, "diffs", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.blocks === 2 },
     { name: "Changes: the native tab closes the Guide", do: [["native", "Changes"]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Changes" && ok(s, "guide", "assets") },
@@ -160,12 +160,12 @@ function suite(mrs) {
     { name: "MR without posts: both tabs counting 0, no placeholders", go: u(E), wait: 4000,
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
     { name: "MR without posts: Review Guide shows how to generate one", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
-      check: (s) => s.view === "gpr-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" && s.hash === "#gpr-guide" },
+      check: (s) => s.view === "gpr-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" && s.hash === "#guide" },
     { name: "MR without posts: Review Assets explains how to add them", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" },
 
     // --- soft navigation ---
-    { name: "MR → merge request list drops the tabs", go: u(P, "", "#gpr-guide"), do: [["wait", 2000], ["href", "/" + PROJECT + "/-/merge_requests"]],
+    { name: "MR → merge request list drops the tabs", go: u(P, "", "#guide"), do: [["wait", 2000], ["href", "/" + PROJECT + "/-/merge_requests"]],
       check: (s) => /\/-\/merge_requests\/?$/.test(s.path) && noView(s) && s.tabs.length === 0 },
     { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["wait", 2500], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => new RegExp("/merge_requests/" + P + "$").test(s.path) && s.view === "gpr-guide-panel" && s.blocks === 2 && s.counts.join() === "2,2" },
