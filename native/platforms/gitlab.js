@@ -57,6 +57,8 @@ function ndjson(out) {
   return String(out || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
 
+// Built from the host, not from the API's http_url_to_repo: glab's token
+// then only goes to that host, and over plain http only on loopback.
 // Over HTTPS (or http on loopback) with glab's own login, whatever
 // protocol glab is set to: an SSH agent may need a confirmation nobody
 // sees from a background helper.
@@ -99,6 +101,9 @@ async function readPr(run, glab, project, number) {
   ndjson(membersOut).forEach((m) => { if (m && m.username) levels[m.username] = m.access_level || 0; });
   return {
     title: mr.title, body: mr.description || "", url: mr.web_url, headSha: (mr.diff_refs && mr.diff_refs.head_sha) || mr.sha,
+    // GitLab's own address for its pages (external_url), as the skill
+    // writes the Guide's links.
+    filesUrl: /^https?:\/\/[^/]+\/.+\/-\/merge_requests\/\d+$/.test(mr.web_url || "") ? mr.web_url + "/diffs" : null,
     diff, comments: comments(ndjson(notesOut), author, levels),
   };
 }

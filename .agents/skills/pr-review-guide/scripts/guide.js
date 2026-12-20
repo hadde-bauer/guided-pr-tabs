@@ -437,8 +437,27 @@ function platformOf(pr, args) {
   }
   if (pr && /\/-\/merge_requests\/\d+/.test(pr)) return "gitlab";
   if (pr && /^https:\/\/github\.com\//.test(pr)) return "github";
-  const host = remoteHost(originUrl());
-  return !host || host === "github.com" ? "github" : "gitlab";
+  return originPlatform(originUrl());
+}
+
+/* The platform of a remote URL: GitLab when its host says so or glab is
+   signed in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH
+   host aliases). */
+function originPlatform(url, knows) {
+  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url || "") || /^(?:[^@/]+@)?([^/:]+):/.exec(url || "");
+  if (!m) return "github";
+  const hostPort = m[1].toLowerCase();
+  const host = hostPort.replace(/:\d+$/, "");
+  if (host === "github.com") return "github";
+  if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
+  return [hostPort, host].some(knows || glabKnows) ? "gitlab" : "github";
+}
+
+function glabKnows(host) {
+  try {
+    return !!execFileSync("glab", ["config", "get", "user", "--host", host],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+  } catch (e) { return false; }
 }
 
 function glab(args, env) {
@@ -448,7 +467,7 @@ function glab(args, env) {
         env: Object.assign({}, process.env, { NO_COLOR: "1" }, env || {}) });
     } catch (e) {
       const why = e.code === "ENOENT" ? "the glab CLI is not installed" : String(e.stderr || e.stdout || e.message).trim();
-      if (attempt < GH_TRIES && /\b5\d\d\b/.test(why)) {
+      if (attempt < GH_TRIES && /\b5\d\d (Internal|Bad Gateway|Service Unavailable|Gateway Time)/i.test(why)) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, GH_RETRY_MS);
         continue;
       }
@@ -599,7 +618,7 @@ function checkGuide(text, pr) {
 }
 
 module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, diffLink, extractGuide, checkGuide, pullRequest,
-  platformOf, remoteHost, gitlabTarget, previousPost, glab };
+  platformOf, originPlatform, remoteHost, gitlabTarget, previousPost, glab };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

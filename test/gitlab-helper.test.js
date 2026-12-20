@@ -86,6 +86,7 @@ test("readPr: the MR, its raw diff and its trusted notes, through glab api on th
   assert.equal(pr.title, "T");
   assert.equal(pr.body, "D");
   assert.equal(pr.url, MR_URL);
+  assert.equal(pr.filesUrl, MR_URL + "/diffs");
   assert.equal(pr.headSha, HEAD);
   assert.equal(pr.diff, DIFF);
   assert.deepEqual(pr.comments, [

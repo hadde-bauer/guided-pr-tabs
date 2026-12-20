@@ -283,6 +283,20 @@ test("GitLab: the hooks find what a glab command posts", () => {
   assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes"), []);
   assert.deepEqual(posts("glab mr note 7 --file a.ts --line 3 -m x"), []);
   assert.deepEqual(posts("glab mr note list 7"), []);
+  // Discussions start a note too; bodies from --input files and from
+  // substitutions, quoted or not.
+  fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify({ body: "## Guide\n" }));
+  fs.writeFileSync(path.join(dir, "line.json"), JSON.stringify({ body: "## Guide\n", position: { new_line: 3 } }));
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=@guide.md"),
+    [["gitlab", { project: ":id", mr: "5", repo: null }, "## Guide"]]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/notes --input note.json").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions --input line.json"), []);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=x -F position[new_line]=3"), []);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions/abc/notes -F body=@guide.md").map((p) => p[1]), ["unknown"]);
+  assert.deepEqual(posts("glab api -X PUT projects/:id/merge_requests/5/discussions/abc -F resolved=true"), []);
+  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(cat guide.md)"').map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab mr note 5 -m $(cat guide.md)").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(./make-guide)"').map((p) => p[2]), [null]);
 
   const run = (hook, command) => hook.decide({ cwd: dir, tool_input: { command } });
   assert.match(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md"), /new merge request note/);
@@ -299,6 +313,18 @@ test("GitLab: platform, Changes links and the assets check", () => {
   assert.equal(guide.platformOf("https://github.com/o/r/pull/3", {}), "github");
   assert.equal(guide.platformOf(null, { platform: "gitlab" }), "gitlab");
   assert.throws(() => guide.platformOf(null, { platform: "bitbucket" }));
+  // Unknown hosts are GitHub (Enterprise, SSH aliases) unless glab is signed in to them.
+  const { originPlatform } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
+  for (const platform of [guide.originPlatform, originPlatform]) {
+    const none = () => false;
+    assert.equal(platform("git@github.com:o/r.git", none), "github");
+    assert.equal(platform("git@github-work:acme/app.git", none), "github");
+    assert.equal(platform("https://github.acme.corp/o/r.git", none), "github");
+    assert.equal(platform("git@gitlab.example.com:g/a.git", none), "gitlab");
+    assert.equal(platform("https://code.acme.corp/g/a.git", none), "github");
+    assert.equal(platform("http://127.0.0.1:8929/root/a.git", (h) => h === "127.0.0.1:8929"), "gitlab");
+    assert.equal(platform("", none), "github");
+  }
   for (const [url, host] of [["https://gitlab.com/g/a.git", "gitlab.com"], ["git@gitlab.example.com:g/a.git", "gitlab.example.com"],
     ["ssh://git@host.x:2222/g/a.git", "host.x"], ["http://127.0.0.1:8929/root/a.git", "127.0.0.1"]]) assert.equal(guide.remoteHost(url), host);
   assert.deepEqual(guide.gitlabTarget("http://127.0.0.1:8929/root/a/-/merge_requests/3"), { args: ["3", "-R", "http://127.0.0.1:8929/root/a"], env: { GITLAB_HOST: "127.0.0.1:8929" } });

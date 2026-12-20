@@ -324,7 +324,7 @@ async function regenerate(message) {
   fs.appendFileSync(path.join(checkout, ".git", "info", "exclude"), "\n.guided-pr/\n");
   const annotated = annotateDiff(diff);
   fs.writeFileSync(path.join(dir, "diff-annotated.txt"), annotated);
-  const filesUrl = platform.filesUrl(repo, number);
+  const filesUrl = info.filesUrl || platform.filesUrl(repo, number);
   const inline = annotated.length <= INLINE_DIFF_LIMIT;
   const prompt = guidePrompt({
     number, repo, title: info.title, url: info.url, headSha: info.headSha, filesUrl,

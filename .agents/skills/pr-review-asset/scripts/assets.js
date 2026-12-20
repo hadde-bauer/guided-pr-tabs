@@ -43,8 +43,27 @@ function platformOf(args) {
     if (!/^(github|gitlab)$/.test(args.platform)) throw new Error("--platform is github or gitlab");
     return args.platform;
   }
-  const base = originBase();
-  return !base || /^https?:\/\/github\.com$/.test(base) ? "github" : "gitlab";
+  return originPlatform(originUrl());
+}
+
+/* The platform of a remote URL: GitLab when its host says so or glab is
+   signed in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH
+   host aliases). */
+function originPlatform(url, knows) {
+  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url || "") || /^(?:[^@/]+@)?([^/:]+):/.exec(url || "");
+  if (!m) return "github";
+  const hostPort = m[1].toLowerCase();
+  const host = hostPort.replace(/:\d+$/, "");
+  if (host === "github.com") return "github";
+  if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
+  return [hostPort, host].some(knows || glabKnows) ? "gitlab" : "github";
+}
+
+function glabKnows(host) {
+  try {
+    return !!execFileSync("glab", ["config", "get", "user", "--host", host],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+  } catch (e) { return false; }
 }
 
 /* Paragraphs outside code fences: { heading level, text } or { text }. */
@@ -172,7 +191,7 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { checkAssets, originBase };
+module.exports = { checkAssets, originBase, originPlatform };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

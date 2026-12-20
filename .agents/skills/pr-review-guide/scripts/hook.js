@@ -33,39 +33,71 @@ function words(command) {
 
 /* ---------- glab (GitLab) ---------- */
 
-/* A file a shell substitution reads: "$(cat f)" or "$(< f)". */
+/* A file a shell substitution reads: "$(cat f)" or "$(< f)". Anything
+   else with $ or a backtick cannot be read: null. */
 function substituted(value, read) {
-  const m = /^\$\(\s*(?:cat\s+(?:--\s+)?|<\s*)([^\s;&|()]+)\s*\)$/.exec(value);
-  return m ? read(m[1]) : null;
+  if (!/[`$]/.test(value)) return value;
+  const m = /^(body=)?\$\(\s*(?:cat\s+(?:--\s+)?|<\s*)([^\s;&|()]+)\s*\)$/.exec(value);
+  const text = m ? read(m[2]) : null;
+  return text === null ? null : (m[1] || "") + text;
+}
+
+/* Words with an unquoted substitution split apart ("$(cat", "f)") joined. */
+function joinSubstitutions(args) {
+  const out = [];
+  for (let k = 0; k < args.length; k++) {
+    let a = args[k];
+    while (/\$\([^)]*$/.test(a) && k + 1 < args.length) a += " " + args[++k];
+    out.push(a);
+  }
+  return out;
 }
 
 /* What a glab command posts on a merge request: a new note ({ body,
    target: { project: ":id" | id or path | null, mr: number, branch or
    null, repo: -R value or null } }), or an edit (target "unknown").
    Notes on diff lines (--file, --reply) are no posts. */
-function glabPost(args, read, value, prefixed) {
+function glabPost(rawArgs, read) {
+  const args = joinSubstitutions(rawArgs);
+  const value = (names) => { const k = args.findIndex((a) => names.includes(a)); return k >= 0 ? args[k + 1] : undefined; };
+  const prefixed = (prefix) => { const a = args.find((x) => x.startsWith(prefix)); return a && a.slice(prefix.length); };
   if (args[0] === "mr" && args[1] === "note") {
     const sub = /^(create|update|delete|list|resolve|reopen|draft)$/.test(args[2] || "") ? args[2] : null;
     if (sub && sub !== "create" && sub !== "update") return null;
     if (args.some((a) => /^--(file|reply|line|old-line)(=|$)/.test(a))) return null;
     const message = value(["-m", "--message"]) !== undefined ? value(["-m", "--message"]) : prefixed("--message=");
-    const body = message === undefined ? null : /[`$]/.test(message) ? substituted(message, read) : message;
+    const body = message === undefined ? null : substituted(message, read);
     if (sub === "update") return { body, target: "unknown" };
     const flagged = new Set(["-m", "--message", "-R", "--repo", "--attach"]);
     const rest = args.slice(sub ? 3 : 2).filter((a, k, all) => !a.startsWith("-") && !flagged.has(all[k - 1]));
     return { body, target: { project: null, mr: rest[0] || null, repo: value(["-R", "--repo"]) || prefixed("--repo=") || null } };
   }
   if (args[0] === "api") {
-    const endpoint = args.find((a) => /^\/?projects\/[^/]+\/merge_requests\/\d+\/notes\b/.test(a));
+    // Notes, and discussions (a note that starts a thread): the same
+    // notes the tabs read, unless they sit on a diff line (a position).
+    const endpoint = args.find((a) => /^\/?projects\/[^/]+\/merge_requests\/\d+\/(notes|discussions)\b/.test(a));
     if (!endpoint) return null;
-    const m = /projects\/([^/]+)\/merge_requests\/(\d+)\/notes(\/\d+)?/.exec(endpoint);
+    const m = /projects\/([^/]+)\/merge_requests\/(\d+)\/(notes|discussions)(\/[^/?\s]+)?(\/notes)?/.exec(endpoint);
     const method = (value(["-X", "--method"]) || prefixed("--method=") || "").toUpperCase();
     const fields = args.filter((a, k) => /^-[fF]$|^--(raw-)?field$/.test(args[k - 1] || "") || /^--(raw-)?field=/.test(a))
       .map((a) => a.replace(/^--(raw-)?field=/, ""));
-    const field = fields.find((a) => a.startsWith("body="));
-    if (!field && method !== "PUT") return null; // a read
-    const body = field === undefined ? null : field.startsWith("body=@") ? read(field.slice(6)) : field.slice(5);
-    if (m[3] || method === "PUT") return { body, target: "unknown" };
+    const input = value(["--input"]) || prefixed("--input=");
+    if (fields.some((a) => /^position\b/.test(a))) return null;
+    if (m[3] === "discussions" && m[4] && !m[5]) return null; // a discussion's own route (resolve)
+    let body;
+    if (input !== undefined) {
+      const text = read(input);
+      let json = null;
+      try { json = text === null ? null : JSON.parse(text); } catch (e) { json = null; }
+      if (json && json.position) return null;
+      body = json && typeof json.body === "string" ? json.body : null;
+    } else {
+      const field = fields.find((a) => a.startsWith("body="));
+      if (!field && method !== "PUT") return null; // a read
+      body = field === undefined ? null : field.startsWith("body=@") ? read(field.slice(6)) : substituted(field, read);
+      if (body !== null && !field.startsWith("body=@")) body = body.slice(5);
+    }
+    if (method === "PUT" || (m[3] === "notes" && m[4]) || m[5]) return { body, target: "unknown" };
     return { body, target: { project: decodeURIComponent(m[1]), mr: m[2], repo: null } };
   }
   return null;
@@ -88,7 +120,7 @@ function posts(command, cwd) {
       try { return fs.readFileSync(path.resolve(cwd, file), "utf8"); } catch (e) { return null; }
     };
     if (all[i] === "glab") {
-      const post = glabPost(args, read, value, prefixed);
+      const post = glabPost(args, read);
       if (post) found.push(Object.assign({ platform: "gitlab", repo: null }, post));
       continue;
     }
@@ -149,7 +181,7 @@ function decide(input) {
     // Without the commit line it is a draft: no need to ask GitHub.
     let problems = /^<sub>Guide for commit /m.test(post.body) ? null : checkGuide(post.body, { head: "" });
     try {
-      problems = problems || checkGuide(post.body, pullRequest(target, post.platform === "gitlab" ? { platform: "gitlab" } : {}));
+      problems = problems || checkGuide(post.body, pullRequest(target, { platform: post.platform || "github" }));
     } catch (e) {
       return "The Guide could not be checked (" + e.message + "). Try again.";
     }
