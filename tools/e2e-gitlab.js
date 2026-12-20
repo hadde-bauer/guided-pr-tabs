@@ -20,7 +20,7 @@ const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
 const { LAUNCH, addHosts } = require("./dev-hosts.js");
-const { loadEnv } = require("./gitlab-local/lib.js");
+const { loadEnv, versionsFixture } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 const env = loadEnv();
@@ -121,6 +121,11 @@ function suite(mrs) {
   const E = mrs.empty;
   const V = mrs.versions;
   const [v1, v2, v3] = V.guides;
+  // Guides posted by hand before the seed's count as older versions.
+  const of = (id, latest) => "Version " + (V.all.indexOf(id) + 1) + " of " + V.all.length + (latest ? " (latest)" : "");
+  // Without the seed's fixture only the version scenarios fail.
+  const versions = V.error ? [{ name: "versions: the seed's fixture on !" + V.iid + " (" + V.error + "; run tools/gitlab-local/gitlab.sh seed)",
+    go: u(V.iid), check: () => false }] : null;
   return [
     // --- overview: tabs, placeholders, switching ---
     { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
@@ -163,12 +168,13 @@ function suite(mrs) {
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Changes" && ok(s, "guide", "assets") },
 
     // --- one post per URL (#guide-<note>), the version menu ---
-    { name: "versions: the latest Guide is version 3 of 3", go: u(V.iid, "", "#guide"),
+    ...(versions || [
+    { name: "versions: the latest Guide, newest first in the menu", go: u(V.iid, "", "#guide"),
       check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 3 && s.versionNotice === "" &&
-        s.version === "Version 3 of 3 (latest)" && s.versionItems.join() === [v3, v2, v1].join() && s.counts.join() === "3,0" },
+        s.version === of(v3, true) && s.versionItems.join() === V.all.slice().reverse().join() && s.counts.join() === "3,0" },
     { name: "versions: #guide-<note> opens an older Guide with a notice", go: u(V.iid, "", "#guide-" + v1),
-      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === "Version 1 of 3" && s.blocks === 1 &&
-        /viewing an older Guide post \(version 1 of 3, by @/.test(s.versionNotice) },
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === of(v1) && s.blocks === 1 &&
+        s.versionNotice.includes("viewing an older Guide post (" + of(v1).toLowerCase() + ", by @") },
     { name: "versions: the menu goes back to the latest", do: [["click", ".gpr-version-button"], ["eval", () => {
         const latest = document.querySelector(".gpr-version-item .gpr-version-latest");
         if (latest) latest.closest(".gpr-version-item").click();
@@ -180,7 +186,7 @@ function suite(mrs) {
     { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
       check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" },
     { name: "versions: the menu opens an older version", do: [["click", ".gpr-version-button"], ["click", '.gpr-version-item[data-gpr-version="' + v2 + '"]']],
-      check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === "Version 2 of 3" && /version 2 of 3/.test(s.versionNotice) },
+      check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === of(v2) && s.versionNotice.includes(of(v2).toLowerCase()) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(V.iid, "", "#guide-" + V.comment),
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
         new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
@@ -190,9 +196,10 @@ function suite(mrs) {
     { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && s.selected.join() === "guide" },
     { name: "versions: reload keeps the older version", go: u(V.iid, "", "#guide-" + v1), do: [["wait", 2000], ["reload"]],
-      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && s.version === "Version 1 of 3" },
+      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && s.version === of(v1) },
     { name: "versions: #guide-<note> on Changes", go: u(V.iid, "diffs", "#guide-" + v2),
-      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.blocks === 2 && s.version === "Version 2 of 3" },
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.blocks === 2 && s.version === of(v2) },
+    ]),
 
     // --- a merge request without posts ---
     { name: "MR without posts: both tabs counting 0, no placeholders", go: u(E), wait: 4000,
@@ -225,7 +232,8 @@ async function act(page, step) {
 }
 
 /* The merge requests the suite uses, by source branch, and the versions
-   MR's notes: its Guides, oldest first, and the comment that is none. */
+   MR's fixture: the seed's Guides, oldest first, and the comment that is
+   none (or what is wrong with them). */
 async function mergeRequests() {
   const get = async (route) => {
     const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + route, { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
@@ -238,12 +246,9 @@ async function mergeRequests() {
     return list[0].iid;
   };
   const iid = await find("test/full-review");
-  const notes = (await get("/merge_requests/" + iid + "/notes?per_page=100&sort=asc&order_by=created_at")).filter((n) => !n.system);
-  const guides = notes.filter((n) => /^## Guide\s*$/m.test(n.body)).map((n) => String(n.id));
-  const comment = notes.find((n) => !/^## /m.test(n.body));
-  if (guides.length !== 3 || !comment) throw new Error("!" + iid + " needs the seed's three Guides and a plain comment: run tools/gitlab-local/gitlab.sh seed");
+  const { error, all, guides, comment } = versionsFixture(await get("/merge_requests/" + iid + "/notes?per_page=100&sort=asc&order_by=created_at"));
   return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides"),
-    versions: { iid, guides, comment: String(comment.id) } };
+    versions: { iid, error, all, guides, comment } };
 }
 
 async function signIn(page) {

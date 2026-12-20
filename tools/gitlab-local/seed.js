@@ -5,7 +5,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { loadEnv, setEnvValue, client } = require('./lib');
+const { loadEnv, setEnvValue, client, VERSION_CHAPTER, SEED_COMMENT, versionsFixture } = require('./lib');
 
 const CONTAINER = 'guided-pr-tabs-gitlab';
 const PROJECT_PATH = 'guided-pr-tabs';
@@ -142,8 +142,14 @@ async function main() {
       source_branch: mr.source, target_branch: target, title: mr.title, description: mr.description,
     });
     console.log(`MR !${found.iid}: ${found.web_url}`);
-    if (mr.posts) await seedPosts(api, project, found);
-    if (mr.versions) await seedVersions(api, project, found);
+    // One MR's fixture failing does not keep the others from theirs.
+    try {
+      if (mr.posts) await seedPosts(api, project, found);
+      if (mr.versions) await seedVersions(api, project, found);
+    } catch (e) {
+      console.error(`  !${found.iid}: ${e.message}`);
+      process.exitCode = 1;
+    }
   }
 }
 
@@ -169,14 +175,14 @@ Changes:
 `;
 
 /* A new MR's diff is computed in the background: wait for it. */
-async function readyDiff(api, route) {
+async function readyDiff(api, route, label) {
   const headers = { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN };
   for (let i = 0; ; i++) {
     const info = await api('GET', route);
     const res = info.diff_refs && info.diff_refs.head_sha ? await fetch(`${BASE}/api/v4${route}/raw_diffs`, { headers }) : null;
     const diff = res && res.ok ? await res.text() : '';
     if (/^diff --git /.test(diff)) return { info, diff };
-    if (i >= 60) throw new Error(`${route}: its diff is not ready after two minutes`);
+    if (i >= 60) throw new Error(`${label}: its diff is not ready after two minutes`);
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
@@ -193,19 +199,23 @@ const VERSION_BLOCKS = [
   ['Refunds', 'Refunds are computed from the fee tier that applied when the trip was cancelled.', 'sample/app/refunds.ts · lines 1–46'],
   ['Receipt', 'The receipt lists the fee and the refund on separate lines.', 'sample/app/receipt.ts · lines 1–42'],
 ];
-const versionDraft = (n) => '## Guide\n\n### Cancellation fees\n\n' + VERSION_BLOCKS.slice(0, n)
+const versionDraft = (n) => `## Guide\n\n${VERSION_CHAPTER(n)}\n\n` + VERSION_BLOCKS.slice(0, n)
   .map(([title, text, link]) => `#### ${title}\n\n${text}\n\nChanges:\n\n- [${link}](x)\n`).join('\n');
 
 /* Three Guides (one, two and three blocks) with a comment that is no
-   Guide after the first, once: only when the MR has no Guide yet. */
+   Guide after the first. Kept while they are complete, in order and the
+   newest Guide; otherwise (a failed run, a Guide posted by hand after them)
+   the seed's own posts are deleted and posted again, so they come last. */
 async function seedVersions(api, project, mr) {
   const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
-  const notes = await api('GET', `${route}/notes?per_page=100`);
-  if (notes.some((n) => !n.system && /^## Guide\s*$/m.test(n.body || ''))) return;
-  const { info, diff } = await readyDiff(api, route);
+  const notes = await api('GET', `${route}/notes?per_page=100&sort=asc&order_by=created_at`);
+  const fixture = versionsFixture(notes);
+  if (!fixture.error) return;
+  for (const n of fixture.seeded) await api('DELETE', `${route}/notes/${n.id}`);
+  const { info, diff } = await readyDiff(api, route, `!${mr.iid}`);
   for (const n of [1, 2, 3]) {
     await api('POST', `${route}/notes`, { body: finishGuide(versionDraft(n), info, diff) });
-    if (n === 1) await api('POST', `${route}/notes`, { body: 'Starting with the fee tiers.' });
+    if (n === 1) await api('POST', `${route}/notes`, { body: SEED_COMMENT });
     // Distinct creation times, so the order is certain.
     await new Promise((r) => setTimeout(r, 1100));
   }
@@ -220,7 +230,7 @@ async function seedPosts(api, project, mr) {
   const has = (re) => notes.some((n) => !n.system && re.test(n.body || ''));
   const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
   const headers = { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN };
-  const { info, diff } = await readyDiff(api, route);
+  const { info, diff } = await readyDiff(api, route, `!${mr.iid}`);
   if (!has(/^## Guide\s*$/m)) {
     await api('POST', `${route}/notes`, { body: finishGuide(GUIDE_DRAFT, info, diff) });
     console.log(`  posted a Guide on !${mr.iid}`);

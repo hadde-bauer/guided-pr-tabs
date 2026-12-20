@@ -40,4 +40,24 @@ function client(baseUrl, token) {
   };
 }
 
-module.exports = { loadEnv, setEnvValue, client };
+/* The seed's versions fixture (seed.js, used by tools/e2e-gitlab.js): its
+   Guides carry their version in a chapter title, the plain comment is this
+   text. versionsFixture(notes) finds them in a merge request's notes (oldest
+   first) and says what is wrong when they are not the newest posts. */
+const VERSION_CHAPTER = (n) => `### Cancellation fees (seed version ${n})`;
+const SEED_COMMENT = 'Starting with the fee tiers (seed comment).';
+function versionsFixture(notes) {
+  const own = notes.filter((n) => !n.system);
+  const isGuide = (n) => /^## Guide\s*$/m.test(n.body || '');
+  const versionOf = (n) => { const m = /^### Cancellation fees \(seed version (\d)\)$/m.exec(n.body || ''); return m ? +m[1] : 0; };
+  const seeded = own.filter((n) => (isGuide(n) && versionOf(n)) || n.body === SEED_COMMENT);
+  const order = seeded.map((n) => (n.body === SEED_COMMENT ? 'c' : String(versionOf(n)))).join('');
+  const guides = own.filter(isGuide);
+  let error = null;
+  if (order !== '1c23') error = order ? `the seed's posts are ${order}, not 1c23` : 'no seed posts';
+  else if (guides[guides.length - 1] !== seeded[3]) error = 'a newer Guide than the seed\'s version 3';
+  const id = (n) => String(n.id);
+  return { error, seeded, all: guides.map(id), guides: error ? [] : [seeded[0], seeded[2], seeded[3]].map(id), comment: error ? null : id(seeded[1]) };
+}
+
+module.exports = { loadEnv, setEnvValue, client, VERSION_CHAPTER, SEED_COMMENT, versionsFixture };
