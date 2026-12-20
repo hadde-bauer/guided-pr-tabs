@@ -1,52 +1,49 @@
-/* The settings page: hosts as typed -> the permission to ask for, and
-   the agent config check. The background script registers the content
-   scripts for every granted host. */
+/* The settings page: its JSON checked, hosts as typed -> the permission
+   to ask for. The background script registers the content scripts for
+   every granted host. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { hostPattern, agentsProblems } = require("../extension/options/options.js");
+const { hostPattern, parseSettings } = require("../extension/options/options.js");
 
 const EXTENSION = path.join(__dirname, "../extension");
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(EXTENSION, "config/agents.json"), "utf8"));
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(EXTENSION, "manifest.json"), "utf8"));
 
-test("a host as typed becomes a pattern for the whole host", () => {
+test("an instance's address becomes a pattern for the whole host", () => {
   assert.equal(hostPattern("gitlab.example.com"), "*://gitlab.example.com/*");
   assert.equal(hostPattern("  https://gitlab.example.com/group/project  "), "*://gitlab.example.com/*");
   assert.equal(hostPattern("http://127.0.0.1:8929"), "*://127.0.0.1/*");
   assert.equal(hostPattern("HTTP://Git.Example.COM"), "*://git.example.com/*");
 });
 
-test("hosts that cannot be added say why", () => {
-  assert.throws(() => hostPattern(""), /Enter your GitLab/);
+test("addresses that cannot be added say why", () => {
+  assert.throws(() => hostPattern(""), /must be the instance's address/);
   assert.throws(() => hostPattern("ftp://example.com"), /Only http and https/);
   assert.throws(() => hostPattern("https://*.example.com"), /without wildcards/);
   assert.throws(() => hostPattern("https://exa mple.com"), /not a web address/);
-  assert.throws(() => hostPattern("gitlab.com"), /works without adding it/);
-  assert.throws(() => hostPattern("https://github.com/o/r"), /works without adding it/);
+  assert.throws(() => hostPattern("gitlab.com"), /works without an entry/);
+  assert.throws(() => hostPattern("https://github.com/o/r"), /works without an entry/);
 });
 
-test("the built-in agent config passes the check", () => {
-  assert.deepEqual(agentsProblems(DEFAULTS), []);
+test("settings: hosts with their patterns, and the agent config", () => {
+  const hosts = [{ url: "https://gitlab.example.com", platform: "gitlab" }, { url: "http://127.0.0.1:8929", platform: "gitlab" }];
+  assert.deepEqual(parseSettings(JSON.stringify({ hosts })), { hosts, patterns: ["*://gitlab.example.com/*", "*://127.0.0.1/*"], agents: undefined });
+  assert.deepEqual(parseSettings("{}"), { hosts: [], patterns: [], agents: undefined });
+  assert.deepEqual(parseSettings(JSON.stringify({ agents: DEFAULTS })).agents, DEFAULTS);
 });
 
-test("broken agent configs name what is wrong", () => {
-  assert.deepEqual(agentsProblems([]), ["The config must be a JSON object."]);
-  assert.deepEqual(agentsProblems({ tools: [] }), ["\"tools\" must be a list of at least one CLI."]);
-  const tool = (fields) => ({ tools: [Object.assign({ id: "claude", label: "Claude", models: [] }, fields)] });
-  assert.deepEqual(agentsProblems(tool({ label: "" })), ["tools[0] (claude): \"label\" must be a non-empty string."]);
-  assert.deepEqual(agentsProblems(tool({ models: undefined })), ["tools[0] (claude): \"models\" must be a list (empty for none)."]);
-  assert.deepEqual(agentsProblems(tool({ model: "haiku" })), ["tools[0] (claude): \"model\" must name one of its models."]);
-  assert.deepEqual(agentsProblems(tool({ models: [{ id: "haiku", efforts: ["low"], effort: "max" }] })),
-    ["tools[0] (claude).models[0] (haiku): \"effort\" must be one of its efforts."]);
-  assert.deepEqual(agentsProblems(tool({ models: [{ id: "a" }, { id: "a", target: 3 }] })), [
-    "tools[0] (claude).models[1]: the id \"a\" is used twice.",
-    "tools[0] (claude).models[1]: \"target\" must be a non-empty string.",
-  ]);
-  assert.deepEqual(agentsProblems({ tools: [{ id: "x", label: "X", models: [] }, { id: "x", label: "Y", models: [] }] }),
-    ["tools[1]: the id \"x\" is used twice."]);
+test("broken settings name what is wrong", () => {
+  const wrong = (settings, why) => assert.throws(() => parseSettings(typeof settings === "string" ? settings : JSON.stringify(settings)), why);
+  wrong("{ nope", /Not valid JSON/);
+  wrong([], /must be a JSON object/);
+  wrong({ host: [] }, /Unknown setting: host\./);
+  wrong({ hosts: "gitlab.example.com" }, /"hosts" must be a list/);
+  wrong({ hosts: [{ url: "https://gitlab.example.com" }] }, /hosts\[0\]: "platform" must be "gitlab"/);
+  wrong({ hosts: [{ url: "gitlab.com", platform: "gitlab" }] }, /hosts\[0\]: gitlab\.com works without an entry/);
+  wrong({ agents: { models: [] } }, /"agents" must be an object with a "tools" list/);
 });
 
 /* background.js with permissions and scripting: what it registers. */

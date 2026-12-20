@@ -28,7 +28,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const puppeteer = require("puppeteer-core");
-const { launchOptions, devHosts, addHosts } = require("./dev-hosts.js");
+const { LAUNCH, devHosts, addHosts } = require("./dev-hosts.js");
 
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
@@ -48,7 +48,7 @@ function copyExtension() {
   fs.cpSync(SOURCE, COPY, { recursive: true });
 }
 
-// The local GitLab, added on the settings page after every install
+// The local GitLab, saved in the settings after every install
 // (tools/dev-hosts.js): a reinstall drops the add-on's permissions.
 async function install(browser) {
   const extension = await browser.installExtension(COPY);
@@ -61,7 +61,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main() {
   fs.mkdirSync(PROFILE, { recursive: true });
   copyExtension();
-  const launch = launchOptions(PROFILE);
   const browser = await puppeteer.launch({
     browser: "firefox",
     executablePath: process.env.FIREFOX || "/usr/bin/firefox",
@@ -69,8 +68,8 @@ async function main() {
     userDataDir: PROFILE,
     defaultViewport: null,
     args: ["--width=1400", "--height=1000"],
-    env: launch.env,
-    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false }, launch.extraPrefsFirefox),
+    env: LAUNCH.env,
+    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false }, LAUNCH.extraPrefsFirefox),
   });
   browser.on("disconnected", () => { console.log("Firefox closed"); process.exit(0); });
   let extension = await install(browser);

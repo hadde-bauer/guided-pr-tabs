@@ -1,156 +1,97 @@
-/* The settings page (Add-ons Manager › Guided PR Tabs › Preferences).
-   GitLab hosts: each is a granted optional host permission, and the
-   background script runs the content scripts on every granted host.
-   Agents: the user's own config/agents.json, saved under the storage key
-   "agentsConfig" (background.js reads it). */
+/* The settings page (Add-ons Manager › Guided PR Tabs › Preferences): one
+   JSON document, its schema in the README.
+   hosts: self-managed GitLab instances, stored as "hosts". Each is an
+   optional host permission, asked for on Save; background.js runs the
+   content scripts on every granted one.
+   agents: the user's own config/agents.json, stored as "agentsConfig"
+   (background.js reads it). */
 (function (root) {
   "use strict";
 
-  /* A host as typed ("gitlab.example.com", "http://127.0.0.1:8929/x") ->
-     the match pattern to ask for ("*://127.0.0.1/*"); throws with the
+  /* An instance's address ("gitlab.example.com", "http://127.0.0.1:8929")
+     -> the match pattern to ask for ("*://127.0.0.1/*"); throws with the
      reason when there is none. The pattern covers http and https, and
      every port: Firefox takes a port in a pattern but then matches
-     nothing. background.js registers the scripts for these patterns. */
+     nothing. */
   function hostPattern(input) {
     var text = String(input || "").trim();
-    if (!text) throw new Error("Enter your GitLab's address, e.g. https://gitlab.example.com.");
+    if (!text) throw new Error("\"url\" must be the instance's address, e.g. https://gitlab.example.com.");
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = "https://" + text;
     var url;
-    try { url = new URL(text); } catch (e) { throw new Error("That is not a web address."); }
+    try { url = new URL(text); } catch (e) { throw new Error(input + " is not a web address."); }
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Only http and https addresses work.");
     if (!url.hostname || url.hostname.indexOf("*") !== -1) throw new Error("Enter one host, without wildcards.");
-    if (/^(github|gitlab)\.com$/.test(url.hostname)) throw new Error(url.hostname + " works without adding it.");
+    if (/^(github|gitlab)\.com$/.test(url.hostname)) throw new Error(url.hostname + " works without an entry.");
     return "*://" + url.hostname + "/*";
   }
-  var HOST = /^\*:\/\/([^*/]+)\/\*$/;
 
-  function isText(value) { return typeof value === "string" && value.trim() !== ""; }
-  function isObject(value) { return !!value && typeof value === "object" && !Array.isArray(value); }
-
-  /* What is wrong with an agent config (what background.js and the
-     Regenerate dialog rely on), as sentences; none when it is fine. */
-  function agentsProblems(config) {
-    if (!isObject(config)) return ["The config must be a JSON object."];
-    if (!Array.isArray(config.tools) || !config.tools.length) return ["\"tools\" must be a list of at least one CLI."];
-    var problems = [];
-    if (config.efforts != null && !isObject(config.efforts)) problems.push("\"efforts\" must be an object (effort id: label).");
-    var toolIds = {};
-    config.tools.forEach(function (tool, i) {
-      var where = "tools[" + i + "]";
-      if (!isObject(tool)) { problems.push(where + " must be an object."); return; }
-      if (!isText(tool.id)) problems.push(where + ": \"id\" must be a non-empty string.");
-      else if (toolIds[tool.id]) problems.push(where + ": the id \"" + tool.id + "\" is used twice.");
-      else { toolIds[tool.id] = true; where += " (" + tool.id + ")"; }
-      if (!isText(tool.label)) problems.push(where + ": \"label\" must be a non-empty string.");
-      if (!Array.isArray(tool.models)) { problems.push(where + ": \"models\" must be a list (empty for none)."); return; }
-      var modelIds = {};
-      tool.models.forEach(function (model, j) {
-        var at = where + ".models[" + j + "]";
-        if (!isObject(model)) { problems.push(at + " must be an object."); return; }
-        if (!isText(model.id)) problems.push(at + ": \"id\" must be a non-empty string.");
-        else if (modelIds[model.id]) problems.push(at + ": the id \"" + model.id + "\" is used twice.");
-        else { modelIds[model.id] = true; at += " (" + model.id + ")"; }
-        ["label", "target"].forEach(function (key) {
-          if (model[key] != null && !isText(model[key])) problems.push(at + ": \"" + key + "\" must be a non-empty string.");
-        });
-        if (model.efforts != null && !(Array.isArray(model.efforts) && model.efforts.every(isText))) {
-          problems.push(at + ": \"efforts\" must be a list of effort ids.");
-        } else if (model.effort != null && (model.efforts || []).indexOf(model.effort) === -1) {
-          problems.push(at + ": \"effort\" must be one of its efforts.");
-        }
-      });
-      if (tool.model != null && !modelIds[tool.model]) problems.push(where + ": \"model\" must name one of its models.");
+  /* The settings JSON, checked: { hosts, patterns, agents }; throws with
+     what is wrong. */
+  function parseSettings(text) {
+    var settings;
+    try { settings = JSON.parse(text); } catch (e) { throw new Error("Not valid JSON: " + e.message); }
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("The settings must be a JSON object.");
+    var unknown = Object.keys(settings).filter(function (key) { return key !== "hosts" && key !== "agents"; });
+    if (unknown.length) throw new Error("Unknown setting: " + unknown.join(", ") + ".");
+    var hosts = settings.hosts || [];
+    if (!Array.isArray(hosts)) throw new Error("\"hosts\" must be a list.");
+    var patterns = hosts.map(function (host, i) {
+      if (!host || host.platform !== "gitlab") throw new Error("hosts[" + i + "]: \"platform\" must be \"gitlab\".");
+      try { return hostPattern(host.url); } catch (e) { throw new Error("hosts[" + i + "]: " + e.message); }
     });
-    return problems;
+    var agents = settings.agents;
+    if (agents !== undefined && !(agents && Array.isArray(agents.tools))) throw new Error("\"agents\" must be an object with a \"tools\" list.");
+    return { hosts: hosts, patterns: patterns, agents: agents };
   }
 
   /* ---------- the page ---------- */
 
+  var ADDED = /^\*:\/\/[^*/]+\/\*$/; // what hostPattern asks for
+
   function start(doc, api) {
-    function $(id) { return doc.getElementById(id); }
-    function say(id, text, isError) {
-      $(id).textContent = text || "";
-      $(id).classList.toggle("error", !!isError);
+    var area = doc.getElementById("settings");
+    var status = doc.getElementById("status");
+    function say(text, isError) {
+      status.textContent = text;
+      status.className = isError ? "error" : "";
     }
-    function failed(id) { return function (e) { say(id, String(e && e.message || e), true); }; }
+    function failed(e) { say(String(e && e.message || e), true); }
 
-    function showHosts() {
-      return Promise.resolve(api.permissions.getAll()).then(function (all) {
-        var origins = (all.origins || []).filter(function (o) { return HOST.test(o); });
-        var list = $("hosts");
-        list.textContent = "";
-        origins.forEach(function (origin) {
-          var item = doc.createElement("li");
-          var name = doc.createElement("span");
-          name.textContent = HOST.exec(origin)[1];
-          var remove = doc.createElement("button");
-          remove.type = "button";
-          remove.textContent = "Remove";
-          remove.addEventListener("click", function () {
-            api.permissions.remove({ origins: [origin] }).then(function () {
-              say("host-status", "Removed " + name.textContent + ".");
-            }, failed("host-status"));
-          });
-          item.appendChild(name);
-          item.appendChild(remove);
-          list.appendChild(item);
-        });
-        $("hosts-empty").hidden = origins.length > 0;
-      }).catch(failed("host-status"));
+    function show() {
+      return Promise.all([api.storage.local.get(["hosts", "agentsConfig"]), api.permissions.getAll()]).then(function (found) {
+        var settings = { hosts: found[0].hosts || [] };
+        if (found[0].agentsConfig) settings.agents = found[0].agentsConfig;
+        area.value = JSON.stringify(settings, null, 2) + "\n";
+        // Access taken away in the Add-ons Manager.
+        var granted = found[1].origins || [];
+        var missing = settings.hosts.filter(function (h) { return granted.indexOf(hostPattern(h.url)) === -1; });
+        if (missing.length) say("No access to " + missing.map(function (h) { return h.url; }).join(", ") + ": Save asks Firefox again.", true);
+      }).catch(failed);
     }
 
-    $("host-form").addEventListener("submit", function (event) {
-      event.preventDefault();
-      var pattern;
-      try { pattern = hostPattern($("host").value); } catch (e) { say("host-status", e.message, true); return; }
-      var name = HOST.exec(pattern)[1];
-      // Right in the event handler: Firefox only asks during user input.
-      api.permissions.request({ origins: [pattern] }).then(function (granted) {
-        if (!granted) { say("host-status", "Firefox was not allowed to give access to " + name + ".", true); return; }
-        $("host").value = "";
-        say("host-status", "Added " + name + ".");
-      }, failed("host-status"));
+    doc.getElementById("save").addEventListener("click", function () {
+      var settings;
+      try { settings = parseSettings(area.value); } catch (e) { failed(e); return; }
+      // Right in the click handler: Firefox only asks during user input.
+      var asked = settings.patterns.length ? api.permissions.request({ origins: settings.patterns }) : Promise.resolve(true);
+      asked.then(function (granted) {
+        if (!granted) throw new Error("Firefox was not allowed to give access to the hosts: nothing saved.");
+        return api.permissions.getAll();
+      }).then(function (all) {
+        var dropped = (all.origins || []).filter(function (o) { return ADDED.test(o) && settings.patterns.indexOf(o) === -1; });
+        return Promise.all([
+          dropped.length ? api.permissions.remove({ origins: dropped }) : null,
+          api.storage.local.set({ hosts: settings.hosts }),
+          settings.agents ? api.storage.local.set({ agentsConfig: settings.agents }) : api.storage.local.remove("agentsConfig"),
+        ]);
+      }).then(function () {
+        say("Saved.");
+        return show();
+      }, failed);
     });
-    // Also when access changes in the Add-ons Manager.
-    api.permissions.onAdded.addListener(showHosts);
-    api.permissions.onRemoved.addListener(showHosts);
-    showHosts();
-
-    var defaultsText = fetch(api.runtime.getURL("config/agents.json")).then(function (res) { return res.text(); });
-    function showAgents() {
-      return Promise.all([api.storage.local.get("agentsConfig"), defaultsText]).then(function (found) {
-        var own = found[0] && found[0].agentsConfig;
-        $("agents").value = own ? JSON.stringify(own, null, 2) + "\n" : found[1];
-        $("agents-source").textContent = own ? "Your own config." : "The built-in config.";
-        $("agents-reset").disabled = !own;
-      }).catch(failed("agents-status"));
-    }
-
-    $("agents-save").addEventListener("click", function () {
-      var config;
-      try { config = JSON.parse($("agents").value); } catch (e) { say("agents-status", "Not valid JSON: " + e.message, true); return; }
-      var problems = agentsProblems(config);
-      if (problems.length) { say("agents-status", problems.join("\n"), true); return; }
-      defaultsText.then(function (text) {
-        // The built-in config, unchanged: nothing of the user's to keep.
-        if (JSON.stringify(config) === JSON.stringify(JSON.parse(text))) return api.storage.local.remove("agentsConfig").then(function () { return "built-in"; });
-        return api.storage.local.set({ agentsConfig: config });
-      }).then(function (which) {
-        say("agents-status", which === "built-in" ? "That is the built-in config: nothing saved." : "Saved. The dialog uses it the next time it opens.");
-        return showAgents();
-      }, failed("agents-status"));
-    });
-
-    $("agents-reset").addEventListener("click", function () {
-      api.storage.local.remove("agentsConfig").then(function () {
-        say("agents-status", "Back to the built-in config.");
-        return showAgents();
-      }, failed("agents-status"));
-    });
-    showAgents();
+    show();
   }
 
-  var exported = { hostPattern: hostPattern, agentsProblems: agentsProblems, start: start };
-  if (typeof module !== "undefined" && module.exports) module.exports = exported;
+  if (typeof module !== "undefined" && module.exports) module.exports = { hostPattern: hostPattern, parseSettings: parseSettings };
   else if (root.document && typeof browser !== "undefined") start(root.document, browser);
 })(typeof window !== "undefined" ? window : globalThis);

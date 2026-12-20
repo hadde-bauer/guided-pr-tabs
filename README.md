@@ -74,9 +74,9 @@ feature by feature.
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Settings page (Add-ons Manager › Guided PR Tabs › Preferences) | ✅ | ✅ |
-| Self-managed hosts, added on the settings page (Firefox asks for access; removing one revokes it) | ⬜ | ✅ |
-| Agent config as JSON: checked on Save, Reset to the defaults | ✅ | ✅ |
+| Settings as JSON (Add-ons Manager › Guided PR Tabs › Preferences; [schema](#settings)) | ✅ | ✅ |
+| Self-managed hosts (`hosts`; Firefox asks for access on Save, a removed host loses it) | ⬜ | ✅ |
+| Own agent config (`agents`, replaces `extension/config/agents.json`) | ✅ | ✅ |
 
 ### Browsers and testing
 
@@ -169,19 +169,122 @@ Then open a pull request — PR #1 of this repository is the live demo.
 Chromium works too for development: “Load unpacked” with the
 `extension/` folder.
 
-GitLab: gitlab.com works as is. For a self-managed GitLab, open the
-add-on's settings (`about:addons` › Guided PR Tabs › Preferences), enter
-its address (`https://gitlab.example.com`) and click **Add**; Firefox
-asks for access to the host. Access covers the host over http and
-https, on every port (Firefox's match patterns match nothing when they
-name a port), and the
-background script registers the content scripts for every host granted
-this way. **Remove** revokes the access again. Regenerate Guide and
-comments use `glab`, so sign in to the host there too
-(`glab auth login --hostname gitlab.example.com`). `npm run dev` and
-`npm run e2e:gitlab` add the local test instance from
-[tools/gitlab-local](tools/gitlab-local/README.md) on the settings page
-themselves (`GPR_DEV_HOSTS`, see `tools/dev-hosts.js`).
+GitLab: gitlab.com works as is. For a self-managed GitLab, add it to
+`hosts` in the add-on's [settings](#settings) and click **Save**.
+
+## Settings
+
+The add-on's settings (`about:addons` › Guided PR Tabs › Preferences) are
+one JSON document, checked on **Save**:
+
+```json
+{
+  "hosts": [
+    { "url": "https://gitlab.example.com", "platform": "gitlab" },
+    { "url": "http://127.0.0.1:8929", "platform": "gitlab" }
+  ],
+  "agents": {
+    "tools": [
+      {
+        "id": "claude",
+        "label": "Claude CLI",
+        "brand": "anthropic",
+        "model": "sonnet",
+        "isolation": ["sandboxed", "read-only"],
+        "models": [
+          { "id": "sonnet", "label": "Sonnet", "target": "sonnet", "efforts": ["medium", "high"], "effort": "high" },
+          { "id": "opus", "label": "Opus", "target": "opus", "efforts": ["high", "max"], "effort": "high" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `hosts`: self-managed GitLab instances the tabs run on, besides
+  github.com and gitlab.com. On Save, Firefox asks for access to new
+  hosts, and hosts no longer listed lose it. Access covers the host over
+  http and https, on every port (Firefox's match patterns match nothing
+  when they name a port). Regenerate Guide and comments use `glab`, so
+  sign in to the host there too (`glab auth login --hostname
+  gitlab.example.com`). Only GitLab for now: `platform` leaves room for
+  GitHub Enterprise.
+- `agents` (optional): replaces
+  [`extension/config/agents.json`](extension/config/agents.json), the
+  CLIs, models and efforts of Regenerate Guide (see below), also after
+  updates; leave it out for the built-in one.
+
+`npm run dev` and `npm run e2e:gitlab` save the local test instance from
+[tools/gitlab-local](tools/gitlab-local/README.md) as a host themselves
+(`GPR_DEV_HOSTS`, see `tools/dev-hosts.js`).
+
+<details>
+<summary>JSON Schema</summary>
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Guided PR Tabs settings",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "hosts": {
+      "description": "Self-managed instances the tabs run on, besides github.com and gitlab.com.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "platform"],
+        "properties": {
+          "url": { "type": "string", "description": "The instance's address, e.g. https://gitlab.example.com. Path and port do not matter." },
+          "platform": { "enum": ["gitlab"] }
+        }
+      }
+    },
+    "agents": {
+      "description": "Replaces extension/config/agents.json.",
+      "type": "object",
+      "required": ["tools"],
+      "properties": {
+        "version": { "type": "integer" },
+        "about": { "type": "string" },
+        "efforts": { "description": "Menu labels by effort id.", "type": "object", "additionalProperties": { "type": "string" } },
+        "tools": { "type": "array", "items": { "$ref": "#/$defs/tool" } }
+      }
+    }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "required": ["id", "label", "models"],
+      "properties": {
+        "id": { "description": "A CLI the local helper can run.", "enum": ["claude", "agy", "muse", "codex", "grok", "opencode"] },
+        "label": { "type": "string" },
+        "brand": { "description": "Icon: extension/icons/brands/<brand>.svg.", "type": "string" },
+        "model": { "description": "The default model: one of models[].id.", "type": "string" },
+        "isolation": { "description": "Chips: how the CLI is isolated.", "type": "array", "items": { "enum": ["sandboxed", "partly sandboxed", "read-only"] } },
+        "detail": { "description": "The chips' tooltip.", "type": "string" },
+        "tested": { "description": "false marks the CLI untested.", "type": "boolean" },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/model" } }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "description": "The nickname the dialog saves.", "type": "string" },
+        "label": { "type": "string" },
+        "brand": { "type": "string" },
+        "target": { "description": "The model id the CLI gets (default: id).", "type": "string" },
+        "efforts": { "description": "Effort ids in menu order.", "type": "array", "items": { "type": "string" } },
+        "effort": { "description": "The default effort: one of efforts.", "type": "string" }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 ## Regenerate a Guide with a local agent
 
@@ -206,9 +309,7 @@ nickname (Claude: Haiku, Sonnet, Opus, Fable, which always mean the latest
 version; agy: Neon, Carbon, Helium; muse: Wonder, Ember, Spark), the model
 id each runs as, its efforts and default effort. muse only accepts
 versioned ids, so its entries need updating when muse ships new versions.
-Edit it on the add-on's settings page: the JSON is checked on Save, and
-a saved version (storage key `agentsConfig`) replaces the file, also after
-updates, until **Reset to defaults**. The
+The settings' `agents` replaces it (see [Settings](#settings)). The
 choice is saved in the add-on's storage (`browser.storage.local`) per
 repository; the last one is the default elsewhere. Brand icons:
 [Dashboard Icons](https://dashboardicons.com) (Apache-2.0,
@@ -301,7 +402,7 @@ Content scripts load in manifest order; each module is a global
   tabs and selection, Files changed links, review comments without the
   helper. **A new platform** is one sibling file that registers the
   same interface, plus its hosts in the manifest.
-- `options/`: the settings page (hosts, agent config); `background.js`
+- `options/`: the settings page (the settings JSON); `background.js`
   registers the content scripts for the hosts added there.
 - `gitlab.js`: the GitLab adapter: the same interface for merge
   requests, its own anchor scheme for Guide links (core takes it from
@@ -336,11 +437,8 @@ PR's current head; Assets that pass `assets.js check`) and post the file
 as a new comment only if it passes, printing its URL. `guide.js previous`
 and `assets.js previous` print the newest post the extension would show.
 
-Both work on GitHub (`gh`) and GitLab (`glab`). The platform is GitLab
-when the origin remote's host has `gitlab` in its name or `glab` is signed
-in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH host
-aliases); `guide.js platform` and `assets.js platform` print it, and
-`--platform github|gitlab` overrides it. On GitLab the Guide links Changes
+Both work on GitHub (`gh`) and GitLab (`glab`): GitHub unless the
+command has `--gitlab` or names a merge request URL. On GitLab the Guide links Changes
 (`/diffs?file_path=…#line_…`), posts go up as new MR notes and Assets use
 GitLab's own `/uploads/…` URLs.
 

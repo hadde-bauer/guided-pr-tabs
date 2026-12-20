@@ -17,12 +17,14 @@ scratch directory outside the repository (create one with `mktemp -d`).
 Run them from the repository root. Needs Node 18+ and, signed in, `gh`
 for GitHub or `glab` for GitLab.
 
-**GitHub or GitLab.** Ask the script once: `node <skill-dir>/scripts/guide.js
-platform` prints `github` or `gitlab`. It is GitLab when the origin
-remote's host has `gitlab` in its name or `glab` is signed in to it, and
-GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
-`--platform github|gitlab` to the scripts if that is wrong. Where a step
-has two commands, run the one for that platform.
+**GitHub or GitLab.** First find out where the change is opened: as a
+GitHub pull request, or as a GitLab merge request (gitlab.com or a
+self-managed GitLab). Your environment often says so already (a PR or MR
+link in the conversation, or the pull request your session tracks);
+otherwise the origin remote does (`git remote get-url origin`). For a
+merge request, add `--gitlab` to every `guide.js` command (or pass the MR's
+URL as `<pr>`); without either, the script works with GitHub. Where a
+step has two commands, run the one for that platform.
 
 **Posting.** Post only with `guide.js post` (step 6): it checks the
 Guide and posts it only if it passes. Never post with `gh` or `glab`

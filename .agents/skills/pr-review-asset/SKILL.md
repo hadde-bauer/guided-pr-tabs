@@ -15,12 +15,14 @@ scratch directory outside the repository (create one with `mktemp -d`).
 Run them from the repository root. Needs Node 18+ and, signed in, `gh`
 for GitHub or `glab` for GitLab.
 
-**GitHub or GitLab.** Ask the script once: `node <skill-dir>/scripts/assets.js
-platform` prints `github` or `gitlab`. It is GitLab when the origin
-remote's host has `gitlab` in its name or `glab` is signed in to it, and
-GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
-`--platform github|gitlab` to the scripts if that is wrong. Where a step
-has two commands, run the one for that platform.
+**GitHub or GitLab.** First find out where the change is opened: as a
+GitHub pull request, or as a GitLab merge request (gitlab.com or a
+self-managed GitLab). Your environment often says so already (a PR or MR
+link in the conversation, or the pull request your session tracks);
+otherwise the origin remote does (`git remote get-url origin`). For a
+merge request, add `--gitlab` to every `assets.js` command (or pass the MR's
+URL as `<pr>`); without either, the script works with GitHub. Where a
+step has two commands, run the one for that platform.
 
 **Posting.** Post only with `assets.js post` (step 7): it checks the
 post and posts it only if it passes. Never post with `gh` or `glab`
@@ -96,7 +98,7 @@ GitLab: upload each local file to the project; the command prints the
 URL to use (`/uploads/<hash>/<name>`, GitLab's own form for uploads):
 
 ```sh
-node <skill-dir>/scripts/assets.js upload <path/to/file>
+node <skill-dir>/scripts/assets.js upload <path/to/file> --gitlab
 ```
 
 GitHub: `gh` cannot upload attachments:

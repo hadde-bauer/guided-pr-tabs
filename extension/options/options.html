@@ -6,32 +6,13 @@
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <section aria-labelledby="hosts-title">
-    <h2 id="hosts-title">GitLab hosts</h2>
-    <p>The tabs work on github.com and gitlab.com. Add a self-managed GitLab to get them there too: Firefox asks you to allow access to it.</p>
-    <form id="host-form">
-      <label for="host">Address</label>
-      <input id="host" type="text" placeholder="https://gitlab.example.com" autocomplete="off" spellcheck="false">
-      <button type="submit">Add</button>
-    </form>
-    <p id="host-status" class="status" role="status"></p>
-    <ul id="hosts"></ul>
-    <p id="hosts-empty" class="hint">No hosts added.</p>
-    <p class="hint">Access covers the host over http and https, on every port. Reload pages that were open before. Regenerate Guide and comments also need a <code>glab</code> login for the host: <code>glab auth login --hostname gitlab.example.com</code>.</p>
-  </section>
-
-  <section aria-labelledby="agents-title">
-    <h2 id="agents-title">Agents</h2>
-    <p>The CLIs, models and efforts Regenerate Guide offers, as JSON. Models go by nickname: <code>label</code> is shown, <code>target</code> is the model id the CLI gets; <code>efforts</code> in menu order, <code>effort</code> the default. A saved config replaces the built-in one, also after updates, until you reset it.</p>
-    <p id="agents-source" class="hint"></p>
-    <textarea id="agents" rows="22" spellcheck="false" aria-labelledby="agents-title"></textarea>
-    <div class="actions">
-      <button id="agents-save" type="button">Save</button>
-      <button id="agents-reset" type="button">Reset to defaults</button>
-    </div>
-    <p id="agents-status" class="status" role="status"></p>
-  </section>
-
+  <h2 id="title">Settings</h2>
+  <p><code>hosts</code>: self-managed GitLab instances to add the tabs to (github.com and gitlab.com need no entry). On Save, Firefox asks for access to new hosts; removed ones lose it.</p>
+  <p><code>agents</code> (optional): replaces the <a href="../config/agents.json" target="_blank">built-in agent config</a> of Regenerate Guide. The README has the schema.</p>
+  <textarea id="settings" rows="16" spellcheck="false" aria-labelledby="title"></textarea>
+  <p><button id="save" type="button">Save</button></p>
+  <p id="status" role="status"></p>
+  <p class="hint">Access covers the host over http and https, on every port. Reload pages that were open before. Regenerate Guide and comments also need a <code>glab</code> login for the host: <code>glab auth login --hostname gitlab.example.com</code>.</p>
   <script src="options.js"></script>
 </body>
 </html>

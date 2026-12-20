@@ -2,7 +2,7 @@
 /* End-to-end check in real Firefox against the local GitLab
    (tools/gitlab-local: up, seed), like tools/e2e.js for GitHub. The
    extension is loaded as a temporary add-on, and the local host is added
-   on its settings page (tools/dev-hosts.js). Merge requests are found by
+   in its settings (tools/dev-hosts.js). Merge requests are found by
    their source branch:
 
      posts  test/inline-comments  (the seed's Guide, Assets and a review
@@ -18,7 +18,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
-const { launchOptions, addHosts } = require("./dev-hosts.js");
+const { LAUNCH, addHosts } = require("./dev-hosts.js");
 const { loadEnv } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
@@ -213,7 +213,7 @@ async function runLayout(name, ext, mrs) {
     headless: !process.env.HEADFUL,
     userDataDir: profile,
     defaultViewport: { width: 1440, height: 1000 },
-    ...launchOptions(profile),
+    ...LAUNCH,
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;

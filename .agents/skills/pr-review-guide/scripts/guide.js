@@ -11,11 +11,8 @@
      node guide.js previous [<pr>]                (the newest Guide the extension shows)
 
    <pr> is a number or URL; without it, the CLI uses the current branch's
-   PR (GitLab: merge request). The platform comes from --platform github|
-   gitlab, else from a PR URL, else from the origin remote: GitLab when
-   its host has gitlab in its name or glab is signed in to it, GitHub
-   otherwise (github.com, Enterprise, SSH host aliases). `guide.js
-   platform` prints it.
+   PR (GitLab: merge request). GitLab with --gitlab or a merge request
+   URL, GitHub otherwise.
    Offline (tests): --diff <file> --head <sha> --files-url <url> replace
    the gh calls (not for post).
 
@@ -396,7 +393,8 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
 function parseArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) args[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === "--gitlab") args.gitlab = true;
+    else if (argv[i].startsWith("--")) args[argv[i].slice(2)] = argv[++i];
     else args._.push(argv[i]);
   }
   return args;
@@ -426,41 +424,9 @@ function cli(tool, args, env, retry) {
 const gh = (args) => cli("gh", args, null, true);
 const glab = (args, env) => cli("glab", args, env, true);
 
-function originUrl() {
-  try {
-    return execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch (e) { return ""; }
-}
-
-/* "github" or "gitlab": --platform, a PR URL, or the origin's host. */
+/* "gitlab" for --gitlab or a merge request URL, else "github". */
 function platformOf(pr, args) {
-  if (args && args.platform) {
-    if (!/^(github|gitlab)$/.test(args.platform)) throw new Error("--platform is github or gitlab");
-    return args.platform;
-  }
-  if (pr && /\/-\/merge_requests\/\d+/.test(pr)) return "gitlab";
-  if (pr && /^https:\/\/github\.com\//.test(pr)) return "github";
-  return originPlatform(originUrl());
-}
-
-/* The platform of a remote URL: GitLab when its host says so or glab is
-   signed in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH
-   host aliases). */
-function originPlatform(url, knows) {
-  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url || "") || /^(?:[^@/]+@)?([^/:]+):/.exec(url || "");
-  if (!m) return "github";
-  const hostPort = m[1].toLowerCase();
-  const host = hostPort.replace(/:\d+$/, "");
-  if (host === "github.com") return "github";
-  if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
-  return [...new Set([hostPort, host])].some(knows || glabKnows) ? "gitlab" : "github";
-}
-
-function glabKnows(host) {
-  try {
-    return !!execFileSync("glab", ["config", "get", "user", "--host", host],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
-  } catch (e) { return false; }
+  return (args && args.gitlab) || /\/-\/merge_requests\/\d+/.test(pr || "") ? "gitlab" : "github";
 }
 
 /* glab arguments naming a merge request: its number, a URL (with -R for
@@ -554,7 +520,7 @@ function write(text, out) {
 }
 
 const USAGE = "usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n" +
-  "  guide.js check <guide.md> [<pr>]\n  guide.js post <guide.md> [<pr>]\n  guide.js previous [<pr>]\n  guide.js platform [<pr>]   (github or gitlab)\n  [--platform github|gitlab]";
+  "  guide.js check <guide.md> [<pr>]\n  guide.js post <guide.md> [<pr>]\n  guide.js previous [<pr>]\n  [--gitlab] on GitLab";
 
 function main(argv) {
   const args = parseArgs(argv);
@@ -584,10 +550,6 @@ function main(argv) {
     }
     write(result.guide, args.out);
     console.error("OK: " + result.blocks + " blocks, all " + result.coverage.total + " changed lines each in one block, commit " + pr.head + (args.out ? ", written to " + args.out : ""));
-    return 0;
-  }
-  if (command === "platform") {
-    process.stdout.write(platformOf(rest[0], args) + "\n");
     return 0;
   }
   if (command === "previous") {
@@ -650,7 +612,7 @@ function checkGuide(text, pr) {
   return problems;
 }
 
-module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, diffLink, extractGuide, checkGuide, platformOf, originPlatform, gitlabTarget };
+module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, diffLink, extractGuide, checkGuide, platformOf, gitlabTarget };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

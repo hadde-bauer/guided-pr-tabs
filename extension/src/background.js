@@ -29,10 +29,10 @@
 })();
 
 /* Self-managed GitLab hosts. The manifest's content scripts run on
-   github.com and gitlab.com; every host the user added on the settings
-   page (an optional host permission "*://<host>/*") gets the same scripts
-   and CSS, registered here. The granted permissions are the list: nothing
-   else is stored, and a host revoked in the Add-ons Manager drops out too.
+   github.com and gitlab.com; every host in the settings' "hosts" (an
+   optional host permission "*://<host>/*", asked for by the settings
+   page) gets the same scripts and CSS, registered here. The granted
+   permissions count, so a host revoked in the Add-ons Manager drops out.
    Access to all websites, which the Add-ons Manager can grant, is no
    host: the scripts would run twice on github.com. */
 (function () {
