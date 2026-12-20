@@ -18,7 +18,7 @@ feature by feature.
 | --- | --- | --- |
 | Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ✅ |
 | Every page layout (GitHub: logged out, React, Overview preview; GitLab: signed in and out, the sticky tab bar, Rapid Diffs and the older Changes view) | ✅ | ⚠️ |
-| Links that open a tab (`#guide`, `#assets`; older `#gpr-guide` links still work), Back/Forward, reload | ✅ | ✅ |
+| Links that open a tab (`#guide`, `#assets`), Back/Forward, reload | ✅ | ✅ |
 | Every post on its own: `#guide-<comment number>`, a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ⚠️ |
 | Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ✅ |
 | Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ✅ |
