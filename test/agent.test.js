@@ -265,7 +265,7 @@ test("writeGuide asks once more for leftover lines and keeps only a better answe
 });
 
 test("Claude's live output: its current action and its answer", () => {
-  const { claudeActivity, claudeAnswer } = require("../native/guided-pr-agent.js");
+  const { claudeActivity, claudeAnswer, claudeFailure } = require("../native/guided-pr-agent.js");
   const ctx = { checkout: "/tmp/x/repo" };
   const use = (name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name, input }] } });
   assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/extension/src/core.js" }), ctx), "Reading extension/src/core.js");
@@ -279,5 +279,14 @@ test("Claude's live output: its current action and its answer", () => {
     JSON.stringify({ type: "result", subtype: "success", result: "## Guide\n" }), ""].join("\n");
   assert.equal(claudeAnswer(stream), "## Guide\n");
   assert.throws(() => claudeAnswer(JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), /rate limited/);
+  // No result event: the last message's text, else a clear error.
+  assert.equal(claudeAnswer([use("Read", { file_path: "a" }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "## Guide\n" }] } })].join("\n")), "## Guide\n");
+  assert.throws(() => claudeAnswer(use("Read", { file_path: "a" })), /without an answer/);
+  // A failed run: Claude's own reason, also after a line cut off in front.
+  assert.equal(claudeFailure('ype":"assistant"}\n' + JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), "rate limited");
+  assert.equal(claudeFailure("not json"), null);
+  // A relative path counts from the checkout.
+  assert.equal(claudeActivity(use("Read", { file_path: "src/a/index.js" }), ctx), "Reading src/a/index.js");
 
 });

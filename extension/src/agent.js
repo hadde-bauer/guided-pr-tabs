@@ -65,6 +65,8 @@
      running step update on tick(). */
   function progressView(doc, state) {
     var box = el(doc, "div", "gpt-progress");
+    // Inside the dialog's live region: not read out on every update.
+    box.setAttribute("aria-live", "off");
     var list = el(doc, "ol", "gpt-steps");
     (state.steps || []).forEach(function (step) {
       var kind = step.failed ? "failed" : step.endedAt ? "done" : "running";
