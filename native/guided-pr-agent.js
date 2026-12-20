@@ -195,7 +195,12 @@ function run(bin, args, options) {
     const child = spawn(bin, args, {
       cwd: options.cwd, env: Object.assign({}, options.env || process.env, { GIT_TERMINAL_PROMPT: "0" }), stdio: [options.input != null ? "pipe" : "ignore", "pipe", "pipe"], detached: true,
     });
-    if (options.input != null) child.stdin.end(options.input);
+    if (options.input != null) {
+      // A child that exits before reading all of it (EPIPE) fails through
+      // its exit code below, not as an uncaught error of the helper.
+      child.stdin.on("error", () => {});
+      child.stdin.end(options.input);
+    }
     if (job) job.children.add(child);
     let out = "";
     let err = "";

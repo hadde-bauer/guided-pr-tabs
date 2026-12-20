@@ -157,16 +157,21 @@ function reviewArgs(message) {
 
 /* Diff notes from discussions, each with its discussion's first note as
    gpr_reply_to and its URL: what the extension's reviewComment reads.
-   head: the MR's head commit. GitLab moves a thread's position to each new
-   head while its line exists; one left at an older head is outdated and,
-   like GitHub's outdated comments, shows under no line. */
-function threadNotes(discussions, url, head) {
+   refs: the MR's diff_refs. A thread is outdated as GitLab itself decides
+   (DiffPositionableNote#active?, the "active" of its pages): its
+   position's diff refs differ from the MR's. GitLab moves positions to a
+   new head in a background job, so right after a push its own pages show
+   those threads as outdated too, until the job has run. Outdated threads,
+   like GitHub's, show under no line. */
+function threadNotes(discussions, url, refs) {
+  const keys = ["base_sha", "start_sha", "head_sha"];
+  const outdated = (p) => !!refs && keys.some((k) => refs[k] && p[k] && p[k] !== refs[k]);
   const out = [];
   discussions.forEach((d) => {
     const notes = (d && d.notes) || [];
     const first = notes[0];
     if (!first || first.type !== "DiffNote" || !first.position) return;
-    if (d.active === false || (head && first.position.head_sha && first.position.head_sha !== head)) return;
+    if (d.active === false || outdated(first.position)) return;
     notes.forEach((n, i) => {
       if (n.system) return;
       out.push(Object.assign({}, n, { position: n.position || first.position, gpr_reply_to: i ? first.id : null, gpr_url: url + "#note_" + n.id }));
@@ -175,9 +180,9 @@ function threadNotes(discussions, url, head) {
   return out;
 }
 
-function reviewResult(message, out, head) {
+function reviewResult(message, out, refs) {
   const url = mrUrl(String(message.repo), String(message.number));
-  if (message.type === "review-comments") return { type: "review-comments", comments: threadNotes(ndjson(out), url, head) };
+  if (message.type === "review-comments") return { type: "review-comments", comments: threadNotes(ndjson(out), url, refs) };
   const note = JSON.parse(out || "null") || {};
   return { type: message.type, comment: Object.assign(note, { gpr_url: url + "#note_" + note.id }) };
 }
@@ -223,15 +228,16 @@ async function review(run, glab, message) {
         api(run, glab, r.repo, mr),
       ]);
       const refs = JSON.parse(info).diff_refs || {};
-      return reviewResult(message, list, refs.head_sha);
+      return reviewResult(message, list, refs);
     }
     if (message.type === "reply") {
       const discussions = ndjson(await api(run, glab, r.repo, mr + "/discussions?per_page=100", ["--paginate", "--output", "ndjson"]));
       const thread = discussions.find((d) => (d.notes || []).some((n) => String(n.id) === r.id));
       if (!thread) throw new Error("The thread was not found.");
       const root = thread.notes[0];
+      // On stdin, as JSON: a long reply is no command-line argument (E2BIG).
       const note = JSON.parse(await api(run, glab, r.repo, mr + "/discussions/" + encodeURIComponent(thread.id) + "/notes",
-        ["-X", "POST", "-f", "body=" + r.body]));
+        ["-X", "POST", "-H", "Content-Type: application/json", "--input", "-"], { input: JSON.stringify({ body: r.body }) }));
       return { type: "reply", comment: Object.assign(note, { position: note.position || root.position, gpr_reply_to: root.id, gpr_url: url + "#note_" + note.id }) };
     }
     const [info, diff] = await Promise.all([api(run, glab, r.repo, mr), api(run, glab, r.repo, mr + "/raw_diffs", [], { timeout: 5 * 60 * 1000 })]);

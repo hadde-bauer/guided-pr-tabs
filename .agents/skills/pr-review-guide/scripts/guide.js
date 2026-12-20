@@ -11,8 +11,10 @@
 
    <pr> is a number or URL; without it, the CLI uses the current branch's
    PR (GitLab: merge request). The platform comes from --platform github|
-   gitlab, else from a PR URL, else from the origin remote's host:
-   github.com means GitHub, any other host GitLab.
+   gitlab, else from a PR URL, else from the origin remote: GitLab when
+   its host has gitlab in its name or glab is signed in to it, GitHub
+   otherwise (github.com, Enterprise, SSH host aliases). `guide.js
+   platform` prints it.
    Offline (tests): --diff <file> --head <sha> --files-url <url> replace
    the gh calls.
 
@@ -450,7 +452,7 @@ function originPlatform(url, knows) {
   const host = hostPort.replace(/:\d+$/, "");
   if (host === "github.com") return "github";
   if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
-  return [hostPort, host].some(knows || glabKnows) ? "gitlab" : "github";
+  return [...new Set([hostPort, host])].some(knows || glabKnows) ? "gitlab" : "github";
 }
 
 function glabKnows(host) {
@@ -564,6 +566,10 @@ function main(argv) {
     console.error("OK: " + result.blocks + " blocks, all " + result.coverage.total + " changed lines each in one block, commit " + pr.head + (args.out ? ", written to " + args.out : ""));
     return 0;
   }
+  if (command === "platform") {
+    process.stdout.write(platformOf(rest[0], args) + "\n");
+    return 0;
+  }
   if (command === "previous") {
     if (platformOf(rest[0], args) !== "gitlab") throw new Error("previous is for GitLab; on GitHub use the gh command in SKILL.md");
     const post = previousPost(rest[0], "Guide");
@@ -580,7 +586,7 @@ function main(argv) {
     console.error("OK: " + rest[0] + " is a finished Guide for the PR's head commit");
     return 0;
   }
-  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n  guide.js check <guide.md> [<pr>]\n  guide.js previous [<pr>]   (GitLab)\n  [--platform github|gitlab]");
+  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n  guide.js check <guide.md> [<pr>]\n  guide.js previous [<pr>]   (GitLab)\n  guide.js platform [<pr>]   (github or gitlab)\n  [--platform github|gitlab]");
   return 2;
 }
 

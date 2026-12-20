@@ -127,10 +127,12 @@ const DISCUSSIONS = [
 ];
 
 test("review comments: diff notes only, replies pointing at their first note; outdated threads left out", async () => {
+  // Outdated as GitLab's own "active" decides: diff refs other than the MR's.
   const outdated = { id: "d3", notes: [{ id: 8, type: "DiffNote", body: "Old", position: { new_path: "a.ts", new_line: 2, head_sha: "f".repeat(40) } }] };
+  const rebased = { id: "d4", notes: [{ id: 9, type: "DiffNote", body: "Rebased", position: { new_path: "a.ts", new_line: 3, base_sha: "0".repeat(40), head_sha: HEAD } }] };
   const { run } = fakeRun({
-    "GET merge_requests/3/discussions": nd(DISCUSSIONS.concat([outdated])),
-    "GET merge_requests/3$": JSON.stringify({ diff_refs: { head_sha: HEAD } }),
+    "GET merge_requests/3/discussions": nd(DISCUSSIONS.concat([outdated, rebased])),
+    "GET merge_requests/3$": JSON.stringify({ diff_refs: { base_sha: "1".repeat(40), head_sha: HEAD } }),
   });
   const reply = await gitlab.review(run, "glab", { type: "review-comments", repo: PROJECT, number: "3" });
   assert.deepEqual(reply.comments.map((c) => [c.id, c.gpr_reply_to, c.gpr_url]), [
@@ -147,7 +149,8 @@ test("reply: posted in the discussion of the note replied to", async () => {
   assert.equal(reply.comment.id, 7);
   assert.equal(reply.comment.gpr_reply_to, 4);
   assert.deepEqual(reply.comment.position, DISCUSSIONS[1].notes[0].position);
-  assert.deepEqual(calls[1].args.slice(0, 5), ["api", "-X", "POST", "-f", "body=ok"]);
+  assert.deepEqual(calls[1].args.slice(0, 7), ["api", "-X", "POST", "-H", "Content-Type: application/json", "--input", "-"]);
+  assert.deepEqual(JSON.parse(calls[1].input), { body: "ok" });
   await assert.rejects(gitlab.review(run, "glab", { type: "reply", repo: PROJECT, number: "3", inReplyTo: "99", body: "ok" }), /not found/);
 });
 

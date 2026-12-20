@@ -3,14 +3,17 @@
 
      node assets.js check  <assets.md> [--platform github|gitlab]
      node assets.js upload <file>        (GitLab: upload to the project)
+     node assets.js platform             (prints github or gitlab)
 
    check prints the problems and exits 1, or prints OK and exits 0. Assets
    hosted outside GitHub (GitLab: outside the project's GitLab) are allowed
    but noted: the Assets tab loads them only after a reviewer clicks.
    upload sends a file to the merge request's project with glab and
    prints the URL to use (/uploads/<hash>/<name>). The platform comes from
-   --platform, else from the origin remote's host (github.com: GitHub,
-   any other host: GitLab). */
+   --platform, else from the origin remote: GitLab when its host has
+   gitlab in its name or glab is signed in to it, GitHub otherwise
+   (github.com, Enterprise, SSH host aliases). `assets.js platform`
+   prints it. */
 "use strict";
 const fs = require("fs");
 const { execFileSync } = require("child_process");
@@ -56,7 +59,7 @@ function originPlatform(url, knows) {
   const host = hostPort.replace(/:\d+$/, "");
   if (host === "github.com") return "github";
   if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
-  return [hostPort, host].some(knows || glabKnows) ? "gitlab" : "github";
+  return [...new Set([hostPort, host])].some(knows || glabKnows) ? "gitlab" : "github";
 }
 
 function glabKnows(host) {
@@ -171,13 +174,17 @@ function upload(file) {
 function main(argv) {
   const args = parseArgs(argv);
   const [command, file] = args._;
+  if (command === "platform") {
+    process.stdout.write(platformOf(args) + "\n");
+    return 0;
+  }
   if (command === "upload" && file) {
     if (platformOf(args) !== "gitlab") throw new Error("upload is for GitLab; on GitHub ask the user to upload (see SKILL.md)");
     process.stdout.write(upload(file) + "\n");
     return 0;
   }
   if (command !== "check" || !file) {
-    console.error("usage: assets.js check <assets.md> [--platform github|gitlab]\n       assets.js upload <file>   (GitLab)");
+    console.error("usage: assets.js check <assets.md> [--platform github|gitlab]\n       assets.js upload <file>   (GitLab)\n       assets.js platform");
     return 2;
   }
   const options = platformOf(args) === "gitlab" ? { platform: "gitlab", origin: originBase() } : {};

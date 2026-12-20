@@ -8,7 +8,7 @@ const vm = require("node:vm");
 
 const CONFIG_TEXT = fs.readFileSync(path.join(__dirname, "../extension/config/agents.json"), "utf8");
 
-function load(stored = {}) {
+function load(stored = {}, senderUrl = "https://github.com/o/r/pull/1") {
   const natives = [];
   let onConnect = null;
   const api = {
@@ -27,13 +27,13 @@ function load(stored = {}) {
     storage: { local: { get: async (key) => (key in stored ? { [key]: stored[key] } : {}) }, onChanged: { addListener() {} } },
   };
   const context = vm.createContext({
-    browser: api, chrome: undefined, Promise, JSON, Object, Array, Date, String, Number, setTimeout,
+    browser: api, chrome: undefined, Promise, JSON, Object, Array, Date, String, Number, setTimeout, URL,
     fetch: async (url) => { assert.equal(url, "moz-extension://x/config/agents.json"); return { json: async () => JSON.parse(CONFIG_TEXT) }; },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../extension/src/background.js"), "utf8"), context);
   const received = [];
   const listeners = [];
-  const port = { name: "gpr-agent", postMessage: (m) => received.push(JSON.parse(JSON.stringify(m))), onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
+  const port = { name: "gpr-agent", sender: { url: senderUrl }, postMessage: (m) => received.push(JSON.parse(JSON.stringify(m))), onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
   onConnect(port);
   return { natives, received, send: (m) => listeners.forEach((fn) => fn(m)) };
 }
@@ -84,4 +84,18 @@ test("a job's steps: each ends when the next starts, the agent's action shows, a
   state = last();
   assert.equal(state.status, "error");
   assert.deepEqual(state.steps.map((s) => [s.id, !!s.failed]), [["start", false], ["clone", false], ["agent", false], ["validate", true]]);
+});
+
+test("GitLab requests may name only the sending tab's own host", async () => {
+  const tab = "http://127.0.0.1:8929/root/app/-/merge_requests/3";
+  const { natives, received, send } = load({}, tab);
+  send({ type: "review-comments", requestId: "c1", platform: "gitlab", repo: "evil.example/root/app", number: 3 });
+  send({ type: "start", prKey: "k", platform: "gitlab", repo: "evil.example/root/app", number: 3, tool: "claude", model: "sonnet", effort: "low" });
+  await settle();
+  assert.equal(natives.length, 0);
+  assert.deepEqual(received.map((m) => [m.type, m.requestId || (m.state && m.state.status)]), [["error", "c1"], ["state", "error"]]);
+  send({ type: "review-comments", requestId: "c2", platform: "gitlab", repo: "127.0.0.1:8929/root/app", number: 3 });
+  await settle();
+  assert.equal(natives.length, 1);
+  assert.equal(natives[0].sent[0].repo, "127.0.0.1:8929/root/app");
 });

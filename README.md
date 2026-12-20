@@ -227,7 +227,10 @@ its raw diff, its notes and the project's members (for trust) through
 `glab api`, and posts the Guide as a note. A line comment becomes a
 discussion with a position at the MR's current diff refs (both line
 numbers for an unchanged line, from the MR's diff); a reply goes into the
-discussion of the note replied to.
+discussion of the note replied to. Threads whose position is at older diff
+refs are outdated, as on GitLab's own pages, and show under no line. It
+needs a current GitLab: the raw diff comes from
+`merge_requests/:iid/raw_diffs`, which older self-managed versions lack.
 
 It still reads the PR's text, so a malicious PR could steer what the Guide
 says (and with muse, quote files from `/tmp` or `/etc`). Regenerate Guides
@@ -309,9 +312,11 @@ Two agent skills in `.agents/skills/` maintain PR content:
   full set; `scripts/assets.js check` checks a post, and on GitLab
   `scripts/assets.js upload` uploads a file to the project.
 
-Both work on GitHub (`gh`) and GitLab (`glab`): the origin remote's host
-picks the platform (`github.com` is GitHub, any other host GitLab), or
-`--platform github|gitlab`. On GitLab the Guide links Changes
+Both work on GitHub (`gh`) and GitLab (`glab`). The platform is GitLab
+when the origin remote's host has `gitlab` in its name or `glab` is signed
+in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH host
+aliases); `guide.js platform` and `assets.js platform` print it, and
+`--platform github|gitlab` overrides it. On GitLab the Guide links Changes
 (`/diffs?file_path=…#line_…`), `guide.js previous` reads the newest
 trusted Guide, posts go up as new MR notes (`glab api -X POST
 "projects/:id/merge_requests/<n>/notes" -F body=@<file>`) and Assets use
@@ -319,7 +324,9 @@ GitLab's own `/uploads/…` URLs.
 
 Each skill has a hook (Claude Code, `PreToolUse` on Bash) that runs its
 check on any `gh` or `glab` command posting a Guide or Assets (`gh pr
-comment`, `gh api …/comments`, `glab mr note`, `glab api …/notes`) and
-blocks the post if the check fails. Claude Code finds the skills through the
+comment`, `gh api …/comments`, `glab mr note`, `glab api …/notes`,
+`…/discussions` and `…/draft_notes`) and blocks the post if the check
+fails. On GitLab a note whose text the hook cannot read (stdin, an editor,
+`body=@-`) is blocked too: post it from a file with `-F body=@<file>`. Claude Code finds the skills through the
 `.claude/skills/` symlinks; other agents read `.agents/skills/` directly
 and run the checks as the skills' steps say.

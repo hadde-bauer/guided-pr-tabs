@@ -22,10 +22,13 @@ scratch directory outside the repository (create one with `mktemp -d`).
 Run them from the repository root. Needs Node 18+ and, signed in, `gh`
 for GitHub or `glab` for GitLab.
 
-**GitHub or GitLab.** The origin remote's host decides: `github.com` is
-GitHub, any other host GitLab (`guide.js` also takes
-`--platform github|gitlab`). Where a step has two commands, run the one
-for the platform. On GitLab, `<n>` is the merge request's number (`iid`).
+**GitHub or GitLab.** Ask the script once: `node <skill-dir>/scripts/guide.js
+platform` prints `github` or `gitlab`. It is GitLab when the origin
+remote's host has `gitlab` in its name or `glab` is signed in to it, and
+GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
+`--platform github|gitlab` to the scripts if that is wrong. Where a step
+has two commands, run the one for that platform. On GitLab, `<n>` is the
+merge request's number (`iid`).
 
 ## Flow
 

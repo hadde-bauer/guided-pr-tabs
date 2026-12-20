@@ -302,8 +302,31 @@ test("GitLab: the hooks find what a glab command posts", () => {
   assert.match(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md"), /new merge request note/);
   assert.match(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@bad.md"), /not ready to post[\s\S]*not a GitLab upload/);
   assert.equal(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@good.md"), null);
-  assert.match(run(assetHook, "glab mr note 7 -m \"$(cat <<'EOF'\n## Assets\n\n### G\nEOF\n)\""), /glab api … -F body=@<file>/);
+  assert.match(run(assetHook, "glab mr note 7 -m \"$(cat <<'EOF'\n## Assets\n\n### G\nEOF\n)\""), /post it with glab api -X POST .* -F body=@<file>/);
   assert.equal(run(guideHook, "glab mr list && glab api projects/:id/merge_requests/7/notes"), null);
+  // Notes whose text cannot be read are not posted unchecked; drafts and
+  // replies are posts too.
+  for (const command of ["glab mr note create 7 < guide.md", "cat guide.md | glab mr note 7", "glab mr note 7",
+    "glab api -X POST projects/:id/merge_requests/7/notes -F body=@-", "glab api -X POST projects/:id/merge_requests/7/notes --input -",
+    "glab mr note draft create 7", "glab mr note 7 --reply abcdef12"]) {
+    assert.match(run(guideHook, command) || "", /-F body=@<file>, so it can be checked/, command);
+    assert.match(run(assetHook, command) || "", /-F body=@<file>, so it can be checked/, command);
+  }
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes --form body=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes --form=body=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab mr note draft create 7 -m \"$(cat guide.md)\"").map((p) => [p[1].mr, p[2]]), [["7", "## Guide"]]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes -F note=@guide.md").map((p) => p[2]), ["## Guide"]);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes/bulk_publish"), []);
+  assert.deepEqual(posts("glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\"").map((p) => p[1]), ["unknown"]);
+  assert.match(run(guideHook, "glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\""), /replying in a thread/);
+  assert.equal(run(guideHook, "glab mr note 7 --reply abcdef12 -m LGTM"), null);
+  assert.equal(run(guideHook, "glab mr note draft list 7"), null);
+  // Writes on notes that carry no text are no posts; -f sends "@file" as text.
+  assert.equal(run(guideHook, "glab api -X POST projects/:id/merge_requests/7/notes/9/award_emoji -f name=thumbsup"), null);
+  assert.equal(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/discussions/abc/notes/9 -f resolved=true"), null);
+  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes -f body=@guide.md").map((p) => p[2]), ["@guide.m"]); // (posts() keeps 8 characters)
+  assert.deepEqual(posts('glab mr note -m "$(cat guide.md)" 2>/dev/null').map((p) => p[1].mr), [null]);
+  assert.deepEqual(posts('glab mr note 7 -m "$(cat guide.md)" 2> err.log').map((p) => p[1].mr), ["7"]);
 });
 
 test("GitLab: platform, Changes links and the assets check", () => {

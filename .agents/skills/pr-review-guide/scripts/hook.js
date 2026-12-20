@@ -55,49 +55,61 @@ function joinSubstitutions(args) {
 
 /* What a glab command posts on a merge request: a new note ({ body,
    target: { project: ":id" | id or path | null, mr: number, branch or
-   null, repo: -R value or null } }), or an edit (target "unknown").
-   Notes on diff lines (--file, --reply) are no posts. */
+   null, repo: -R value or null } }), or an edit or a reply (target
+   "unknown"); body null when it cannot be read (stdin, an editor, a
+   substitution). Draft notes count: they are published as notes. Notes
+   on diff lines (--file, a position) are no posts. */
 function glabPost(rawArgs, read) {
   const args = joinSubstitutions(rawArgs);
   const value = (names) => { const k = args.findIndex((a) => names.includes(a)); return k >= 0 ? args[k + 1] : undefined; };
   const prefixed = (prefix) => { const a = args.find((x) => x.startsWith(prefix)); return a && a.slice(prefix.length); };
   if (args[0] === "mr" && args[1] === "note") {
-    const sub = /^(create|update|delete|list|resolve|reopen|draft)$/.test(args[2] || "") ? args[2] : null;
+    const rest = args.slice(args[2] === "draft" ? 3 : 2);
+    const sub = /^(create|update|delete|list|resolve|reopen|publish)$/.test(rest[0] || "") ? rest[0] : null;
     if (sub && sub !== "create" && sub !== "update") return null;
-    if (args.some((a) => /^--(file|reply|line|old-line)(=|$)/.test(a))) return null;
+    if (args.some((a) => /^--(file|line|old-line)(=|$)/.test(a))) return null;
     const message = value(["-m", "--message"]) !== undefined ? value(["-m", "--message"]) : prefixed("--message=");
     const body = message === undefined ? null : substituted(message, read);
-    if (sub === "update") return { body, target: "unknown" };
+    if (sub === "update" || args.some((a) => /^--reply(=|$)/.test(a))) return { body, target: "unknown" };
     const flagged = new Set(["-m", "--message", "-R", "--repo", "--attach"]);
-    const rest = args.slice(sub ? 3 : 2).filter((a, k, all) => !a.startsWith("-") && !flagged.has(all[k - 1]));
-    return { body, target: { project: null, mr: rest[0] || null, repo: value(["-R", "--repo"]) || prefixed("--repo=") || null } };
+    // Not the MR: flags, their values, redirections (2>/dev/null, &>log, < f).
+    const ids = rest.slice(sub ? 1 : 0).filter((a, k, all) => !/^(-|\d*[<>]|&>)/.test(a) && !/^\d*[<>]&?$|^&>$/.test(all[k - 1] || "") && !flagged.has(all[k - 1]));
+    return { body, target: { project: null, mr: ids[0] || null, repo: value(["-R", "--repo"]) || prefixed("--repo=") || null } };
   }
   if (args[0] === "api") {
-    // Notes, and discussions (a note that starts a thread): the same
-    // notes the tabs read, unless they sit on a diff line (a position).
-    const endpoint = args.find((a) => /^\/?projects\/[^/]+\/merge_requests\/\d+\/(notes|discussions)\b/.test(a));
+    // Notes, discussions (a note that starts a thread) and draft notes:
+    // what the tabs read, unless they sit on a diff line (a position).
+    const route = /^\/?projects\/([^/]+)\/merge_requests\/(\d+)\/(notes|discussions|draft_notes)(\/[^/?\s]+)?(\/[^/?\s]+)?/;
+    const endpoint = args.find((a) => route.test(a));
     if (!endpoint) return null;
-    const m = /projects\/([^/]+)\/merge_requests\/(\d+)\/(notes|discussions)(\/[^/?\s]+)?(\/notes)?/.exec(endpoint);
-    const method = (value(["-X", "--method"]) || prefixed("--method=") || "").toUpperCase();
-    const fields = args.filter((a, k) => /^-[fF]$|^--(raw-)?field$/.test(args[k - 1] || "") || /^--(raw-)?field=/.test(a))
-      .map((a) => a.replace(/^--(raw-)?field=/, ""));
-    const input = value(["--input"]) || prefixed("--input=");
+    const m = route.exec(endpoint);
+    const values = (flag, eq) => args.filter((a, k) => flag.test(args[k - 1] || "") || eq.test(a)).map((a) => a.replace(eq, ""));
+    // -F/--field/--form read "@file" (- for stdin); -f/--raw-field send it as text.
+    const typed = values(/^-F$|^--field$|^--form$/, /^--(field|form)=/);
+    const raw = values(/^-f$|^--raw-field$/, /^--raw-field=/);
+    const fields = typed.concat(raw);
+    const input = value(["--input"]) !== undefined ? value(["--input"]) : prefixed("--input=");
+    const method = (value(["-X", "--method"]) || prefixed("--method=") || (fields.length || input !== undefined ? "POST" : "GET")).toUpperCase();
+    if (method === "GET" || method === "DELETE") return null;
     if (fields.some((a) => /^position\b/.test(a))) return null;
-    if (m[3] === "discussions" && m[4] && !m[5]) return null; // a discussion's own route (resolve)
-    let body;
+    if (m[3] === "discussions" && m[4] && !m[5]) return null; // resolving a thread
+    if (m[5] && m[5] !== "/notes") return null; // award emoji and the like
+    if (m[3] === "draft_notes" && /publish/.test((m[4] || "") + (m[5] || ""))) return null; // publishing drafts checked before
+    const key = m[3] === "draft_notes" ? "note" : "body";
+    let body = null;
     if (input !== undefined) {
       const text = read(input);
       let json = null;
       try { json = text === null ? null : JSON.parse(text); } catch (e) { json = null; }
       if (json && json.position) return null;
-      body = json && typeof json.body === "string" ? json.body : null;
+      body = json && typeof json[key] === "string" ? json[key] : null;
     } else {
-      const field = fields.find((a) => a.startsWith("body="));
-      if (!field && method !== "PUT") return null; // a read
-      body = field === undefined ? null : field.startsWith("body=@") ? read(field.slice(6)) : substituted(field, read);
-      if (body !== null && !field.startsWith("body=@")) body = body.slice(5);
+      const field = fields.find((a) => a.startsWith(key + "="));
+      if (field === undefined) return null; // no text: no post (resolving, and the like)
+      const v = field.slice(key.length + 1);
+      body = typed.includes(field) && v.startsWith("@") ? read(v.slice(1)) : substituted(v, read);
     }
-    if (method === "PUT" || (m[3] === "notes" && m[4]) || m[5]) return { body, target: "unknown" };
+    if (method !== "POST" || m[4]) return { body, target: "unknown" };
     return { body, target: { project: decodeURIComponent(m[1]), mr: m[2], repo: null } };
   }
   return null;
@@ -159,16 +171,21 @@ function decide(input) {
   const command = (input.tool_input && input.tool_input.command) || "";
   if (!/\b(gh|glab)\b/.test(command)) return null;
   for (const post of posts(command, input.cwd || process.cwd())) {
+    // A merge request note whose text cannot be read is not posted
+    // unchecked: it may be a Guide.
+    if (post.body === null && post.platform === "gitlab") {
+      return "Write the note to a file and post it with glab api -X POST \"projects/:id/merge_requests/<n>/notes\" -F body=@<file>, so it can be checked first.";
+    }
     if (post.body === null) {
       if (GUIDE.test(command)) {
-        return "Write the Guide to a file and post it with " + (post.platform === "gitlab" ? "glab api … -F body=@<file>" : "--body-file") + ", so it can be checked first.";
+        return "Write the Guide to a file and post it with " + "--body-file" + ", so it can be checked first.";
       }
       continue;
     }
     if (!GUIDE.test(post.body)) continue;
     if (post.target === "unknown") {
       return post.platform === "gitlab"
-        ? "Post a Guide as a new merge request note (glab api -X POST \"projects/:id/merge_requests/<n>/notes\" -F body=@<file>), not by editing an existing note."
+        ? "Post a Guide as a new merge request note (glab api -X POST \"projects/:id/merge_requests/<n>/notes\" -F body=@<file>), not by editing a note or replying in a thread."
         : "Post a Guide as a new PR comment (gh pr comment --body-file), not by editing an existing comment.";
     }
     let target;
@@ -202,7 +219,7 @@ if (require.main === module) {
     let reason = null;
     try { reason = decide(JSON.parse(input || "{}")); } catch (e) {
       // Fail closed only for what could be a post: never block other work.
-      if (/\bgh\b[\s\S]*\bcomments?\b|\bglab\b[\s\S]*\bnotes?\b/.test(input)) reason = "The Guide check failed (" + e.message + "). Try again.";
+      if (/\bgh\b[\s\S]*\bcomments?\b|\bglab\b[\s\S]*(notes?|discussions)\b/.test(input)) reason = "The Guide check failed (" + e.message + "). Try again.";
     }
     if (reason) { process.stderr.write("pr-review-guide: " + reason + "\n"); process.exitCode = 2; }
   });
