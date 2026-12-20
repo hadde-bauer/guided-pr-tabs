@@ -14,37 +14,37 @@ feature by feature.
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ⬜ |
-| Every page layout (GitHub: logged out, React, Overview preview) | ✅ | ⬜ |
-| Links that open a tab (`#gpr-guide`, `#gpr-assets`), Back/Forward, reload | ✅ | ⬜ |
-| Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ⬜ |
-| Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ⬜ |
-| Only trusted authors count (author, owner, member, collaborator); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ⬜ |
-| Empty states with a way to get a post | ✅ | ⬜ |
-| Public PRs without signing in, private ones with the browser session | ✅ | ⬜ |
+| Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ✅ |
+| Every page layout (GitHub: logged out, React, Overview preview; GitLab: signed in and out, the sticky tab bar, Rapid Diffs and the older Changes view) | ✅ | ⚠️ |
+| Links that open a tab (`#gpr-guide`, `#gpr-assets`), Back/Forward, reload | ✅ | ✅ |
+| Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ✅ |
+| Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ✅ |
+| Only trusted authors count (GitHub: author, owner, member, collaborator; GitLab: author, Developer and up); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ✅ |
+| Empty states with a way to get a post | ✅ | ✅ |
+| Public PRs without signing in, private ones with the browser session | ✅ | ✅ |
 
 ### Review Guide tab
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Chapters and blocks with short descriptions (inline code, bold, links) | ✅ | ⬜ |
-| Diff excerpts per block, line-exact from the link anchors | ✅ | ⬜ |
-| Unified and Split layout | ✅ | ⬜ |
-| 3 context lines around changes; expand unchanged lines | ✅ | ⬜ |
-| Coverage count; Remaining changes section for lines in no block | ✅ | ⬜ |
-| Ignored changes section (blank lines, whitespace-only changes, imports) | ✅ | ⬜ |
-| Warning when the Guide is for an older commit | ✅ | ⬜ |
-| Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ⬜ |
-| Review threads under their lines | ✅ | ⬜ |
+| Chapters and blocks with short descriptions (inline code, bold, links) | ✅ | ✅ |
+| Diff excerpts per block, line-exact from the link anchors | ✅ | ✅ |
+| Unified and Split layout | ✅ | ✅ |
+| 3 context lines around changes; expand unchanged lines | ✅ | ✅ |
+| Coverage count; Remaining changes section for lines in no block | ✅ | ⚠️ |
+| Ignored changes section (blank lines, whitespace-only changes, imports) | ✅ | ⚠️ |
+| Warning when the Guide is for an older commit | ✅ | ⚠️ |
+| Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ✅ |
+| Review threads under their lines | ✅ | ✅ |
 | Comment on a line and reply to threads (through the local helper) | ✅ | ⬜ |
 
 ### Review Assets tab
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Gallery by group with captions | ✅ | ⬜ |
-| Viewers: images, video, sandboxed HTML, Markdown, PDF/text, download card | ✅ | ⬜ |
-| External media only after a click | ✅ | ⬜ |
+| Gallery by group with captions | ✅ | ✅ |
+| Viewers: images, video, sandboxed HTML, Markdown, PDF/text, download card | ✅ | ⚠️ |
+| External media only after a click | ✅ | ⚠️ |
 
 ### Generate Guide locally
 
@@ -71,11 +71,11 @@ feature by feature.
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| Firefox | ✅ | ⬜ |
+| Firefox | ✅ | ✅ |
 | Chromium (load unpacked; the helper is registered for Firefox only) | ⚠️ | ⬜ |
-| Unit tests on captured pages (`npm test`) | ✅ | ⬜ |
+| Unit tests on captured pages (`npm test`) | ✅ | ✅ |
 | End-to-end suite in a real Firefox (`npm run e2e`) | ✅ | ⬜ |
-| Dev Firefox an agent can drive (`npm run dev`) | ✅ | ⬜ |
+| Dev Firefox an agent can drive (`npm run dev`) | ✅ | ✅ |
 
 ## How it works
 
@@ -115,6 +115,18 @@ and the newest valid post wins per tab. See
 [sample/comments](sample/comments) for copy-paste drafts and
 [sample](sample) for the test material this project develops against.
 
+On GitLab merge requests (gitlab.com and the instances the manifest
+lists, see below) the same Markdown works. A Guide link points into the
+Changes tab the way GitLab's own line links do,
+`…/-/merge_requests/N/diffs?file_path=<path>#line_<sha1 of the path,
+9 digits>_A<line>` (the older Changes view: `#<sha1 of the path>_<old>_<new>`):
+the link names the file exactly and its text (`pricing.ts · lines 8–20`)
+the range, since GitLab has no range anchors. Uploads (`/uploads/…`)
+are the project's. Comments come from `discussions.json`, what GitLab's
+own MR page loads (also signed out on public projects; the notes API is
+not), and count when their author wrote the merge request or has
+Developer access or more (the role badge on the comment).
+
 It works with all three of GitHub's pull request layouts: the classic
 pages (logged out), the React conversation and Files changed pages, and
 the newer **Overview** preview. Everything is read from the JSON
@@ -141,6 +153,14 @@ Then open a pull request — PR #1 of this repository is the live demo.
 
 Chromium works too for development: “Load unpacked” with the
 `extension/` folder.
+
+GitLab: the manifest lists gitlab.com. For a self-hosted GitLab, add
+its origin to `host_permissions`, `content_scripts.matches` and
+`web_accessible_resources.matches` (match patterns take no port). The
+local test instance from [tools/gitlab-local](tools/gitlab-local/README.md)
+is not in the released manifest: `npm run dev` adds `http://127.0.0.1/*`
+to its copy of the extension (`GPR_DEV_HOSTS`, see
+`tools/dev-manifest.js`).
 
 ## Regenerate a Guide with a local agent
 
@@ -211,6 +231,9 @@ npm run lint             # syntax + manifest check
 sh tools/package.sh      # build dist/guided-pr-tabs.xpi
 GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
 GPR_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
+node tools/capture-gitlab-fixtures.js            # refresh test/fixtures/gitlab-* from the local GitLab
+tools/gitlab-local/gitlab.sh up                  # the local GitLab (see tools/gitlab-local/README.md)
+GPR_DEV_PORT=9334 GPR_DEV_DIR=dir npm run dev    # a second dev Firefox beside the first
 node tools/shoot.js out "https://github.com/o/r/pull/1|guide"   # screenshots
 node tools/agent-client.js '{"type":"detect"}'                 # talk to the local agent helper
 ```
@@ -238,8 +261,11 @@ Content scripts load in manifest order; each module is a global
   interface documented at its top.
 - `github.js`: the GitHub adapter: URLs, page_data JSON, the diff, nav
   tabs and selection, Files changed links, review comments without the
-  helper. **A new platform** (GitLab) is one sibling file that
-  registers the same interface, plus its hosts in the manifest.
+  helper. **A new platform** is one sibling file that registers the
+  same interface, plus its hosts in the manifest.
+- `gitlab.js`: the GitLab adapter: the same interface for merge
+  requests, its own anchor scheme for Guide links (core takes it from
+  the adapter), the tabs in GitLab's tab bar and its sticky copy.
 - `tabs.js`: the **tab registry** and the views every tab shares (empty
   state, message). `guide.js` and `assets.js` each register their tab
   (label, icon, count, empty state, render). **A new tab** is one module

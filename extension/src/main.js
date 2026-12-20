@@ -25,6 +25,7 @@
     active: null,     // id of the open tab, or null
     view: null,       // mounted view element
     token: null,      // the open view's render (async views check it)
+    leftFor: null,    // path of the native tab clicked while a view was open
   };
 
   /* The PR's data; refreshes keep state.cache (keyed by head where it matters). */
@@ -282,6 +283,8 @@
       removeTabs();
       state.key = pr.key;
       state.platform = found.platform;
+      // Lets the stylesheet follow the platform's theme tokens.
+      document.documentElement.classList.add("gpr-on-" + found.platform.id);
       state.ctx = null;
       state.cache = {};
       resetMeta();
@@ -289,6 +292,12 @@
     if (state.path !== location.pathname) {
       // Soft navigation to another tab of the same PR: drop our view.
       if (state.active && state.path !== null) deactivate(false);
+      // Some platforms (GitLab) carry the hash over to the tab they open:
+      // #gpr-… there would open our view again.
+      if (state.leftFor === location.pathname && /^#gpr-/.test(location.hash)) {
+        history.replaceState(history.state, "", location.pathname + location.search);
+      }
+      state.leftFor = null;
       state.path = location.pathname;
     }
 
@@ -364,6 +373,7 @@
     // Leaving for another page keeps #gpr-… on this history entry, so Back
     // returns to the view; staying on this page drops it.
     deactivate(same, same ? null : link);
+    state.leftFor = same ? null : target.pathname;
     if (same) event.preventDefault();
   }, true);
 

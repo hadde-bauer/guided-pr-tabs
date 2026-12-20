@@ -1,0 +1,46 @@
+# Local, self-hosted GitLab CE for developing and testing the GitLab adapter.
+# Reachable on 127.0.0.1 only. Data lives in named Docker volumes (never in git);
+# `./gitlab.sh reset` deletes them. Credentials come from the git-ignored .env.
+name: guided-pr-tabs-gitlab
+
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.7.0-ce.0
+    container_name: guided-pr-tabs-gitlab
+    hostname: gitlab.localhost
+    restart: "no"
+    shm_size: 256m
+    ports:
+      - "127.0.0.1:8929:8929" # web UI and API
+      - "127.0.0.1:2224:22"   # git over SSH
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?run ./gitlab.sh up to generate .env}
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://127.0.0.1:8929'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2224
+        gitlab_rails['initial_root_password'] = ENV['GITLAB_ROOT_PASSWORD']
+        gitlab_rails['usage_ping_enabled'] = false
+
+        # Trim memory for a dev machine (GitLab "constrained environments" docs).
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 10
+        prometheus_monitoring['enable'] = false
+        gitlab_rails['env'] = { 'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000' }
+        gitaly['env'] = { 'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000', 'GITALY_COMMAND_SPAWN_MAX_PARALLEL' => '2' }
+        gitaly['configuration'] = { concurrency: [ { 'rpc' => '/gitaly.SmartHTTPService/PostReceivePack', 'max_per_repo' => 3 }, { 'rpc' => '/gitaly.SSHService/SSHUploadPack', 'max_per_repo' => 3 } ] }
+
+        # Features we don't need.
+        registry['enable'] = false
+        gitlab_pages['enable'] = false
+        gitlab_kas['enable'] = false
+        mattermost['enable'] = false
+        letsencrypt['enable'] = false
+    volumes:
+      - config:/etc/gitlab
+      - logs:/var/log/gitlab
+      - data:/var/opt/gitlab
+
+volumes:
+  config:
+  logs:
+  data:

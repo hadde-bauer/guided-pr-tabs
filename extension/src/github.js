@@ -439,6 +439,7 @@
     id: "github",
     name: "GitHub",
     cli: "gh",
+    terms: { pr: "pull request", files: "Files changed", site: "GitHub", ref: "#" },
     parsePrUrl: parsePrUrl,
     fetchPr: fetchPr,
     fetchComments: fetchComments,

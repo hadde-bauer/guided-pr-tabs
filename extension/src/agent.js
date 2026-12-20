@@ -46,11 +46,17 @@
 
   /* ---------- progress: steps and the agent's current action ---------- */
 
-  var STEP_LABELS = {
-    start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the pull request",
-    read: "Read the pull request", agent: "Write the Guide", validate: "Check that every line has a block",
-    retry: "Place the leftover lines", post: "Post the comment",
-  };
+  /* Built when shown: after soft navigation the page may be another
+     platform's. */
+  function stepLabel(id) {
+    var term = root.GuidedPRExt.term;
+    var labels = {
+      start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the " + term("pr"),
+      read: "Read the " + term("pr"), agent: "Write the Guide", validate: "Check that every line has a block",
+      retry: "Place the leftover lines", post: "Post the comment",
+    };
+    return labels[id] || id;
+  }
   function seconds(ms) {
     var s = Math.max(0, Math.round(ms / 1000));
     return s < 60 ? s + " s" : elapsed(ms);
@@ -70,7 +76,7 @@
       var mark = el(doc, "span", "gpr-step-mark", kind === "failed" ? "\u2715" : kind === "done" ? "\u2713" : "");
       if (kind === "running") mark.appendChild(spinner(doc));
       item.appendChild(mark);
-      item.appendChild(el(doc, "span", "gpr-step-label", STEP_LABELS[step.id] || step.id));
+      item.appendChild(el(doc, "span", "gpr-step-label", stepLabel(step.id)));
       var time = el(doc, "span", "gpr-step-time", step.endedAt ? seconds(step.endedAt - step.startedAt) : "");
       if (!step.endedAt) time.dataset.since = String(step.startedAt);
       item.appendChild(time);
@@ -711,12 +717,12 @@
     var warning = el(doc, "div", "gpr-dialog-warning");
     if (Icons) warning.appendChild(Icons.icon(doc, "alert"));
     warning.appendChild(el(doc, "p", null,
-      (first ? "Generating" : "Regenerating") + " the Guide clones this pull request into a temporary folder and summarizes its changes " +
+      (first ? "Generating" : "Regenerating") + " the Guide clones this " + root.GuidedPRExt.term("pr") + " into a temporary folder and summarizes its changes " +
       "with the agent CLI installed on your computer. The agent runs read-only, without shell access. " +
-      "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and pull requests you trust."));
+      "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and " + root.GuidedPRExt.term("pr") + "s you trust."));
     body.appendChild(warning);
     body.appendChild(el(doc, "p", "gpr-dialog-text",
-      "The new Guide for pull request #" + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
+      "The new Guide for " + root.GuidedPRExt.term("pr") + " " + root.GuidedPRExt.term("ref") + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
 
     var field = el(doc, "div", "gpr-field");
     var fieldLabel = el(doc, "span", "gpr-field-label", "Agent");
