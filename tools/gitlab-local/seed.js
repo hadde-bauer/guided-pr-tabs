@@ -5,7 +5,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { loadEnv, setEnvValue, client, VERSION_CHAPTER, SEED_COMMENT, versionsFixture } = require('./lib');
+const { loadEnv, setEnvValue, client, mrNotes, VERSION_CHAPTER, SEED_COMMENT, versionsFixture } = require('./lib');
 
 const CONTAINER = 'guided-pr-tabs-gitlab';
 const PROJECT_PATH = 'guided-pr-tabs';
@@ -203,21 +203,24 @@ const versionDraft = (n) => `## Guide\n\n${VERSION_CHAPTER(n)}\n\n` + VERSION_BL
   .map(([title, text, link]) => `#### ${title}\n\n${text}\n\nChanges:\n\n- [${link}](x)\n`).join('\n');
 
 /* Three Guides (one, two and three blocks) with a comment that is no
-   Guide after the first. Kept while they are complete, in order and the
-   newest Guide; otherwise (a failed run, a Guide posted by hand after them)
-   the seed's own posts are deleted and posted again, so they come last. */
+   Guide after the first. Kept while they are complete, in order, the
+   newest Guide and for the MR's head; otherwise (a failed run, a Guide
+   posted by hand after them, a new head) the seed's own posts are deleted
+   and posted again, so they come last. */
 async function seedVersions(api, project, mr) {
   const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
-  const notes = await api('GET', `${route}/notes?per_page=100&sort=asc&order_by=created_at`);
-  const fixture = versionsFixture(notes);
+  const { info, diff } = await readyDiff(api, route, `!${mr.iid}`);
+  const fixture = versionsFixture(await mrNotes(BASE, env.GITLAB_TEST_TOKEN, project.path_with_namespace, mr.iid), info.diff_refs.head_sha);
   if (!fixture.error) return;
   for (const n of fixture.seeded) await api('DELETE', `${route}/notes/${n.id}`);
-  const { info, diff } = await readyDiff(api, route, `!${mr.iid}`);
-  for (const n of [1, 2, 3]) {
-    await api('POST', `${route}/notes`, { body: finishGuide(versionDraft(n), info, diff) });
-    if (n === 1) await api('POST', `${route}/notes`, { body: SEED_COMMENT });
-    // Distinct creation times, so the order is certain.
+  // Distinct creation times between the posts, so their order is certain.
+  const post = async (body) => {
+    await api('POST', `${route}/notes`, { body });
     await new Promise((r) => setTimeout(r, 1100));
+  };
+  for (const n of [1, 2, 3]) {
+    await post(finishGuide(versionDraft(n), info, diff));
+    if (n === 1) await post(SEED_COMMENT);
   }
   console.log(`  posted three Guide versions on !${mr.iid}`);
 }

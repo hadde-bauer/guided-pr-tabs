@@ -20,7 +20,7 @@ const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
 const { LAUNCH, addHosts } = require("./dev-hosts.js");
-const { loadEnv, versionsFixture } = require("./gitlab-local/lib.js");
+const { loadEnv, mrNotes, versionsFixture } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 const env = loadEnv();
@@ -121,7 +121,7 @@ function suite(mrs) {
   const E = mrs.empty;
   const V = mrs.versions;
   const [v1, v2, v3] = V.guides;
-  // Guides posted by hand before the seed's count as older versions.
+  // Valid Guides posted by hand before the seed's count as older versions.
   const of = (id, latest) => "Version " + (V.all.indexOf(id) + 1) + " of " + V.all.length + (latest ? " (latest)" : "");
   // Without the seed's fixture only the version scenarios fail.
   const versions = V.error ? [{ name: "versions: the seed's fixture on !" + V.iid + " (" + V.error + "; run tools/gitlab-local/gitlab.sh seed)",
@@ -191,7 +191,7 @@ function suite(mrs) {
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
         new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
     { name: "versions: each placeholder opens its own post", go: u(V.iid), wait: 4000,
-      do: [["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
+      do: [["waitfor", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"], ["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-" + v2 && s.view === "gpr-guide-panel" && s.blocks === 2 && /older Guide post/.test(s.versionNotice) },
     { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && s.selected.join() === "guide" },
@@ -212,7 +212,7 @@ function suite(mrs) {
     // --- soft navigation ---
     { name: "MR → merge request list drops the tabs", go: u(P, "", "#guide"), do: [["wait", 2000], ["href", "/" + PROJECT + "/-/merge_requests"]],
       check: (s) => /\/-\/merge_requests\/?$/.test(s.path) && noView(s) && s.tabs.length === 0 },
-    { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["wait", 2500], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+    { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["waitfor", '.merge-request-tabs-container [data-gpr="guide"]'], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => new RegExp("/merge_requests/" + P + "$").test(s.path) && s.view === "gpr-guide-panel" && s.blocks === 2 && s.counts.join() === "2,2" },
   ];
 }
@@ -224,6 +224,7 @@ async function act(page, step) {
   if (verb === "button") return page.evaluate(clickButton, arg);
   if (verb === "href") return page.evaluate(clickHref, arg);
   if (verb === "eval") return page.evaluate(arg);
+  if (verb === "waitfor") return page.waitForSelector(arg, { timeout: 20000 }).then(() => true, () => false);
   if (verb === "wait") { await sleep(arg); return true; }
   if (verb === "back") { await page.goBack({ timeout: 30000 }).catch(() => {}); return true; }
   if (verb === "forward") { await page.goForward({ timeout: 30000 }).catch(() => {}); return true; }
@@ -245,10 +246,14 @@ async function mergeRequests() {
     if (!list.length) throw new Error("no open merge request from " + branch + ": run tools/gitlab-local/gitlab.sh seed");
     return list[0].iid;
   };
-  const iid = await find("test/full-review");
-  const { error, all, guides, comment } = versionsFixture(await get("/merge_requests/" + iid + "/notes?per_page=100&sort=asc&order_by=created_at"));
-  return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides"),
-    versions: { iid, error, all, guides, comment } };
+  const posts = await find("test/inline-comments");
+  const empty = await find("feat/markdown-guides");
+  // Without the versions MR or its fixture only the version scenarios fail.
+  const iid = await find("test/full-review").catch(() => null);
+  if (!iid) return { posts, empty, versions: { iid: posts, error: "no open merge request from test/full-review", all: [], guides: [] } };
+  const head = (await get("/merge_requests/" + iid)).sha;
+  const { error, all, guides, comment } = versionsFixture(await mrNotes(BASE, env.GITLAB_TEST_TOKEN, PROJECT, iid), head);
+  return { posts, empty, versions: { iid, error, all, guides, comment } };
 }
 
 async function signIn(page) {
@@ -287,6 +292,8 @@ async function runLayout(name, ext, mrs) {
     const chosen = groups.filter((g) => !only || g.some((sc) => only.test(sc.name)));
     for (const sc of [].concat(...chosen)) {
       if (sc.go) {
+        // A link to the page already open only changes the hash: load it anew.
+        if (page.url().split("#")[0] === sc.go.split("#")[0]) await page.goto("about:blank");
         await page.goto(sc.go, { waitUntil: "load", timeout: 60000 });
         await page.waitForSelector(".gpr-tab", { timeout: 10000 }).catch(() => {});
       }
