@@ -207,3 +207,54 @@ test("leftover lines get one fix round with the exact list", () => {
   assert.match(text, /- src\/a\.js R5–R6 in no block\n- src\/b\.js R2 in more than one block/);
   assert.match(text, /complete Guide again/);
 });
+
+test("writeGuide asks once more for leftover lines and keeps only a better answer", async () => {
+  const { writeGuide, diffFiles: files, extractGuide: extract } = require("../native/guided-pr-agent.js");
+  const diff = [
+    "diff --git a/src/a.js b/src/a.js",
+    "--- a/src/a.js",
+    "+++ b/src/a.js",
+    "@@ -1,2 +1,2 @@",
+    " const x = 1;",
+    "-const y = 2;",
+    "+const y = 3;",
+    "diff --git a/src/b.js b/src/b.js",
+    "--- a/src/b.js",
+    "+++ b/src/b.js",
+    "@@ -1,2 +1,2 @@",
+    " const p = 1;",
+    "-const q = 2;",
+    "+const q = 4;",
+  ].join("\n") + "\n";
+  const url = "https://github.com/o/r/pull/1/files";
+  const finish = (answer) => extract(answer, "0123456789abcdef0123456789abcdef01234567", files(diff), "claude", "sonnet", url);
+  const guide = (...links) => "## Guide\n\n### Values\n\n#### New values\n\ny and q change.\n\nChanges:\n\n" +
+    links.map((l) => "- [" + l + "](" + url + ")").join("\n") + "\n";
+  const partial = guide("src/a.js · line 2");
+  const complete = guide("src/a.js · line 2", "src/b.js · line 2");
+  async function run(answers) {
+    const prompts = [];
+    const result = await writeGuide("# Task\n", async (text, round) => { prompts.push(text); return answers[round - 1]; }, finish);
+    return { result, prompts };
+  }
+
+  // Everything covered: one round.
+  let { result, prompts } = await run([complete]);
+  assert.equal(prompts.length, 1);
+  assert.equal(result.rounds, 1);
+  assert.equal(result.coverage.covered, result.coverage.total);
+
+  // A line left out: the second round gets the list and its answer wins.
+  ({ result, prompts } = await run([partial, complete]));
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /^# Task\n\n## Your previous answer\n[\s\S]*- src\/b\.js R2 in no block/);
+  assert.equal(result.rounds, 2);
+  assert.equal(result.coverage.covered, 4);
+
+  // A second answer that is no better, or not a Guide: the first stays.
+  for (const second of [partial, "Sorry, I can't."]) {
+    ({ result } = await run([partial, second]));
+    assert.equal(result.coverage.covered, 2);
+    assert.deepEqual(result.coverage.unassigned, ["src/b.js R2 in no block"]);
+  }
+});

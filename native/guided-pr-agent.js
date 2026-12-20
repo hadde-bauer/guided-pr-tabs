@@ -343,20 +343,9 @@ async function regenerate(message) {
     return answer;
   };
 
-  const answer = await ask(prompt, 1, running);
-  progress("validate", "Checking the new Guide…");
-  let result = finish(answer);
-  // Lines in no block or in several: one more round with the exact list.
-  // Its answer is kept only if it is valid and leaves fewer problems.
-  if (problems(result).length) {
-    try {
-      const retry = finish(await ask(fixPrompt(prompt, answer, problems(result)), 2,
-        "Asking " + tool.label + " to place " + problems(result).length + " leftover line range(s)…"));
-      if (problems(retry).length < problems(result).length) result = retry;
-    } catch (e) {
-      if (job && job.cancelled) throw e;
-    }
-  }
+  const result = await writeGuide(prompt, (text, round) => ask(text, round, round === 1 ? running
+    : "Asking " + tool.label + " to place the leftover lines…"), finish, () => progress("validate", "Checking the new Guide…"),
+  () => job && job.cancelled);
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
@@ -369,6 +358,25 @@ async function regenerate(message) {
   const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
   send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
     coverage: { covered: result.coverage.covered, total: result.coverage.total } });
+}
+
+/* The agent's Guide, finished: one round, and if lines are left in no
+   block or in several, one more round with the exact list. The second
+   answer is kept only if it is valid and leaves fewer problems.
+   ask(text, round) -> answer; finish(answer) -> extractGuide result. */
+async function writeGuide(prompt, ask, finish, checking, cancelled) {
+  const answer = await ask(prompt, 1);
+  if (checking) checking();
+  const result = finish(answer);
+  const left = problems(result);
+  if (!left.length) return Object.assign(result, { rounds: 1 });
+  try {
+    const retry = finish(await ask(fixPrompt(prompt, answer, left), 2));
+    if (problems(retry).length < left.length) return Object.assign(retry, { rounds: 2 });
+  } catch (e) {
+    if (cancelled && cancelled()) throw e;
+  }
+  return Object.assign(result, { rounds: 2 });
 }
 
 /* What keeps a Guide from covering every changed line exactly once. */
@@ -506,4 +514,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
