@@ -224,13 +224,29 @@ test("blank lines, whitespace-only changes and imports need no block, in the ski
     " x = 1",
     "-y = 2",
     "+y = 3",
+    "-    return 1",
+    "+return 1",
+    "diff --git a/src/b.js b/src/b.js",
+    "--- a/src/b.js",
+    "+++ b/src/b.js",
+    "@@ -1,4 +1,8 @@",
+    "-    charge();",
+    "-    refund();",
+    "+    refund();",
+    "+    charge();",
+    "-x = \"a b\";",
+    "+x = \"ab\";",
+    "+import(",
+    "+  \"./m\"",
+    "+).then(run);",
+    "+deleteAll();",
   ].join("\n") + "\n";
   const keptBySkill = Object.values(guide.diffFiles(diff)).map((file) => {
-    const ignored = guide.ignoredLines(file.lines, (l) => l.type);
+    const ignored = guide.ignoredLines(file.lines, (l) => l.type, file.path);
     return file.lines.filter((l, i) => l.type !== " " && !ignored[i]).map((l) => l.type + l.text.trim());
   });
   const keptByExtension = Core.parseUnifiedDiff(diff).map((file) => {
-    const ignored = Core.ignoredLines(file.lines, Core.lineSide);
+    const ignored = Core.ignoredLines(file.lines, Core.lineSide, file.path);
     return file.lines.filter((l, i) => Core.lineSide(l) !== " " && !ignored[i]).map((l) => Core.lineSide(l) + l.text.trim());
   });
   // The rules read lines, not code: an import-like line inside a string
@@ -238,7 +254,11 @@ test("blank lines, whitespace-only changes and imports need no block, in the ski
   assert.deepEqual(keptBySkill, [
     ["+const important = 2;", "-// import x from \"y\" is only a comment", "+// import x from \"y\" is only a comment, still",
       "-old();", "+renamed();"],
-    ["-y = 2", "+y = 3"],
+    // Indentation is meaning in Python.
+    ["-y = 2", "+y = 3", "-return 1", "+return 1"],
+    // A swap keeps one pair as a change; spaces inside a string count; a
+    // dynamic import( is no import block in JavaScript.
+    ["-charge();", "+charge();", "-x = \"a b\";", "+x = \"ab\";", "+import(", "+\"./m\"", "+).then(run);", "+deleteAll();"],
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(keptByExtension)), keptBySkill);
 });

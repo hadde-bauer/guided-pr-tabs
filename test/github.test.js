@@ -245,7 +245,7 @@ test("split layout pairs deletions with additions side by side", () => {
   w.localStorage.setItem("gpt:diff-layout", "split");
   const view = twoHunkView(w, [{ file: "src/a.ts", start: 3, end: 5 }]);
   assert.ok(view.classList.contains("gpt-layout-split"));
-  const rows = Array.from(view.querySelectorAll(".gpt-block:not(.gpt-remaining) .gpt-diff-split .gpt-line"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
+  const rows = Array.from(view.querySelectorAll(".gpt-block:not(.gpt-leftover) .gpt-diff-split .gpt-line"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
   assert.deepEqual(rows, [
     ["3", "three", "3", "three"],
     ["4", "-four", "4", "+FOUR"],

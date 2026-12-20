@@ -66,7 +66,7 @@ function snapshot() {
     view: view ? view.id : null,
     diffSource: view ? view.getAttribute("data-gpt-diff-source") : null,
     leaks: after.filter(shown).length,
-    blocks: document.querySelectorAll(".gpt-block:not(.gpt-remaining)").length,
+    blocks: document.querySelectorAll(".gpt-block:not(.gpt-leftover)").length,
     remaining: document.querySelectorAll(".gpt-remaining .gpt-file").length,
     rows: document.querySelectorAll(".gpt-view .gpt-line").length,
     splitRows: document.querySelectorAll(".gpt-view .gpt-split-row").length,

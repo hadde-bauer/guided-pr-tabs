@@ -369,17 +369,23 @@ async function writeGuide(prompt, ask, finish, checking, cancelled) {
   if (checking) checking();
   const result = finish(answer);
   const left = problems(result);
-  if (!left.length) return Object.assign(result, { rounds: 1 });
+  if (!left.length) return Object.assign(result, { rounds: 1, used: 1 });
   try {
     // A second answer often drops the "## Guide" heading: restore it.
     let second = String(await ask(fixPrompt(prompt, answer, left), 2) || "");
+    if (checking) checking();
     if (!/^## Guide\s*$/m.test(second) && /^### /m.test(second)) second = "## Guide\n\n" + second.slice(second.search(/^### /m));
     const retry = finish(second);
-    if (problems(retry).length < left.length) return Object.assign(retry, { rounds: 2 });
+    if (problemLines(retry) < problemLines(result)) return Object.assign(retry, { rounds: 2, used: 2 });
   } catch (e) {
     if (cancelled && cancelled()) throw e;
   }
-  return Object.assign(result, { rounds: 2 });
+  return Object.assign(result, { rounds: 2, used: 1 });
+}
+
+/* Changed lines in no block, plus lines in more than one. */
+function problemLines(result) {
+  return (result.coverage.total - result.coverage.covered) + (result.coverage.overlapLines || 0);
 }
 
 /* What keeps a Guide from covering every changed line exactly once. */
@@ -390,7 +396,10 @@ function problems(result) {
 /* The second round: the same task, the agent's own answer, and the exact
    lines to fix. The agent answers with the whole Guide again. */
 function fixPrompt(prompt, answer, list) {
-  return prompt.trimEnd() + "\n\n## Your previous answer\n\n~~~markdown\n" + String(answer).trim() + "\n~~~\n\n" +
+  answer = String(answer).trim();
+  // A fence longer than any run of tildes in the answer, so it can't end early.
+  const fence = "~".repeat(Math.max(3, ...(answer.match(/~{3,}/g) || []).map((t) => t.length + 1)));
+  return prompt.trimEnd() + "\n\n## Your previous answer\n\n" + fence + "markdown\n" + answer + "\n" + fence + "\n\n" +
     "## Fix it\n\nThat answer does not put every changed line in exactly one block:\n\n" +
     list.map((p) => "- " + p).join("\n") + "\n\n" +
     "Answer with the complete Guide again, with these lines fixed: add a line in no block to the block it belongs " +
@@ -517,4 +526,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, problemLines, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };

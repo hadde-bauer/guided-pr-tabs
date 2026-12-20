@@ -426,9 +426,11 @@
 
   /* Changed lines a Guide need not cover: blank lines, whitespace-only
      changes (a deleted and an added line of one change that differ only in
-     whitespace) and imports. Same rules as the pr-review-guide skill's
-     guide.js (ignoredLines); keep the two in step. lines: a diff file's
-     lines; side(line): "-", "+" or " ". Returns { index: true }. */
+     whitespace, in the same order) and imports. Same rules as the
+     pr-review-guide skill's guide.js (ignoredLines); keep the two in step.
+     lines: a diff file's lines; side(line): "-", "+" or " "; filePath: which
+     multi-line imports apply, and whether indentation matters. Returns
+     { index: true }. */
   var IMPORT_RE = [
     /^import\s+(?:type\s+)?(?:[\w$*{}\s,]+\s+from\s+)?['"][^'"]+['"];?$/,
     /^(?:const|let|var)\s+[\w${}\s,:]+=\s*require\(\s*['"][^'"]+['"]\s*\)(?:\.[\w$]+)*;?$/,
@@ -442,56 +444,84 @@
     /^(?:require|require_relative|include|include_once|require_once)\s*\(?\s*['"][^'"]+['"]\s*\)?;?$/,
     /^@import\s.+;$/,
   ];
+  // [start, end, files]: a multi-line import, only in files of its language.
   var IMPORT_BLOCKS = [
-    [/^import\s+(?:type\s+)?\{[^}]*$/, /\}\s*from\s+['"][^'"]+['"];?$/],
-    [/^from\s+[\w.]+\s+import\s*\($/, /\)$/],
-    [/^import\s*\($/, /^\)$/],
-    [/^(?:pub\s+)?use\s+[\w:]+::\{[^}]*$/, /\};$/],
+    [/^import\s+(?:type\s+)?\{[^}]*$/, /\}\s*from\s+['"][^'"]+['"];?$/, /\.(?:[cm]?[jt]sx?|vue|svelte)$/],
+    [/^from\s+[\w.]+\s+import\s*\($/, /^\)$/, /\.pyi?$/],
+    [/^import\s*\($/, /^\)$/, /\.go$/],
+    [/^(?:pub\s+)?use\s+[\w:]+::\{[^}]*$/, /^\};$/, /\.rs$/],
   ];
-  function ignoredLines(lines, side) {
+  // A line inside an import block: names, paths, aliases and commas.
+  var IMPORT_ENTRY_RE = /^[\w$*{}\s,"'.\/:@-]*$/;
+  // Indentation is meaning here: only trailing whitespace is noise.
+  var INDENTED_RE = /\.(?:py|pyi|ya?ml|coffee|pug|haml|sass|styl)$|(?:^|\/)(?:GNU)?[Mm]akefile$|\.mk$/;
+  function ignoredLines(lines, side, filePath) {
     var ignored = {};
-    var i;
+    var file = String(filePath || "");
+    var blocks = IMPORT_BLOCKS.filter(function (b) { return b[2].test(file); });
     // Imports, read on each side of the diff (old: context and deletions;
-    // new: context and additions); a hunk starts outside any block.
+    // new: context and additions). A block counts only once it ends, and
+    // a line that is no import entry ends it as no import.
     ["-", "+"].forEach(function (mine) {
-      var end = null;
+      var open = null;
       var hunk = null;
+      function mark(k) { if (side(lines[k]) === mine) ignored[k] = true; }
       lines.forEach(function (line, k) {
         var s = side(line);
         if (s !== " " && s !== mine) return;
-        if (line.hunk !== hunk) { hunk = line.hunk; end = null; }
+        if (line.hunk !== hunk) { hunk = line.hunk; open = null; }
         var text = line.text.trim();
-        var isImport = false;
-        if (end) {
-          isImport = true;
-          if (end.test(text)) end = null;
-        } else if (IMPORT_RE.some(function (re) { return re.test(text); })) {
-          isImport = true;
-        } else {
-          for (var b = 0; b < IMPORT_BLOCKS.length; b++) {
-            if (IMPORT_BLOCKS[b][0].test(text)) { isImport = true; end = IMPORT_BLOCKS[b][1]; break; }
-          }
+        if (open) {
+          if (open.end.test(text)) { open.lines.concat([k]).forEach(mark); open = null; return; }
+          if (IMPORT_ENTRY_RE.test(text)) { open.lines.push(k); return; }
+          open = null;
         }
-        if (isImport && s === mine) ignored[k] = true;
+        if (IMPORT_RE.some(function (re) { return re.test(text); })) { mark(k); return; }
+        for (var b = 0; b < blocks.length; b++) {
+          if (blocks[b][0].test(text)) { open = { end: blocks[b][1], lines: [k] }; return; }
+        }
       });
     });
-    // Blank lines, and whitespace-only changes within one run of changes.
-    for (i = 0; i < lines.length; i++) {
+    // Blank lines; and in each run of changes, deleted and added lines
+    // equal but for whitespace, matched in order (a swap is a change).
+    var strict = INDENTED_RE.test(file);
+    function squash(text) {
+      return strict ? text.replace(/\s+$/, "").replace(/(\S)\s+/g, "$1 ") : text.trim().replace(/\s+/g, " ");
+    }
+    for (var i = 0; i < lines.length; i++) {
       if (side(lines[i]) === " ") continue;
       var start = i;
       while (i + 1 < lines.length && side(lines[i + 1]) !== " " && lines[i + 1].hunk === lines[start].hunk) i++;
-      var deleted = {};
+      var del = [];
+      var add = [];
       for (var k = start; k <= i; k++) {
-        var squashed = lines[k].text.replace(/\s+/g, "");
-        if (!squashed) { ignored[k] = true; continue; }
-        if (side(lines[k]) === "-") (deleted[squashed] = deleted[squashed] || []).push(k);
-        else if (deleted[squashed] && deleted[squashed].length) {
-          ignored[k] = true;
-          ignored[deleted[squashed].shift()] = true;
-        }
+        if (!lines[k].text.trim()) { ignored[k] = true; continue; }
+        (side(lines[k]) === "-" ? del : add).push(k);
       }
+      matchInOrder(del.map(function (d) { return squash(lines[d].text); }), add.map(function (a) { return squash(lines[a].text); }))
+        .forEach(function (pair) { ignored[del[pair[0]]] = true; ignored[add[pair[1]]] = true; });
     }
     return ignored;
+  }
+  /* The longest matching of equal items of a and b that keeps both orders
+     (a longest common subsequence), as [index in a, index in b] pairs. */
+  function matchInOrder(a, b) {
+    if (!a.length || !b.length) return [];
+    var table = [];
+    for (var x = 0; x <= a.length; x++) { table.push([]); for (var y = 0; y <= b.length; y++) table[x].push(0); }
+    for (x = a.length - 1; x >= 0; x--) {
+      for (y = b.length - 1; y >= 0; y--) {
+        table[x][y] = a[x] === b[y] ? table[x + 1][y + 1] + 1 : Math.max(table[x + 1][y], table[x][y + 1]);
+      }
+    }
+    var pairs = [];
+    x = 0; y = 0;
+    while (x < a.length && y < b.length) {
+      if (a[x] === b[y]) { pairs.push([x, y]); x++; y++; }
+      else if (table[x + 1][y] >= table[x][y + 1]) x++;
+      else y++;
+    }
+    return pairs;
   }
   function lineSide(line) {
     return line.kind === "addition" ? "+" : line.kind === "deletion" ? "-" : " ";
@@ -657,7 +687,7 @@
     files.forEach(function (file) {
       var left = [];
       var skipped = [];
-      var ignored = ignoredLines(file.lines, lineSide);
+      var ignored = ignoredLines(file.lines, lineSide, file.path);
       file.lines.forEach(function (line, i) {
         if (!isChange(line)) return;
         if (ignored[i]) {

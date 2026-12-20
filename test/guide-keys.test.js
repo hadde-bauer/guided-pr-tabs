@@ -16,7 +16,7 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n-a\n+A\n-b\n+B\n-c\n+C\n");
   const view = w.GPTGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-keys" + Date.now() });
   w.document.body.appendChild(view);
-  const sections = Array.from(view.querySelectorAll("section.gpt-block:not(.gpt-remaining)"));
+  const sections = Array.from(view.querySelectorAll("section.gpt-block:not(.gpt-leftover)"));
   assert.equal(sections.length, 3);
   // Fake layout: the window is scrolled so that block `at` is at the top.
   let at = 0;
