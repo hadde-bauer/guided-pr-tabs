@@ -235,8 +235,9 @@
     var type = state.active;
     resetMeta();
     if (type) deactivate(false);
-    // A new post: show the latest, not the older version that was open.
-    var hashed = ourHash(location.hash);
+    // A new post: show the latest, not the older version that was open
+    // (only on the first call: a version picked during the retries stays).
+    var hashed = tries == null && ourHash(location.hash);
     if (hashed && hashed.version) {
       history.replaceState(history.state, "", location.pathname + location.search + Core.tabHash(hashed.tab));
     }

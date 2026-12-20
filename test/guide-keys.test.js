@@ -54,6 +54,39 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   w.close();
 });
 
+test("scrolling marks the block at the top in the outline", async () => {
+  const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
+  const w = dom.window;
+  // Like Firefox in a content script: only callable on the window.
+  w.requestAnimationFrame = function (fn) {
+    if (this !== w) throw new TypeError("'requestAnimationFrame' called on an object that does not implement interface Window.");
+    return setTimeout(fn, 0);
+  };
+  loadScripts(w, ["main.js"]);
+  const body = "## Guide\n\n" + ["One", "Two", "Three"].map((t, i) =>
+    `#### ${t}\n\nx\n\n- [a.ts · line ${i + 1}](https://github.com/o/r/pull/7/files)\n\n`).join("");
+  const parsed = w.GuidedPRCore.parsePost(body);
+  const selection = w.GuidedPRCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, guide: parsed.guide, assets: parsed.assets }], "guide");
+  const files = w.GuidedPRCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n-a\n+A\n-b\n+B\n-c\n+C\n");
+  const view = w.GuidedPRGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-scroll" + Date.now() });
+  w.document.body.appendChild(view);
+  const sections = Array.from(view.querySelectorAll("section.gpr-block:not(.gpr-leftover)"));
+  let at = 0;
+  sections.forEach((s, i) => { s.getBoundingClientRect = () => ({ top: 100 + (i - at) * 600 }); });
+  const current = () => Array.from(view.querySelectorAll(".gpr-outline-item")).findIndex((i) => i.classList.contains("gpr-outline-current"));
+  const scrollTo = async (i) => {
+    at = i;
+    w.dispatchEvent(new w.Event("scroll"));
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  await scrollTo(2);
+  assert.equal(current(), 2);
+  await scrollTo(1);
+  assert.equal(current(), 1, "every scroll, not only the first");
+  view.remove();
+  w.close();
+});
+
 test("block descriptions: inline code, bold and http(s) links render; tags are dropped", () => {
   const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
   const w = dom.window;

@@ -746,7 +746,8 @@
     function onKey(event) {
       if (!alive() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       var target = event.target;
-      if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+      // Text fields and our menus (version, layout) keep their keys.
+      if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .gpr-menu-wrap")) return;
       var key = event.key;
       if (key !== "j" && key !== "k" && key !== "x") return;
       var current = currentBlock(blocks);
@@ -766,7 +767,10 @@
     function onScroll() {
       if (pending || !alive()) return;
       pending = true;
-      (win.requestAnimationFrame || win.setTimeout)(function () { pending = false; mark(currentBlock(blocks)); });
+      var update = function () { pending = false; mark(currentBlock(blocks)); };
+      // Called on win: unbound, Firefox throws (and pending would stay set).
+      if (win.requestAnimationFrame) win.requestAnimationFrame(update);
+      else win.setTimeout(update, 16);
     }
     doc.addEventListener("keydown", onKey, true);
     win.addEventListener("scroll", onScroll, { passive: true });

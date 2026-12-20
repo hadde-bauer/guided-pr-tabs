@@ -155,7 +155,16 @@
       doc.removeEventListener("keydown", onKey, true);
     }
     function outside(event) { if (!wrap.contains(event.target)) close(); }
-    function onKey(event) { if (event.key === "Escape") { close(); button.focus(); } }
+    function onKey(event) {
+      if (event.key === "Escape") { close(); button.focus(); return; }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      // Up and down between the versions that open.
+      var items = Array.prototype.slice.call(menu.querySelectorAll("a.gpr-version-item"));
+      var at = items.indexOf(doc.activeElement);
+      var next = items[Math.max(0, Math.min(items.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)))];
+      if (next) next.focus();
+      event.preventDefault();
+    }
     button.addEventListener("click", function () {
       if (!menu.hidden) { close(); return; }
       menu.hidden = false;
@@ -187,7 +196,7 @@
       var which = sel.missing.version === "description" ? "in the " + term + " description" : "in comment " + sel.missing.version;
       out.notices.push(notice(doc, broken
         ? "The " + tab.noun + " post " + which + " could not be read (" + ((broken[tab.id].errors || [])[0] || "invalid") + "), so the latest version is shown."
-        : "There is no " + tab.noun + " post " + which + " on this " + term + ", so the latest version is shown.",
+        : "There is no " + tab.noun + " post from a trusted author " + which + " on this " + term + ", so the latest version is shown.",
       "Show latest", latest));
     } else if (sel.active !== sel.latest) {
       out.notices.push(notice(doc, "You\u2019re viewing an older " + tab.noun + " post (version " + numbers.get(sel.active) +

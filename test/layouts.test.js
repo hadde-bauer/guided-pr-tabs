@@ -342,6 +342,13 @@ test("versions: #guide is the latest, #guide-<comment> an older one with a notic
   assert.match(items[0].textContent, /Version 2Latest/);
   assert.equal(items[0].getAttribute("href"), "/hadde-bauer/guided-pr-tabs/pull/9#guide");
   assert.equal(items[1].getAttribute("href"), "/hadde-bauer/guided-pr-tabs/pull/9#guide-7876638099");
+  // In the open menu, keys belong to the menu: x does not mark the block, Up moves.
+  assert.equal(doc.activeElement, items[1], "the open version has focus");
+  const press = (key) => doc.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  press("x");
+  assert.match(doc.querySelector(".gpr-reviewed-count").textContent, /^0 \//);
+  press("ArrowUp");
+  assert.equal(doc.activeElement, items[0]);
   items[0].click();
   await until(() => /Newer block/.test(outline(doc)));
   assert.equal(w.location.hash, "#guide");
@@ -385,7 +392,7 @@ test("versions: a missing or broken comment shows the latest with a notice; old 
   w.history.pushState(null, "", w.location.pathname + "#guide-123");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => notice(doc));
-  assert.match(notice(doc), /There is no Guide post in comment 123 on this pull request, so the latest version is shown/);
+  assert.match(notice(doc), /There is no Guide post from a trusted author in comment 123 on this pull request, so the latest version is shown/);
   assert.match(outline(doc), /Newer block/);
   // Latest in the menu: the plain #guide, without the notice (the same post).
   doc.querySelector(".gpr-version-button").click();

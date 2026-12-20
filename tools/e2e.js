@@ -268,7 +268,7 @@ function suite(L) {
     { name: "versions: an old #gpr- link with a version keeps it", go: u(12, "", "#gpr-guide-7878251422"),
       check: (s) => s.hash === "#guide-7878251422" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(12, "", "#guide-7877616579"),
-      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post in comment 7877616579/.test(s.versionNotice) },
+      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post from a trusted author in comment 7877616579/.test(s.versionNotice) },
     { name: "versions: each placeholder opens its own post", go: u(12), wait: 4000,
       do: [["click", "#gpr-ph-issuecomment-7877616018 [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-7877616018" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
