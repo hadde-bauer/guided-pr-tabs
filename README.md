@@ -75,7 +75,7 @@ feature by feature.
 | Firefox | ✅ | ✅ |
 | Chromium (load unpacked; the helper is registered for Firefox only) | ⚠️ | ⬜ |
 | Unit tests on captured pages (`npm test`) | ✅ | ✅ |
-| End-to-end suite in a real Firefox (`npm run e2e`) | ✅ | ⬜ |
+| End-to-end suite in a real Firefox (`npm run e2e`; GitLab: `npm run e2e:gitlab` on the local GitLab) | ✅ | ✅ |
 | Dev Firefox an agent can drive (`npm run dev`) | ✅ | ✅ |
 
 ## How it works
@@ -250,6 +250,7 @@ GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three
 GPR_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
 node tools/capture-gitlab-fixtures.js            # refresh test/fixtures/gitlab-* from the local GitLab
 tools/gitlab-local/gitlab.sh up                  # the local GitLab (see tools/gitlab-local/README.md)
+npm run e2e:gitlab                               # real Firefox on the local GitLab, signed out and in
 GPR_DEV_PORT=9334 GPR_DEV_DIR=dir npm run dev    # a second dev Firefox beside the first
 node tools/shoot.js out "https://github.com/o/r/pull/1|guide"   # screenshots
 node tools/agent-client.js '{"type":"detect"}'                 # talk to the local agent helper

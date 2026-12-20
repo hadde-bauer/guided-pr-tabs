@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+/* End-to-end check in real Firefox against the local GitLab
+   (tools/gitlab-local: up, seed), like tools/e2e.js for GitHub. The
+   extension is loaded as a temporary add-on, from a copy with the local
+   host added (tools/dev-manifest.js). Merge requests are found by their
+   source branch:
+
+     posts  test/inline-comments  (the seed's Guide, Assets and a review
+                                   thread with a reply)
+     empty  feat/markdown-guides  (no posts)
+
+   Layouts: loggedout (a fresh profile), signedin (the seed's test user
+   from tools/gitlab-local/.env; a local test account). GPR_LAYOUTS picks
+   layouts, GPR_ONLY=regex picks scenarios by name.
+   Usage: node tools/e2e-gitlab.js */
+"use strict";
+const path = require("path");
+require("./legacy-env.js");
+const fs = require("fs");
+const os = require("os");
+const puppeteer = require("puppeteer-core");
+const { addDevHosts } = require("./dev-manifest.js");
+const { loadEnv } = require("./gitlab-local/lib.js");
+
+const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
+const env = loadEnv();
+const BASE = env.GITLAB_URL;
+const PROJECT = "root/guided-pr-tabs";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- page state, evaluated in the page ---------- */
+
+function snapshot() {
+  const nav = document.querySelector(".merge-request-tabs-container ul.merge-request-tabs");
+  const sticky = document.querySelector(".issue-sticky-header ul.merge-request-tabs");
+  const view = document.querySelector(".gpr-view");
+  const links = nav ? Array.from(nav.querySelectorAll("a[href]")) : [];
+  const natives = links.filter((a) => !a.classList.contains("gpr-tab"));
+  const ours = links.filter((a) => a.classList.contains("gpr-tab"));
+  const label = (a) => Array.from(a.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/\s+/g, " ").trim() ||
+    a.textContent.replace(/\s+/g, " ").trim();
+  const lastNative = natives[natives.length - 1];
+  const reviewed = document.querySelector(".gpr-reviewed-count");
+  const fileLink = document.querySelector(".gpr-view .gpr-file-link");
+  return {
+    path: location.pathname,
+    hash: location.hash,
+    natives: natives.map(label),
+    tabs: ours.map((t) => t.getAttribute("data-gpr")),
+    counts: ours.map((t) => { const c = t.querySelector(".gpr-counter"); return c ? c.textContent.trim() : ""; }),
+    inListItems: ours.filter((t) => t.parentElement.tagName === "LI").length,
+    afterNatives: ours.every((t) => !lastNative || (lastNative.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    duplicateTabs: document.querySelectorAll(".gpr-tab").length - ours.length,
+    mirrors: sticky ? sticky.querySelectorAll(".gpr-tab-mirror").length : 0,
+    selected: nav ? Array.from(nav.querySelectorAll("li.active > a")).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
+    view: view ? view.id : null,
+    inPlace: !!(view && view.closest("#diff-notes-app")),
+    diffSource: view ? view.getAttribute("data-gpr-diff-source") : null,
+    blocks: document.querySelectorAll(".gpr-block:not(.gpr-leftover)").length,
+    rows: document.querySelectorAll(".gpr-view .gpr-line").length,
+    splitRows: document.querySelectorAll(".gpr-view .gpr-split-row").length,
+    split: !!(view && view.classList.contains("gpr-layout-split")),
+    railItems: document.querySelectorAll(".gpr-rail-item").length,
+    placeholders: document.querySelectorAll(".gpr-placeholder").length,
+    errors: Array.from(document.querySelectorAll(".gpr-blankslate")).map((b) => b.textContent.trim()),
+    flashes: Array.from(document.querySelectorAll(".gpr-flash")).map((b) => b.textContent.trim()),
+    coverage: (document.querySelector(".gpr-coverage") || {}).textContent || null,
+    reviewed: reviewed ? reviewed.textContent.trim() : null,
+    empty: ((document.querySelector(".gpr-view .gpr-empty-title") || {}).textContent || ""),
+    emptyAction: ((document.querySelector(".gpr-view .gpr-empty-actions button") || {}).textContent || "").trim(),
+    images: Array.from(document.querySelectorAll(".gpr-view img")).map((i) => (i.complete && i.naturalWidth > 0 ? "ok" : "pending")),
+    threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
+    threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
+    fileLink: fileLink ? fileLink.getAttribute("href") : null,
+  };
+}
+
+/* ---------- actions, evaluated in the page ---------- */
+
+function clickNative(text) {
+  const nav = document.querySelector(".merge-request-tabs-container ul.merge-request-tabs");
+  const a = nav && Array.from(nav.querySelectorAll("a[href]:not(.gpr-tab)")).find((e) => e.textContent.replace(/\s+/g, " ").trim().startsWith(text));
+  if (a) a.click();
+  return !!a;
+}
+
+function clickSelector(selector) {
+  const el = document.querySelector(selector);
+  if (el) el.click();
+  return !!el;
+}
+
+function clickButton(text) {
+  const b = Array.from(document.querySelectorAll(".gpr-view button, .gpr-placeholder button, .gpr-menu [role=menuitemradio], .gpr-menu button"))
+    .find((e) => e.textContent.replace(/\s+/g, " ").trim().startsWith(text) && e.getClientRects().length);
+  if (b) b.click();
+  return !!b;
+}
+
+// A link of the page (not our views), by its href's ending.
+function clickHref(ending) {
+  const a = Array.from(document.querySelectorAll("a[href]")).find((e) => e.getAttribute("href").endsWith(ending) &&
+    !e.closest(".gpr-view, .merge-request-tabs") && e.getClientRects().length);
+  if (a) a.click();
+  return !!a;
+}
+
+/* ---------- scenarios ---------- */
+
+const ok = (s, ...names) => s.tabs.join() === names.join() && s.duplicateTabs === 0 && s.afterNatives && s.inListItems === names.length;
+const noView = (s) => !s.view;
+const LINE_LINK = /\/-\/merge_requests\/\d+\/diffs\?file_path=[^#]+#line_[0-9a-f]{9}_A?\d+$/;
+
+function suite(mrs) {
+  const u = (iid, page, hash) => BASE + "/" + PROJECT + "/-/merge_requests/" + iid + (page ? "/" + page : "") + (hash || "");
+  const P = mrs.posts;
+  const E = mrs.empty;
+  return [
+    // --- overview: tabs, placeholders, switching ---
+    { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
+      check: (s) => ok(s, "guide", "assets") && s.counts.join() === "2,2" && s.selected.join() === "Overview" && noView(s) && s.natives.length >= 4 },
+    { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
+    { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
+    { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.hash === "#gpr-guide" &&
+        s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
+    { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
+    { name: "Guide: the review thread with its reply", check: (s) => s.threads.join() === "2" && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
+    { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
+      check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 },
+    { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
+    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
+    { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
+      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
+    { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"]']],
+      check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
+    { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
+      check: (s) => /\/commits$/.test(s.path) && noView(s) && s.hash === "" && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
+    { name: "Back from Commits returns to the Guide", do: [["back"]],
+      check: (s) => new RegExp("/merge_requests/" + P + "$").test(s.path) && s.view === "gpr-guide-panel" && s.selected.join() === "guide" },
+    { name: "reload keeps the Guide open", do: [["reload"]],
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.blocks === 2 && ok(s, "guide", "assets") },
+
+    // --- Guide display ---
+    { name: "Split layout", do: [["click", ".gpr-menu-wrap > button"], ["button", "Split"]], check: (s) => s.split && s.splitRows > 0 },
+    { name: "Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpr-guide-panel" && s.split && s.splitRows > 0 },
+    { name: "back to Unified", do: [["click", ".gpr-menu-wrap > button"], ["button", "Unified"]], check: (s) => !s.split && s.rows > 0 },
+    { name: "expanding context adds lines", do: [["count"], ["click", ".gpr-view .gpr-expand"]], check: (s, before) => s.rows > before.rows },
+    { name: "marking a block reviewed", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "1 / 2 reviewed" },
+    { name: "unmarking it", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / 2 reviewed" },
+
+    // --- Changes page ---
+    { name: "Changes: Guide in place", go: u(P, "diffs", "#gpr-guide"),
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.blocks === 2 },
+    { name: "Changes: the native tab closes the Guide", do: [["native", "Changes"]],
+      check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Changes" && ok(s, "guide", "assets") },
+
+    // --- a merge request without posts ---
+    { name: "MR without posts: both tabs counting 0, no placeholders", go: u(E), wait: 4000,
+      check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
+    { name: "MR without posts: Review Guide shows how to generate one", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+      check: (s) => s.view === "gpr-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" && s.hash === "#gpr-guide" },
+    { name: "MR without posts: Review Assets explains how to add them", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
+      check: (s) => s.view === "gpr-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" },
+
+    // --- soft navigation ---
+    { name: "MR → merge request list drops the tabs", go: u(P, "", "#gpr-guide"), do: [["wait", 2000], ["href", "/" + PROJECT + "/-/merge_requests"]],
+      check: (s) => /\/-\/merge_requests\/?$/.test(s.path) && noView(s) && s.tabs.length === 0 },
+    { name: "list → MR: tabs with that MR's own data", do: [["wait", 1500], ["href", "/-/merge_requests/" + P], ["wait", 2500], ["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+      check: (s) => new RegExp("/merge_requests/" + P + "$").test(s.path) && s.view === "gpr-guide-panel" && s.blocks === 2 && s.counts.join() === "2,2" },
+  ];
+}
+
+async function act(page, step) {
+  const [verb, arg] = step;
+  if (verb === "click") return page.evaluate(clickSelector, arg);
+  if (verb === "native") return page.evaluate(clickNative, arg);
+  if (verb === "button") return page.evaluate(clickButton, arg);
+  if (verb === "href") return page.evaluate(clickHref, arg);
+  if (verb === "wait") { await sleep(arg); return true; }
+  if (verb === "back") { await page.goBack({ timeout: 30000 }).catch(() => {}); return true; }
+  if (verb === "forward") { await page.goForward({ timeout: 30000 }).catch(() => {}); return true; }
+  if (verb === "reload") { await page.reload({ waitUntil: "load", timeout: 60000 }); return true; }
+  throw new Error("unknown step " + verb);
+}
+
+/* The merge requests the suite uses, by source branch. */
+async function mergeRequests() {
+  const find = async (branch) => {
+    const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + "/merge_requests?state=opened&source_branch=" + encodeURIComponent(branch),
+      { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
+    if (!res.ok) throw new Error("GitLab: HTTP " + res.status + " (is it up and seeded? tools/gitlab-local/gitlab.sh up && … seed)");
+    const list = await res.json();
+    if (!list.length) throw new Error("no open merge request from " + branch + ": run tools/gitlab-local/gitlab.sh seed");
+    return list[0].iid;
+  };
+  return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides") };
+}
+
+async function signIn(page) {
+  await page.goto(BASE + "/users/sign_in", { waitUntil: "load", timeout: 60000 });
+  await page.type("#user_login", env.GITLAB_TEST_USER);
+  await page.type("#user_password", env.GITLAB_TEST_PASSWORD);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60000 }), page.click('button[type="submit"], input[type="submit"]')]);
+  if (/sign_in/.test(page.url())) throw new Error("signin: the test user could not sign in");
+}
+
+async function runLayout(name, ext, mrs) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-gitlab-"));
+  const browser = await puppeteer.launch({
+    browser: "firefox",
+    executablePath: process.env.FIREFOX || "/usr/bin/firefox",
+    headless: !process.env.HEADFUL,
+    userDataDir: profile,
+    defaultViewport: { width: 1440, height: 1000 },
+  });
+  const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
+  let failed = 0;
+  let passed = 0;
+  try {
+    await browser.installExtension(ext);
+    const page = await browser.newPage();
+    if (name === "signedin") await signIn(page);
+    else await page.goto(BASE + "/explore", { waitUntil: "load", timeout: 60000 });
+    await page.evaluate(() => { try { localStorage.removeItem("gpr:diff-layout"); } catch (e) {} });
+    const groups = [];
+    for (const sc of suite(mrs)) {
+      if (sc.go || !groups.length) groups.push([]);
+      groups[groups.length - 1].push(sc);
+    }
+    const chosen = groups.filter((g) => !only || g.some((sc) => only.test(sc.name)));
+    for (const sc of [].concat(...chosen)) {
+      if (sc.go) {
+        await page.goto(sc.go, { waitUntil: "load", timeout: 60000 });
+        await page.waitForSelector(".gpr-tab", { timeout: 10000 }).catch(() => {});
+      }
+      let before = null;
+      let stepFailed = null;
+      for (const step of sc.do || []) {
+        if (step[0] === "count") { before = await page.evaluate(snapshot); continue; }
+        if (!(await act(page, step))) stepFailed = step.join(" ");
+        if (step[0] !== "wait") await sleep(400);
+      }
+      const deadline = Date.now() + (sc.wait || 15000);
+      let s;
+      let good = false;
+      do {
+        await sleep(400);
+        s = await page.evaluate(snapshot).catch(() => null);
+        good = !!s && !stepFailed && sc.check(s, before);
+        if (good && sc.wait && Date.now() < deadline) continue;
+        if (good) break;
+      } while (Date.now() < deadline);
+      if (good) passed++; else failed++;
+      console.log((good ? "ok   - " : "FAIL - ") + "[" + name + "] " + sc.name +
+        (good ? "" : (stepFailed ? "\n       step failed: " + stepFailed : "") + "\n       " + JSON.stringify(s)));
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+  return { passed, failed };
+}
+
+async function main() {
+  const wanted = process.env.GPR_LAYOUTS ? process.env.GPR_LAYOUTS.split(",") : ["loggedout", "signedin"];
+  for (const name of wanted) if (!/^(loggedout|signedin)$/.test(name)) throw new Error("unknown layout " + name);
+  const mrs = await mergeRequests();
+  // The local host is no host of the released manifest: a copy with it.
+  const ext = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-gitlab-ext-"));
+  fs.cpSync(SOURCE, ext, { recursive: true });
+  addDevHosts(ext, [new URL(BASE).protocol + "//" + new URL(BASE).hostname + "/*"]);
+  let failed = 0;
+  let passed = 0;
+  try {
+    for (const name of wanted) {
+      const result = await runLayout(name, ext, mrs);
+      failed += result.failed;
+      passed += result.passed;
+    }
+  } finally {
+    fs.rmSync(ext, { recursive: true, force: true });
+  }
+  console.log(failed ? failed + " failed, " + passed + " passed" : "all " + passed + " passed");
+  process.exit(failed ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });
