@@ -197,7 +197,7 @@ test("a saved model that is no longer offered falls back to the CLI's default", 
   const { deliver, q, tick } = setup({ agentChoice: { tool: "claude", model: "claude-opus-5-5", effort: "max" } });
   await tick();
   ready(deliver);
-  assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Haiku›Medium/);
+  assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›Medium/);
 });
 
 test("when the Guide is posted, the dialog closes and the Guide reloads (once)", async () => {
