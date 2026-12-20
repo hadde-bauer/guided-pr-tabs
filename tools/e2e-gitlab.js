@@ -55,6 +55,8 @@ function snapshot() {
     selected: nav ? Array.from(nav.querySelectorAll("li.active > a")).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
     view: view ? view.id : null,
     inPlace: !!(view && view.closest("#diff-notes-app")),
+    // As wide as the page's panel, like GitLab's own Changes tab.
+    wide: !!view && view.getBoundingClientRect().width >= (document.querySelector(".js-static-panel-inner, .content-wrapper") || document.body).getBoundingClientRect().width - 80,
     diffSource: view ? view.getAttribute("data-gpr-diff-source") : null,
     blocks: document.querySelectorAll(".gpr-block:not(.gpr-leftover)").length,
     rows: document.querySelectorAll(".gpr-view .gpr-line").length,
@@ -133,12 +135,12 @@ function suite(mrs) {
     { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
     { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
-      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.selected.join() === "guide" && s.hash === "#guide" &&
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.wide && s.selected.join() === "guide" && s.hash === "#guide" &&
         s.blocks === 2 && s.rows > 0 && s.diffSource === "mr-diff" && /\(4\/4\)/.test(s.coverage || "") && s.errors.length === 0 },
     { name: "Guide: links to GitLab's Changes lines", check: (s) => LINE_LINK.test(s.fileLink || "") },
     { name: "Guide: the review thread with its reply", check: (s) => s.threads.join() === "2" && s.threadText.some((t) => /6\.25 agreed/.test(t)) },
     { name: "Assets replaces Guide", do: [["click", '.merge-request-tabs-container [data-gpr="assets"]']],
-      check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 },
+      check: (s) => s.view === "gpr-assets-panel" && s.wide && s.selected.join() === "assets" && s.railItems === 2 },
     { name: "Assets: the uploaded image loads", check: (s) => s.images.length >= 1 && s.images.every((i) => i === "ok") },
     { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
@@ -271,7 +273,8 @@ async function runLayout(name, ext, mrs) {
     executablePath: process.env.FIREFOX || "/usr/bin/firefox",
     headless: !process.env.HEADFUL,
     userDataDir: profile,
-    defaultViewport: { width: 1440, height: 1000 },
+    // Wide enough that the fixed-width layout's limit (1296px) shows.
+    defaultViewport: { width: 2200, height: 1000 },
     ...LAUNCH,
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;

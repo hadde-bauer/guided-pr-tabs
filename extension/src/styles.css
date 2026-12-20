@@ -562,6 +562,9 @@
 .gpr-brand .gpr-brand-on-dark { display: none; }
 html[data-color-mode="dark"] .gpr-brand .gpr-brand-on-dark { display: inline; }
 html[data-color-mode="dark"] .gpr-brand .gpr-brand-on-light { display: none; }
+/* Full width like GitLab's own Changes tab, which drops the fixed-width
+   layout's limit (signed out, or "fluid layout" off) for its diffs. */
+html.gpr-on-gitlab.gpr-view-open .container-limited:has(> #content-body) { max-width: none; }
 html.gpr-on-gitlab.gl-dark .gpr-brand .gpr-brand-on-dark { display: inline; }
 html.gpr-on-gitlab.gl-dark .gpr-brand .gpr-brand-on-light { display: none; }
 @media (prefers-color-scheme: dark) {
