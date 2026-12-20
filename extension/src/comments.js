@@ -51,22 +51,42 @@
       headSha: (options && options.headSha) || null,
       threads: new Threads([]),
       helper: null, // true / false once known: posting needs it
+      viewer: null,   // the user the helper's CLI is signed in as, once known
+      pageUser: null, // the user the page is signed in as (null: signed out)
+      /* Whether the Guide may post: through the helper, and only as the
+         user the page is signed in as. { ok } or { reason: "helper" |
+         "signed-out" | "mismatch" }. */
+      posting: function () {
+        if (model.helper === false) return { reason: "helper" };
+        if (!model.pageUser) return { reason: "signed-out", signIn: platform.signInUrl ? platform.signInUrl(pr) : null };
+        if (model.viewer && model.viewer.toLowerCase() !== model.pageUser.toLowerCase()) {
+          return { reason: "mismatch", cli: platform.cli, viewer: model.viewer, pageUser: model.pageUser };
+        }
+        return { ok: true };
+      },
       onChange: function (fn) {
         listeners.push(fn);
         return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
       },
       load: function () {
         if (!loading) {
+          var user = platform.pageUser ? platform.pageUser(pr).then(null, function () { return null; }) : Promise.resolve(null);
           loading = Ext.askHelper(Object.assign({ type: "review-comments" }, target))
-            .then(function (reply) { model.helper = true; return reply.comments; }, function (error) {
+            .then(function (reply) {
+              model.helper = true;
+              model.viewer = reply.viewer || null;
+              return platform.readsPageComments ? platform.reviewComments(pr) : reply.comments;
+            }, function (error) {
               model.helper = !error.unavailable;
               return platform.reviewComments(pr);
             })
             .then(function (items) { comments = (items || []).map(platform.reviewComment); }, function () {})
+            .then(function () { return user; })
+            .then(function (login) { model.pageUser = login; })
             .then(function () {
               // Only cards with threads need to render again; all of them
               // without the helper (an open form becomes a note).
-              if (model.helper === false) changed(null);
+              if (model.helper === false || !model.posting().ok) changed(null);
               else if (comments.length) changed(comments.map(function (c) { return c.path; }));
               return model;
             });
@@ -74,11 +94,11 @@
         return loading;
       },
       post: function (line) {
-        return send(Object.assign({ type: "comment", commit: model.headSha,
+        return send(Object.assign({ type: "comment", asUser: model.pageUser, commit: model.headSha,
           path: line.path, line: line.line, side: line.side, body: line.body }, target));
       },
       reply: function (rootId, body) {
-        return send(Object.assign({ type: "reply", inReplyTo: rootId, body: body }, target));
+        return send(Object.assign({ type: "reply", asUser: model.pageUser, inReplyTo: rootId, body: body }, target));
       },
     };
 
@@ -93,6 +113,13 @@
         var comment = platform.reviewComment(reply.comment);
         comments = comments.concat([comment]);
         changed([comment.path]);
+        // Read from the page: show the new comment as the page does.
+        if (platform.readsPageComments) {
+          platform.reviewComments(pr, true).then(function (items) {
+            comments = (items || []).map(platform.reviewComment);
+            changed([comment.path]);
+          }, function () {});
+        }
         return comment;
       }, function (error) {
         if (error.unavailable) model.helper = false;

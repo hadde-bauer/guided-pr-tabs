@@ -196,7 +196,32 @@ test("review threads: diff notes in the Guide's shape, replies under their first
   assert.deepEqual(plain(items.map((c) => [c.path, c.line, c.side, c.inReplyTo === items[0].id])),
     [["sample/app/pricing.ts", 13, "RIGHT", false], ["sample/app/pricing.ts", 13, "RIGHT", true]]);
   assert.match(items[0].url, /\/-\/merge_requests\/3#note_\d+$/);
-  assert.equal(items[0].author, "reviewer");
+  assert.equal(items[0].author, "reviewer");  // As GitLab shows a note: name, avatar, Author and role badges.
+  assert.equal(items[0].authorName, "Test Reviewer");
+  assert.deepEqual(plain(items[0].badges), ["Author", "Maintainer"]);
+});
+
+test("a note's avatar: https or same-origin paths only", () => {
+  const { G } = load();
+  const avatar = (url) => G.reviewComment({ id: 1, author: { username: "a", name: "A", avatar_url: url } }).avatarUrl;
+  assert.equal(avatar("/uploads/-/system/user/avatar/2/a.png"), "http://127.0.0.1:8929/uploads/-/system/user/avatar/2/a.png");
+  assert.equal(avatar("https://www.gravatar.com/avatar/x"), "https://www.gravatar.com/avatar/x");
+  for (const bad of ["javascript:alert(1)", "http://evil.example/a.png", "//evil.example/a.png", "data:image/png;base64,x", ""]) assert.equal(avatar(bad), null, bad);
+});
+
+test("GitLab's highlighted diff lines: spans and classes only, sign and wrapper dropped", () => {
+  const { w } = load();
+  const frag = (html) => {
+    const box = w.document.createElement("div");
+    box.appendChild(w.GuidedPRExt.highlightedLine(w.document, html));
+    return box.innerHTML;
+  };
+  assert.equal(frag('+<span class="line" data-lang="ts">  <span class="na">fee</span> <span class="mi">1<span class="idiff left right addition">4</span>00</span></span>\n'),
+    '  <span class="na">fee</span> <span class="mi">1<span class="idiff left right addition">4</span>00</span>');
+  assert.equal(frag(' <span class="line"><img src=x onerror=alert(1)><a href="javascript:x">t</a><span class="k" onclick="x" style="color:red">if</span><script>x()</script></span>'),
+    't<span class="k">if</span>x()');
+  assert.equal(frag("-plain text\n"), "plain text");
+  assert.equal(frag('<span class="a&quot;b ok">x</span>'), '<span class="ok">x</span>');
 });
 
 test("outdated threads (their line gone from the diff) show under no line", async () => {

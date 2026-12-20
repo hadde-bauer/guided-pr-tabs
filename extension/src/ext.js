@@ -126,6 +126,33 @@
   /* Rendered HTML from a platform's JSON as an element of doc, in a
      <div>, minus anything active. DOMParser never runs scripts or loads
      resources. */
+  /* A platform's highlighted diff line (token spans, word-diff marks) as
+     a fragment of doc: only spans and their class names, and text; any
+     other element gives just its text. The leading +/-/space sign and the
+     line break GitLab adds are dropped; a span.line wrapper is unwrapped. */
+  function highlightedLine(doc, html) {
+    var body = new DOMParser().parseFromString(String(html || ""), "text/html").body;
+    var line = body.querySelector("span.line");
+    var source = line ? line.childNodes : body.childNodes;
+    var out = doc.createDocumentFragment();
+    function copy(node, into) {
+      if (node.nodeType === 3) { into.appendChild(doc.createTextNode(node.nodeValue)); return; }
+      if (node.nodeType !== 1) return;
+      var target = into;
+      if (node.tagName === "SPAN") {
+        target = doc.createElement("span");
+        var classes = String(node.getAttribute("class") || "").split(/\s+/).filter(function (c) { return /^[A-Za-z0-9_-]+$/.test(c); });
+        if (classes.length) target.className = classes.join(" ");
+        into.appendChild(target);
+      }
+      Array.prototype.forEach.call(node.childNodes, function (child) { copy(child, target); });
+    }
+    Array.prototype.forEach.call(source, function (node) { copy(node, out); });
+    if (!line && out.firstChild && out.firstChild.nodeType === 3) out.firstChild.nodeValue = out.firstChild.nodeValue.replace(/^[+\- ]/, "");
+    if (out.lastChild && out.lastChild.nodeType === 3) out.lastChild.nodeValue = out.lastChild.nodeValue.replace(/\r?\n$/, "");
+    return out;
+  }
+
   function sanitizeHtml(doc, html) {
     var box = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html").body.firstChild;
     box.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea, select, link, meta, base")
@@ -300,6 +327,7 @@
     dropdown: dropdown,
     externalLink: externalLink,
     sanitizeHtml: sanitizeHtml,
+    highlightedLine: highlightedLine,
     fetchText: fetchText,
     fetchSameOrigin: fetchSameOrigin,
     loadDiff: loadDiff,

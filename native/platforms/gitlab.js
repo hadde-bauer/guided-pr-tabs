@@ -54,6 +54,14 @@ function api(run, glab, project, route, extra, options) {
   return run(glab, ["api"].concat(extra || [], [endpoint]), Object.assign({ env: glabEnv(p.host), timeout: 60 * 1000 }, options));
 }
 
+/* The user glab is signed in as on the project's host. */
+async function viewer(run, glab, project) {
+  const p = split(project);
+  if (!p) throw new Error("Invalid repository name.");
+  const user = JSON.parse(await run(glab, ["api", "user"], { env: glabEnv(p.host), timeout: 30 * 1000 }));
+  return String(user.username || "");
+}
+
 /* glab api --paginate --output ndjson: one JSON value per line. */
 function ndjson(out) {
   return String(out || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
@@ -218,6 +226,6 @@ function error(e) {
 module.exports = {
   id: "gitlab", label: "GitLab", cli: "glab", terms: { pr: "merge request", ref: "!" },
   project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, linePosition,
-  split, origin,
+  split, origin, viewer,
   tokenEnv: /^(GITLAB|GLAB)_.*TOKEN$|^GITLAB_TOKEN$|^GLAB_|^CI_JOB_TOKEN$|^CI_JOB_JWT/i,
 };

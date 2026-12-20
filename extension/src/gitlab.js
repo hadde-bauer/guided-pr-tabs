@@ -525,8 +525,9 @@
      Discussions on diff lines, from discussions.json like the comments.
      Each note remembers its discussion's first note, so replies group
      under it. */
-  function reviewComments(pr) {
-    var loaded = lastDiscussions && lastDiscussions.key === pr.key ? lastDiscussions.promise : fetchDiscussions(pr);
+  /* fresh: read again (after posting), not the list the posts came from. */
+  function reviewComments(pr, fresh) {
+    var loaded = !fresh && lastDiscussions && lastDiscussions.key === pr.key ? lastDiscussions.promise : fetchDiscussions(pr);
     return loaded.then(function (discussions) {
       var out = [];
       discussions.forEach(function (d) {
@@ -549,6 +550,62 @@
     });
   }
 
+  /* GitLab's own syntax highlighting of the diff, as its Changes tab loads
+     it (diffs_batch.json; page is a file offset, total_pages the number of
+     files): { path: { old: { line: html }, new: { line: html } } }. The
+     HTML is GitLab's (token spans, idiff marks); the Guide sanitises it.
+     Up to MAX_HIGHLIGHT_FILES files; past that the rest stay plain. */
+  var HIGHLIGHT_BATCH = 30;
+  var MAX_HIGHLIGHT_FILES = 300;
+  var highlightCache = {};
+  function highlightedLines(pr) {
+    if (highlightCache[pr.key]) return highlightCache[pr.key];
+    var out = {};
+    function add(file) {
+      var lines = file.highlighted_diff_lines;
+      if (!Array.isArray(lines)) return;
+      var entry = { old: {}, new: {} };
+      lines.forEach(function (l) {
+        if (!l || typeof l.rich_text !== "string") return;
+        if (l.type === "new") entry.new[l.new_line] = l.rich_text;
+        else if (l.type === "old") entry.old[l.old_line] = l.rich_text;
+        else if (!l.type) {
+          if (l.new_line != null) entry.new[l.new_line] = l.rich_text;
+          if (l.old_line != null) entry.old[l.old_line] = l.rich_text;
+        }
+      });
+      out[file.new_path || file.old_path] = entry;
+    }
+    function batch(offset) {
+      return getJsonSameOrigin(pr.base + "/diffs_batch.json?diff_view=inline&w=0&page=" + offset + "&per_page=" + HIGHLIGHT_BATCH).then(function (data) {
+        var files = (data && data.diff_files) || [];
+        files.forEach(add);
+        var total = (data && data.pagination && data.pagination.total_pages) || 0;
+        var next = offset + files.length;
+        if (!files.length || next >= total || next >= MAX_HIGHLIGHT_FILES) return out;
+        return batch(next);
+      });
+    }
+    highlightCache[pr.key] = batch(0);
+    highlightCache[pr.key].catch(function () { delete highlightCache[pr.key]; });
+    return highlightCache[pr.key];
+  }
+  function getJsonSameOrigin(url) {
+    return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    });
+  }
+
+  /* Who the page is signed in as: GitLab's API answers the session's
+     user (401 signed out). */
+  function pageUser() {
+    return getJsonSameOrigin(root.location.origin + "/api/v4/user").then(function (user) {
+      return (user && user.username) || null;
+    }, function () { return null; });
+  }
+  function signInUrl() { return root.location.origin + "/users/sign_in?redirect_to_referer=yes"; }
+
   /* One GitLab note in the Guide's comment shape: from discussions.json
      (note, note_html) or the REST API (body), e.g. what the helper posted. */
   function reviewComment(n) {
@@ -563,6 +620,11 @@
       side: onNew ? "RIGHT" : "LEFT",
       author: (n.author && n.author.username) || "",
       association: n.human_access ? String(n.human_access).toUpperCase() : null,
+      // As GitLab shows a note: name, avatar, and its Author / role badges.
+      authorName: (n.author && n.author.name) || null,
+      avatarUrl: n.author && /^https:\/\//.test(String(n.author.avatar_url || "")) ? n.author.avatar_url
+        : (n.author && /^\/[^/]/.test(String(n.author.avatar_url || "")) ? root.location.origin + n.author.avatar_url : null),
+      badges: [n.is_noteable_author ? "Author" : null, n.human_access || null].filter(Boolean),
       body: typeof n.note === "string" ? n.note : (n.body || ""),
       bodyHtml: n.note_html || n.body_html || null,
       url: n.gpr_url || n.noteable_note_url || n.web_url || null,
@@ -583,6 +645,15 @@
     fetchDiff: fetchDiff,
     reviewComments: reviewComments,
     reviewComment: reviewComment,
+    // Threads are read from the page's own data (discussions.json: names,
+    // avatars, role badges), also when the helper is there to post.
+    readsPageComments: true,
+    pageUser: pageUser,
+    signInUrl: signInUrl,
+    highlightedLines: highlightedLines,
+    // GitLab's own diff classes on the Guide's diff: its theme's colours,
+    // syntax colours and Rapid Diffs variables apply (styles.css).
+    diffClasses: "rd-diff-file code-syntax-highlight-theme rd-text-view-content",
     findTabNav: findTabNav,
     contentMount: contentMount,
     liveCommentIds: liveCommentIds,
