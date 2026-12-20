@@ -263,36 +263,3 @@ test("writeGuide asks once more for leftover lines and keeps only a better answe
     assert.deepEqual(result.coverage.unassigned, ["src/b.js R2 in no block"]);
   }
 });
-
-test("Claude's live output: its current action, its answer, and an estimate from earlier runs", () => {
-  const os = require("os");
-  const fs = require("fs");
-  const path = require("path");
-  const { claudeActivity, claudeAnswer, estimate, readHistory, saveRun } = require("../native/guided-pr-agent.js");
-  const ctx = { checkout: "/tmp/x/repo" };
-  const use = (name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name, input }] } });
-  assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/extension/src/core.js" }), ctx), "Reading extension/src/core.js");
-  assert.equal(claudeActivity(use("Read", { file_path: "/tmp/x/repo/.guided-pr/diff-annotated.txt" }), ctx), "Reading the numbered diff");
-  assert.equal(claudeActivity(use("Grep", { pattern: "ignoredLines" }), ctx), "Searching for \u201CignoredLines\u201D");
-  assert.equal(claudeActivity(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "## Guide" }] } }), ctx), "Writing the Guide");
-  assert.equal(claudeActivity("not json", ctx), null);
-  assert.equal(claudeActivity(JSON.stringify({ type: "system", subtype: "init" }), ctx), null);
-
-  const stream = [JSON.stringify({ type: "system" }), use("Read", { file_path: "a" }),
-    JSON.stringify({ type: "result", subtype: "success", result: "## Guide\n" }), ""].join("\n");
-  assert.equal(claudeAnswer(stream), "## Guide\n");
-  assert.throws(() => claudeAnswer(JSON.stringify({ type: "result", is_error: true, result: "rate limited" })), /rate limited/);
-
-  const run = { tool: "claude", model: "sonnet", effort: "medium" };
-  assert.equal(estimate([], Object.assign({ lines: 100 }, run)), null);
-  const history = [Object.assign({ lines: 100, seconds: 20 }, run), Object.assign({ lines: 400, seconds: 40 }, run),
-    Object.assign({ lines: 100, seconds: 300 }, run, { model: "opus" })];
-  // Same CLI, model and effort only, scaled by the square root of the size.
-  assert.equal(estimate(history, Object.assign({ lines: 400 }, run)), 40);
-
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gpt-runs-")), "runs.json");
-  for (let i = 0; i < 55; i++) saveRun(Object.assign({ lines: i + 1, seconds: 10 }, run), file);
-  const saved = readHistory(file);
-  assert.equal(saved.length, 50);
-  assert.equal(saved[0].lines, 6);
-});

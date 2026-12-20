@@ -52,10 +52,7 @@ const TOOLS = [
     // (--safe-mode).
     args: (c) => ["-p", SHORT_PROMPT, "--model", c.model, "--effort", c.effort, "--restricted", "--safe-mode",
       "--setting-sources", "user", "--strict-mcp-config", "--tools", "Read,Grep,Glob",
-      "--allowedTools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"],
-    // One JSON event per line: what the agent does now, and its answer.
-    activity: (line, ctx) => claudeActivity(line, ctx),
-    answer: (output) => claudeAnswer(output) },
+      "--allowedTools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--output-format", "text"] },
   { id: "agy", label: "Antigravity CLI (agy)", bin: "agy",
     args: (c, ctx) => ["--model", c.model, "--effort", c.effort, "--mode", "accept-edits", "--sandbox",
       "--settings", agySettings(ctx.checkout), "--disable-slash-commands", "--print", SHORT_PROMPT] },
@@ -283,8 +280,7 @@ async function regenerate(message) {
   const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "guided-pr-"));
   job.workdir = workdir;
   const checkout = path.join(workdir, "repo");
-  const progress = (step, text, extra) => send(Object.assign({ type: "progress", step, message: text }, extra));
-  const started = Date.now();
+  const progress = (step, text) => send({ type: "progress", step, message: text });
 
   // Over HTTPS with gh's own login, whatever protocol gh is set to: an SSH
   // agent may need a confirmation nobody sees from a background helper.
@@ -330,38 +326,19 @@ async function regenerate(message) {
   const files = diffFiles(diff);
   const finish = (answer) => extractGuide(answer, info.headRefOid, files, tool.id, model + " (" + effort + ")", filesUrl);
   // The agent reads .guided-pr/PROMPT.md; each run gets a fresh last-message file.
-  const lines = diff.split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).length;
-  const runKey = { tool: tool.id, model, effort, lines };
-  const expected = estimate(readHistory(), runKey);
   const ask = async (text, round, status) => {
     fs.writeFileSync(path.join(dir, "PROMPT.md"), text);
     const ctx = { lastMessageFile: path.join(dir, "last-message-" + round + ".md"), checkout };
-    const step = round === 1 ? "agent" : "retry";
-    progress(step, status, { estimate: expected });
-    // Live: the agent's current action (Claude), else a heartbeat.
-    let pending = "";
-    let shown = null;
-    let lastSent = 0;
+    progress("agent", status + " this can take a few minutes.");
+    let lastBeat = 0;
     const output = await run(toolPath, tool.args(choice, ctx), {
       cwd: checkout, timeout: AGENT_TIMEOUT_MS, env: agentEnv(),
-      onOutput: (chunk) => {
-        let activity = null;
-        if (tool.activity) {
-          pending += chunk;
-          const parts = pending.split("\n");
-          pending = parts.pop();
-          for (const line of parts) activity = tool.activity(line, ctx) || activity;
-        }
+      onOutput: () => {
         const now = Date.now();
-        if ((activity && activity !== shown && now - lastSent > 250) || now - lastSent > 5000) {
-          lastSent = now;
-          if (activity) shown = activity;
-          progress(step, status, { activity: shown });
-        }
+        if (now - lastBeat > 5000) { lastBeat = now; progress("agent", status + " (working)"); }
       },
     });
-    const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8")
-      : tool.answer ? tool.answer(output) : output;
+    const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8") : output;
     fs.writeFileSync(path.join(dir, "agent-output-" + round + ".md"), answer);
     return answer;
   };
@@ -369,7 +346,6 @@ async function regenerate(message) {
   const result = await writeGuide(prompt, (text, round) => ask(text, round, round === 1 ? running
     : "Asking " + tool.label + " to place the leftover lines…"), finish, () => progress("validate", "Checking the new Guide…"),
   () => job && job.cancelled);
-  saveRun(Object.assign({ seconds: Math.round((Date.now() - started) / 1000), rounds: result.rounds, at: new Date().toISOString() }, runKey));
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
@@ -382,68 +358,6 @@ async function regenerate(message) {
   const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
   send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
     coverage: { covered: result.coverage.covered, total: result.coverage.total } });
-}
-
-/* What the agent is doing, from one line of Claude's stream-json output:
-   "Reading core.js", "Searching for “ignoredLines”", or null. */
-function claudeActivity(line, ctx) {
-  let event;
-  try { event = JSON.parse(line); } catch (e) { return null; }
-  if (!event || event.type !== "assistant" || !event.message || !Array.isArray(event.message.content)) return null;
-  let out = null;
-  for (const block of event.message.content) {
-    const input = block.input || {};
-    const short = (p) => {
-      const rel = path.relative(ctx.checkout, String(p || "")) || ".";
-      if (rel === path.join(".guided-pr", "diff-annotated.txt")) return "the numbered diff";
-      if (rel === path.join(".guided-pr", "PROMPT.md")) return "the task";
-      return rel.startsWith("..") ? path.basename(String(p)) : rel;
-    };
-    const clip = (t) => (t.length > 48 ? t.slice(0, 47) + "\u2026" : t);
-    if (block.type === "tool_use" && block.name === "Read") out = "Reading " + short(input.file_path);
-    else if (block.type === "tool_use" && block.name === "Grep") out = "Searching for \u201C" + clip(String(input.pattern || "")) + "\u201D";
-    else if (block.type === "tool_use" && block.name === "Glob") out = "Listing " + clip(String(input.pattern || "files"));
-    else if (block.type === "thinking") out = "Thinking";
-    else if (block.type === "text" && block.text && block.text.trim()) out = "Writing the Guide";
-  }
-  return out;
-}
-
-/* The final answer in Claude's stream-json output (its "result" event). */
-function claudeAnswer(output) {
-  const lines = String(output).split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let event;
-    try { event = JSON.parse(lines[i]); } catch (e) { continue; }
-    if (event && event.type === "result") {
-      if (event.is_error) throw new Error("The agent stopped: " + (event.result || event.subtype || "error"));
-      return String(event.result || "");
-    }
-  }
-  return String(output);
-}
-
-/* Earlier runs, to estimate how long the next one takes: the last 50, in
-   the helper's cache folder. */
-const HISTORY_FILE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "guided-pr-tabs", "runs.json");
-function readHistory(file) {
-  try { const list = JSON.parse(fs.readFileSync(file || HISTORY_FILE, "utf8")); return Array.isArray(list) ? list : []; } catch (e) { return []; }
-}
-function saveRun(run, file) {
-  file = file || HISTORY_FILE;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(readHistory(file).concat([run]).slice(-50)));
-  } catch (e) { /* an estimate is a nicety */ }
-}
-/* Seconds a run will likely take, from earlier runs with the same CLI,
-   model and effort, scaled to the PR's size (time grows slower than the
-   diff: the agent reads, it doesn't go line by line). null: no history. */
-function estimate(history, run) {
-  const same = history.filter((h) => h.tool === run.tool && h.model === run.model && h.effort === run.effort && h.seconds > 0 && h.lines > 0);
-  if (!same.length) return null;
-  const guesses = same.slice(-10).map((h) => h.seconds * Math.sqrt(Math.max(run.lines, 1) / h.lines)).sort((a, b) => a - b);
-  return Math.round(guesses[Math.floor(guesses.length / 2)]);
 }
 
 /* The agent's Guide, finished: one round, and if lines are left in no
@@ -603,4 +517,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, estimate, readHistory, saveRun, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };

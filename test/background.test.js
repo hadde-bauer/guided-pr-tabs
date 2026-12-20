@@ -17,8 +17,7 @@ function load(stored = {}) {
       onConnect: { addListener: (fn) => { onConnect = fn; } },
       getURL: (p) => "moz-extension://x/" + p,
       connectNative: () => {
-        const native = { sent: [], listeners: [], onMessage: { addListener: (fn) => native.listeners.push(fn) }, onDisconnect: { addListener() {} }, postMessage: (m) => native.sent.push(JSON.parse(JSON.stringify(m))), disconnect() {} };
-        native.reply = (m) => native.listeners.forEach((fn) => fn(m));
+        const native = { sent: [], onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage: (m) => native.sent.push(JSON.parse(JSON.stringify(m))), disconnect() {} };
         natives.push(native);
         return native;
       },
@@ -63,25 +62,4 @@ test("starting a job: nickname to model id, and nothing outside the config", asy
   await settle();
   assert.equal(natives.length, 1, "no helper started for an unknown model");
   assert.ok(received.some((m) => m.type === "state" && m.state && m.state.status === "error"));
-});
-
-test("a job's steps: each ends when the next starts, the agent's action shows, a failure marks its step", async () => {
-  const { natives, received, send } = load();
-  send({ type: "start", prKey: "o/r#1", repo: "o/r", number: 1, tool: "claude", model: "sonnet", effort: "medium" });
-  await settle();
-  const native = natives[0];
-  const last = () => received.filter((m) => m.type === "state").pop().state;
-  native.reply({ type: "progress", step: "clone", message: "Cloning…" });
-  native.reply({ type: "progress", step: "agent", message: "Running…", estimate: 40 });
-  native.reply({ type: "progress", step: "agent", message: "Running…", activity: "Reading core.js" });
-  let state = last();
-  assert.deepEqual(state.steps.map((s) => [s.id, !!s.endedAt]), [["start", true], ["clone", true], ["agent", false]]);
-  assert.equal(state.activity, "Reading core.js");
-  assert.equal(state.estimate, 40);
-  native.reply({ type: "progress", step: "validate", message: "Checking…" });
-  assert.equal(last().activity, null, "a new step starts without the old action");
-  native.reply({ type: "error", message: "gh failed" });
-  state = last();
-  assert.equal(state.status, "error");
-  assert.deepEqual(state.steps.map((s) => [s.id, !!s.failed]), [["start", false], ["clone", false], ["agent", false], ["validate", true]]);
 });
