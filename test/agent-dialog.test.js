@@ -55,7 +55,7 @@ test("cascading menus: CLI, then its models, then the effort", async () => {
     deliver({ type: "state", state: null });
     ready(deliver);
     assert.ok(!sent.some((m) => m.type === "models"), "no model lists from the helper");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›Medium/);
+    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Haiku›Medium/);
 
     q(".gpt-picker-button").click();
     assert.equal(menus(w).length, 1);
@@ -145,14 +145,14 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     q(".gpt-picker-button").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     assert.equal(w.document.activeElement.dataset.key, "claude");
     key("ArrowRight");
-    assert.equal(w.document.activeElement.dataset.key, "sonnet", "opens on the current model");
+    assert.equal(w.document.activeElement.dataset.key, "haiku", "opens on the current model");
     key("ArrowDown");
     key("ArrowRight");
     assert.equal(w.document.activeElement.dataset.key, "medium");
     key("ArrowDown");
     key("Escape");
     assert.equal(menus(w).length, 2);
-    assert.equal(w.document.activeElement.dataset.key, "opus");
+    assert.equal(w.document.activeElement.dataset.key, "sonnet");
     key("ArrowLeft");
     assert.equal(menus(w).length, 1);
     key("Escape");
@@ -164,7 +164,7 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     key("Enter");
     key("ArrowDown");
     key("Enter");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Opus›High/);
+    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›High/);
   } finally { w.close(); }
 });
 
