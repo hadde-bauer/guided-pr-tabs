@@ -28,7 +28,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const puppeteer = require("puppeteer-core");
-const { addDevHosts } = require("./dev-manifest.js");
+const { LAUNCH, devHosts, addHosts } = require("./dev-hosts.js");
 
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
@@ -46,8 +46,14 @@ const RELOAD_DELAY_MS = 400;
 function copyExtension() {
   fs.rmSync(COPY, { recursive: true, force: true });
   fs.cpSync(SOURCE, COPY, { recursive: true });
-  // The local GitLab is a development host only (tools/dev-manifest.js).
-  addDevHosts(COPY);
+}
+
+// The local GitLab, saved in the settings after every install
+// (tools/dev-hosts.js): a reinstall drops the add-on's permissions.
+async function install(browser) {
+  const extension = await browser.installExtension(COPY);
+  await addHosts(browser, devHosts());
+  return extension;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,10 +68,11 @@ async function main() {
     userDataDir: PROFILE,
     defaultViewport: null,
     args: ["--width=1400", "--height=1000"],
-    extraPrefsFirefox: { "xpinstall.signatures.required": false },
+    env: LAUNCH.env,
+    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false }, LAUNCH.extraPrefsFirefox),
   });
   browser.on("disconnected", () => { console.log("Firefox closed"); process.exit(0); });
-  let extension = await browser.installExtension(COPY);
+  let extension = await install(browser);
   let page = (await browser.pages())[0] || (await browser.newPage());
   const log = [];
   const watched = new WeakSet();
@@ -84,7 +91,7 @@ async function main() {
   async function reloadExtension(reason) {
     await browser.uninstallExtension(extension);
     copyExtension();
-    extension = await browser.installExtension(COPY);
+    extension = await install(browser);
     await page.reload({ waitUntil: "load" }).catch(() => {});
     await sleep(2000);
     console.log(new Date().toLocaleTimeString() + " reloaded (" + reason + ")");

@@ -28,6 +28,48 @@
   });
 })();
 
+/* Self-managed GitLab hosts. The manifest's content scripts run on
+   github.com and gitlab.com; every host in the settings' "hosts" (an
+   optional host permission "*://<host>/*", asked for by the settings
+   page) gets the same scripts and CSS, registered here. The granted
+   permissions count, so a host revoked in the Add-ons Manager drops out.
+   Access to all websites, which the Add-ons Manager can grant, is no
+   host: the scripts would run twice on github.com. */
+(function () {
+  "use strict";
+  var api = typeof browser !== "undefined" ? browser : chrome;
+  if (!api.scripting || !api.permissions) return;
+  var ID = "gpr-hosts";
+  var ADDED = /^\*:\/\/[^*/]+\/\*$/;
+  var manifest = api.runtime.getManifest();
+  var scripts = manifest.content_scripts[0];
+  // getManifest() has them as full moz-extension: URLs; registering takes paths.
+  function paths(files) { return (files || []).map(function (f) { return f.replace(/^[\w-]+:\/\/[^/]+\//, ""); }); }
+
+  function sync() {
+    return Promise.all([api.permissions.getAll(), api.scripting.getRegisteredContentScripts({ ids: [ID] })]).then(function (found) {
+      var origins = (found[0].origins || []).filter(function (o) { return ADDED.test(o); });
+      var unregister = found[1].length ? api.scripting.unregisterContentScripts({ ids: [ID] }) : Promise.resolve();
+      return unregister.then(function () {
+        if (!origins.length) return;
+        return api.scripting.registerContentScripts([{ id: ID, matches: origins, js: paths(scripts.js), css: paths(scripts.css), runAt: scripts.run_at }]);
+      });
+    });
+  }
+
+  // One sync at a time: events can come in quick succession.
+  var queue = Promise.resolve();
+  function schedule() {
+    queue = queue.then(sync).catch(function (e) { console.error("Guided PR Tabs: could not register the content scripts:", e); });
+  }
+  schedule();
+  api.permissions.onAdded.addListener(schedule);
+  api.permissions.onRemoved.addListener(schedule);
+  // Wakes the background script on browser start and add-on updates.
+  api.runtime.onStartup.addListener(schedule);
+  api.runtime.onInstalled.addListener(schedule);
+})();
+
 /* Local agent relay. Content scripts cannot use native messaging, so the
    Guide's "Regenerate Guide" dialog talks to this script over a port named
    "gpr-agent", and this script talks to the native host
@@ -62,8 +104,8 @@
   }
 
   /* The agent CLIs and models the dialog offers: config/agents.json, or
-     the user's own version of it (storage key "agentsConfig"; the options
-     page to edit it comes later). */
+     the user's own version of it (storage key "agentsConfig", edited on
+     the settings page, options/options.js). */
   var configPromise = null;
   function loadConfig() {
     if (!configPromise) {

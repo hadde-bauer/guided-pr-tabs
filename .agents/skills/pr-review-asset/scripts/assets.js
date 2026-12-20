@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /* Review Assets tools. Node 18+, no dependencies.
 
-     node assets.js check    <assets.md> [--platform github|gitlab]
+     node assets.js check    <assets.md> [--gitlab]
      node assets.js post     <assets.md> [<pr>]  (check, then post as a new comment)
      node assets.js previous [<pr>]              (the newest Assets the extension shows)
-     node assets.js upload   <file>              (GitLab: upload to the project)
-     node assets.js platform [<pr>]              (prints github or gitlab)
+     node assets.js upload   <file> --gitlab     (upload to the project)
 
    check prints the problems and exits 1, or prints OK and exits 0. Assets
    hosted outside GitHub (GitLab: outside the project's GitLab) are allowed
@@ -14,10 +13,8 @@
    the comment URL. upload sends a file to the merge request's project
    with glab and prints the URL to use (/uploads/<hash>/<name>).
    <pr> is a number or URL; without it, the current branch's PR (GitLab:
-   merge request). The platform comes from --platform, else from a PR
-   URL, else from the origin remote: GitLab when its host has gitlab in
-   its name or glab is signed in to it, GitHub otherwise (github.com,
-   Enterprise, SSH host aliases). `assets.js platform` prints it. */
+   merge request). GitLab with --gitlab or a merge request URL, GitHub
+   otherwise. */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -29,6 +26,12 @@ const UPLOAD = /^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/;
 const GITHUB_HOST = /^https:\/\/(github\.com|[\w.-]+\.githubusercontent\.com)\//;
 // GitLab writes uploads relative to the project: /uploads/<hash>/<name>.
 const GITLAB_UPLOAD = /^\/uploads\/[0-9a-f]{8,}\/[^/\s]+$/;
+
+function originUrl() {
+  try {
+    return execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch (e) { return ""; }
+}
 
 /* The origin remote's web origin: https://host (http as the remote says,
    for a local instance), or null. */
@@ -126,7 +129,8 @@ function checkAssets(markdown, options) {
 function parseArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) args[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === "--gitlab") args.gitlab = true;
+    else if (argv[i].startsWith("--")) args[argv[i].slice(2)] = argv[++i];
     else args._.push(argv[i]);
   }
   return args;
@@ -156,41 +160,9 @@ function cli(tool, args, env, retry) {
 const gh = (args) => cli("gh", args, null, true);
 const glab = (args, env) => cli("glab", args, env, true);
 
-function originUrl() {
-  try {
-    return execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch (e) { return ""; }
-}
-
-/* "github" or "gitlab": --platform, a PR URL, or the origin's host. */
+/* "gitlab" for --gitlab or a merge request URL, else "github". */
 function platformOf(pr, args) {
-  if (args && args.platform) {
-    if (!/^(github|gitlab)$/.test(args.platform)) throw new Error("--platform is github or gitlab");
-    return args.platform;
-  }
-  if (pr && /\/-\/merge_requests\/\d+/.test(pr)) return "gitlab";
-  if (pr && /^https:\/\/github\.com\//.test(pr)) return "github";
-  return originPlatform(originUrl());
-}
-
-/* The platform of a remote URL: GitLab when its host says so or glab is
-   signed in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH
-   host aliases). */
-function originPlatform(url, knows) {
-  const m = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url || "") || /^(?:[^@/]+@)?([^/:]+):/.exec(url || "");
-  if (!m) return "github";
-  const hostPort = m[1].toLowerCase();
-  const host = hostPort.replace(/:\d+$/, "");
-  if (host === "github.com") return "github";
-  if (/(^|[.-])gitlab([.-]|$)/.test(host)) return "gitlab";
-  return [...new Set([hostPort, host])].some(knows || glabKnows) ? "gitlab" : "github";
-}
-
-function glabKnows(host) {
-  try {
-    return !!execFileSync("glab", ["config", "get", "user", "--host", host],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
-  } catch (e) { return false; }
+  return (args && args.gitlab) || /\/-\/merge_requests\/\d+/.test(pr || "") ? "gitlab" : "github";
 }
 
 /* glab arguments naming a merge request: its number, a URL (with -R for
@@ -280,23 +252,19 @@ function report(file, { problems, notes, count }, command) {
   return true;
 }
 
-const USAGE = "usage: assets.js check <assets.md> [--platform github|gitlab]\n       assets.js post <assets.md> [<pr>]\n" +
-  "       assets.js previous [<pr>]\n       assets.js upload <file>   (GitLab)\n       assets.js platform [<pr>]";
+const USAGE = "usage: assets.js check <assets.md>\n       assets.js post <assets.md> [<pr>]\n" +
+  "       assets.js previous [<pr>]\n       assets.js upload <file>   (GitLab)\n  [--gitlab] on GitLab";
 
 function main(argv) {
   const args = parseArgs(argv);
   const [command, file, pr] = args._;
-  if (command === "platform") {
-    process.stdout.write(platformOf(file, args) + "\n");
-    return 0;
-  }
   if (command === "previous") {
     const post = previousPost(file, "Assets", args);
     process.stdout.write(post ? "Newest Assets: " + post.author + ", " + post.at + "\n\n" + post.body + "\n" : "No earlier Assets.\n");
     return 0;
   }
   if (command === "upload" && file) {
-    if (platformOf(null, args) !== "gitlab") throw new Error("upload is for GitLab; on GitHub ask the user to upload (see SKILL.md)");
+    if (!args.gitlab) throw new Error("upload is for GitLab (--gitlab); on GitHub ask the user to upload (see SKILL.md)");
     process.stdout.write(upload(file) + "\n");
     return 0;
   }
@@ -313,11 +281,11 @@ function main(argv) {
     console.error(USAGE);
     return 2;
   }
-  const options = platformOf(null, args) === "gitlab" ? { platform: "gitlab", origin: originBase() } : {};
+  const options = args.gitlab ? { platform: "gitlab", origin: originBase() } : {};
   return report(file, checkAssets(fs.readFileSync(file, "utf8"), options), command) ? 0 : 1;
 }
 
-module.exports = { checkAssets, originBase, originPlatform };
+module.exports = { checkAssets, originBase };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

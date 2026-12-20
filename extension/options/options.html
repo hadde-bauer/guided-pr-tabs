@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Guided PR Tabs settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h2 id="title">Settings</h2>
+  <p><code>hosts</code>: self-managed GitLab instances to add the tabs to (github.com and gitlab.com need no entry). On Save, Firefox asks for access to new hosts; removed ones lose it.</p>
+  <p><code>agents</code> (optional): replaces the <a href="../config/agents.json" target="_blank">built-in agent config</a> of Regenerate Guide. The README has the schema.</p>
+  <textarea id="settings" rows="16" spellcheck="false" aria-labelledby="title"></textarea>
+  <p><button id="save" type="button">Save</button></p>
+  <p id="status" role="status"></p>
+  <p class="hint">Access covers the host over http and https, on every port. Reload pages that were open before. Regenerate Guide and comments also need a <code>glab</code> login for the host: <code>glab auth login --hostname gitlab.example.com</code>.</p>
+  <script src="options.js"></script>
+</body>
+</html>

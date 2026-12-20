@@ -242,20 +242,9 @@ test("GitLab: platform, Changes links and the assets check", () => {
   const { checkAssets, originBase } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
   assert.equal(guide.platformOf("https://gitlab.example.com/g/a/-/merge_requests/3", {}), "gitlab");
   assert.equal(guide.platformOf("https://github.com/o/r/pull/3", {}), "github");
-  assert.equal(guide.platformOf(null, { platform: "gitlab" }), "gitlab");
-  assert.throws(() => guide.platformOf(null, { platform: "bitbucket" }));
-  // Unknown hosts are GitHub (Enterprise, SSH aliases) unless glab is signed in to them.
-  const { originPlatform } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
-  for (const platform of [guide.originPlatform, originPlatform]) {
-    const none = () => false;
-    assert.equal(platform("git@github.com:o/r.git", none), "github");
-    assert.equal(platform("git@github-work:acme/app.git", none), "github");
-    assert.equal(platform("https://github.acme.corp/o/r.git", none), "github");
-    assert.equal(platform("git@gitlab.example.com:g/a.git", none), "gitlab");
-    assert.equal(platform("https://code.acme.corp/g/a.git", none), "github");
-    assert.equal(platform("http://127.0.0.1:8929/root/a.git", (h) => h === "127.0.0.1:8929"), "gitlab");
-    assert.equal(platform("", none), "github");
-  }
+  assert.equal(guide.platformOf(null, { gitlab: true }), "gitlab");
+  assert.equal(guide.platformOf("12", {}), "github");
+  assert.equal(guide.platformOf(null, {}), "github");
   assert.deepEqual(guide.gitlabTarget("http://127.0.0.1:8929/root/a/-/merge_requests/3"), { args: ["3", "-R", "http://127.0.0.1:8929/root/a"], env: { GITLAB_HOST: "127.0.0.1:8929" } });
   assert.deepEqual(guide.gitlabTarget("!4").args, ["4"]);
   assert.deepEqual(guide.gitlabTarget("feat/x").args, ["feat/x"]);
@@ -291,7 +280,7 @@ test("guide.js and assets.js share one copy of the GitHub and GitLab code", () =
     return m[0];
   };
   const part = shared(GUIDE_JS);
-  for (const name of ["parseArgs", "originUrl", "platformOf", "originPlatform", "glabKnows", "gitlabTarget", "previousPost", "postComment"]) {
+  for (const name of ["parseArgs", "platformOf", "gitlabTarget", "previousPost", "postComment"]) {
     assert.match(part, new RegExp("^function " + name + "\\(", "m"), name + " is in the shared part");
   }
   assert.equal(shared(ASSETS_JS), part);
@@ -419,6 +408,9 @@ test("previous: the newest trusted Guide or Assets comment (never the descriptio
     assert.equal(assets.out, "No earlier Assets.\n", pr);
     assert.deepEqual(commentCalls(guide.calls.concat(assets.calls)), [], "previous only reads");
   }
+  // --gitlab: the current branch's merge request, through glab.
+  const branch = withFakeCli(Object.assign({ "glab mr view -F json": gitlab["glab mr view 7 -R https://gitlab.example.com/g/a -F json"] }, gitlab), GUIDE_JS, ["previous", "--gitlab"]);
+  assert.equal(branch.out, "Newest Guide: bob, t1\n\n## Guide\n\nbob's\n", branch.err);
   const none = withFakeCli({ ["gh pr view " + GH_PR + " --json author,comments"]: JSON.stringify({ author: { login: "ann" }, comments: [] }) },
     GUIDE_JS, ["previous", GH_PR]);
   assert.equal(none.out, "No earlier Guide.\n");

@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light dark;
+  font: message-box;
+  font-size: 15px;
+}
+
+body {
+  max-width: 44rem;
+  line-height: 1.45;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: 0.85em monospace;
+}
+
+button {
+  font: inherit;
+}
+
+.hint {
+  opacity: 0.75;
+}
+
+.error {
+  color: light-dark(#d70022, #ff848b);
+  white-space: pre-line;
+}
