@@ -746,7 +746,8 @@
     function onKey(event) {
       if (!alive() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       var target = event.target;
-      if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+      // Text fields and our menus (version, layout) keep their keys.
+      if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .gpr-menu-wrap")) return;
       var key = event.key;
       if (key !== "j" && key !== "k" && key !== "x") return;
       var current = currentBlock(blocks);
@@ -766,7 +767,10 @@
     function onScroll() {
       if (pending || !alive()) return;
       pending = true;
-      (win.requestAnimationFrame || win.setTimeout)(function () { pending = false; mark(currentBlock(blocks)); });
+      var update = function () { pending = false; mark(currentBlock(blocks)); };
+      // Called on win: unbound, Firefox throws (and pending would stay set).
+      if (win.requestAnimationFrame) win.requestAnimationFrame(update);
+      else win.setTimeout(update, 16);
     }
     doc.addEventListener("keydown", onKey, true);
     win.addEventListener("scroll", onScroll, { passive: true });
@@ -777,7 +781,8 @@
      files: Core.parseUnifiedDiff result for the PR.
      options: { pr, platform (adapter: links to Files changed, raw files),
                 headSha, baseSha, prKey, filesHref, actions,
-                comments (GuidedPRComments model: review threads, posting) } */
+                comments (GuidedPRComments model: review threads, posting),
+                versions (GuidedPRTabs.versionUi: picker and notices) } */
   function buildGuideView(doc, selection, files, options) {
     options = options || {};
     var guide = selection.active.guide;
@@ -1009,6 +1014,8 @@
       ctx.comments.load();
     }
     if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);
+    root.GuidedPRTabs.placeVersions(view, options.versions);
+    if (options.versions && options.versions.picker) disposers.push(options.versions.picker.gprDispose);
     // Called when the view goes away: listeners, ports.
     view.gprDispose = function () {
       disposers.splice(0).forEach(function (dispose) { dispose(); });
@@ -1056,12 +1063,16 @@
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
         actions: root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr) ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
+        versions: ctx.versions,
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);
     }).catch(function (error) {
       if (!ctx.isActive()) return;
-      ctx.replace(root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen));
+      var failed = root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen);
+      // Still say which version was asked for (older, missing).
+      root.GuidedPRTabs.placeVersions(failed, ctx.versions && { picker: null, notices: ctx.versions.notices });
+      ctx.replace(failed);
     });
     return root.GuidedPRTabs.message(doc, "guide", "Loading the " + root.GuidedPRExt.term("pr") + " diff\u2026");
   }
@@ -1072,7 +1083,8 @@
     icon: "book",
     order: 10,
     noun: "Guide",
-    count: function (sel) { return sel.active ? sel.active.guide.blocks.length : 0; },
+    count: function (sel) { return sel.latest ? sel.latest.guide.blocks.length : 0; },
+    size: function (guide) { var n = guide.blocks ? guide.blocks.length : 0; return n + (n === 1 ? " block" : " blocks"); },
     describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
     empty: function (ctx) {
       var generate = !!root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr);

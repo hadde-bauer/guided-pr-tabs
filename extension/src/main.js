@@ -23,6 +23,7 @@
     liveSig: null,         // comment ids on the live page when last checked
     cache: {},        // per PR, for the tabs (ctx.cache): diff, review threads
     active: null,     // id of the open tab, or null
+    version: null,    // the post it shows (Core.postSlug), or null for the latest
     view: null,       // mounted view element
     token: null,      // the open view's render (async views check it)
     leftFor: null,    // path of the native tab clicked while a view was open
@@ -88,12 +89,19 @@
       el.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
-        if (state.active !== tab.id) activate(tab.id, true);
+        // On an older version, the tab goes back to the latest.
+        if (state.active !== tab.id || state.version) activate(tab.id, true, null);
       });
     }
-    el.href = location.pathname + location.search + "#gpr-" + tab.id;
+    el.href = location.pathname + location.search + Core.tabHash(tab.id);
     state.platform.setTabCount(el, count);
     return el;
+  }
+
+  /* The hash names one of our tabs: { tab, version, legacy } or null. */
+  function ourHash(hash) {
+    var parsed = Core.parseTabHash(hash);
+    return parsed && Tabs.get(parsed.tab) ? parsed : null;
   }
 
   function removeTabs() {
@@ -125,19 +133,25 @@
   function mount(view) {
     var spot = state.platform.contentMount(nav());
     if (!spot) return false;
-    if (state.view && state.view !== view) discard(state.view);
-    spot.parent.insertBefore(view, spot.before);
+    var before = spot.before;
+    if (state.view && state.view !== view) {
+      // Another version of the open tab replaces its view: in its place.
+      if (before === state.view) before = state.view.nextSibling;
+      discard(state.view);
+    }
+    spot.parent.insertBefore(view, before);
     state.view = view;
     document.documentElement.classList.add("gpr-view-open");
     return true;
   }
 
   /* Why the newest post of a tab's type did not count (no valid one
-     exists). */
+     exists), or the one the URL names (#guide-123). */
   function problemOf(sel, tab) {
-    var post = sel.warning;
+    var named = sel.missing && sel.missing.post;
+    var post = named || sel.warning;
     if (!post || !post[tab.id]) return null;
-    return "The latest " + tab.noun + " post" + (post.author ? " by @" + post.author : "") +
+    return "The " + (named ? "" : "latest ") + tab.noun + " post" + (post.author ? " by @" + post.author : "") +
       " could not be used: " + (post[tab.id].errors || []).join("; ") + ".";
   }
 
@@ -145,11 +159,15 @@
     var data = state.ctx;
     var token = {};
     state.token = token;
+    var sel = Core.selectVersion(data.posts, tab.id, state.version);
     var ctx = {
       doc: document,
       pr: data.pr,
       platform: state.platform,
-      sel: Core.selectVersion(data.posts, tab.id),
+      sel: sel,
+      versions: Tabs.versionUi(document, tab, sel, function (version) {
+        if (ctx.isActive()) activate(tab.id, true, version);
+      }),
       refs: data.refs,
       nav: nav(),
       cache: state.cache,
@@ -171,15 +189,19 @@
     return tab.render(ctx);
   }
 
-  function activate(id, pushHash) {
+  /* version: the post to show (Core.postSlug), or null for the latest. */
+  function activate(id, pushHash, version) {
     var tab = Tabs.get(id);
     if (!state.ctx || !tab) return;
     if (state.active && state.active !== id) deactivate(false);
     state.active = id;
-    if (!mount(buildView(tab))) { state.active = null; return; }
+    state.version = version || null;
+    // No place for it: also drop the view of the version that was open.
+    if (!mount(buildView(tab))) { deactivate(false); return; }
     markSelection();
-    if (pushHash && location.hash !== "#gpr-" + id) {
-      history.pushState(history.state, "", location.pathname + location.search + "#gpr-" + id);
+    var hash = Core.tabHash(id, state.version);
+    if (pushHash && location.hash !== hash) {
+      history.pushState(history.state, "", location.pathname + location.search + hash);
     }
     var navEl = nav();
     if (navEl && navEl.getBoundingClientRect().top < 0) navEl.scrollIntoView({ block: "start" });
@@ -190,17 +212,19 @@
     discard(state.view);
     state.view = null;
     state.active = null;
+    state.version = null;
     state.token = null;
     document.documentElement.classList.remove("gpr-view-open");
     if (state.platform) state.platform.unselect(document, handTo);
-    if (clearHash && /^#gpr-/.test(location.hash)) {
+    if (clearHash && ourHash(location.hash)) {
       history.replaceState(history.state, "", location.pathname + location.search);
     }
   }
 
   function reopen(id) {
+    var version = state.version;
     deactivate(false);
-    activate(id, false);
+    activate(id, false, version);
   }
 
   /* Reload the PR's data and the open view in place (after a Guide was
@@ -211,6 +235,12 @@
     var type = state.active;
     resetMeta();
     if (type) deactivate(false);
+    // A new post: show the latest, not the older version that was open
+    // (only on the first call: a version picked during the retries stays).
+    var hashed = tries == null && ourHash(location.hash);
+    if (hashed && hashed.version) {
+      history.replaceState(history.state, "", location.pathname + location.search + Core.tabHash(hashed.tab));
+    }
     run();
     var found = Ext.platformFor(location);
     var id = found && job && found.platform.postIdOf(job.commentUrl);
@@ -243,8 +273,11 @@
     }).join(" and ")));
     holder.appendChild(textBox);
     kinds.forEach(function (tab) {
-      holder.appendChild(Ext.button(document, "gpr-button gpr-button-sm", "Open " + tab.label,
-        function () { activate(tab.id, true); }));
+      // Opens this post's own version (#guide-123).
+      var open = Ext.button(document, "gpr-button gpr-button-sm", "Open " + tab.label,
+        function () { activate(tab.id, true, Core.postSlug(post)); });
+      open.setAttribute("data-gpr-open", tab.id);
+      holder.appendChild(open);
     });
     var sourceButton = Ext.button(document, "gpr-button gpr-button-sm gpr-button-invisible", "Show source", function () {
       var hidden = container.classList.toggle("gpr-source-hidden");
@@ -293,8 +326,8 @@
       // Soft navigation to another tab of the same PR: drop our view.
       if (state.active && state.path !== null) deactivate(false);
       // Some platforms (GitLab) carry the hash over to the tab they open:
-      // #gpr-… there would open our view again.
-      if (state.leftFor === location.pathname && /^#gpr-/.test(location.hash)) {
+      // #guide there would open our view again.
+      if (state.leftFor === location.pathname && ourHash(location.hash)) {
         history.replaceState(history.state, "", location.pathname + location.search);
       }
       state.leftFor = null;
@@ -335,14 +368,13 @@
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
     }
 
-    // #gpt-…: links from before the rename.
-    var hashed = /^#gp[rt]-([\w-]+)$/.exec(location.hash);
-    if (hashed && /^#gpt-/.test(location.hash) && Tabs.get(hashed[1])) {
-      history.replaceState(history.state, "", location.pathname + location.search + "#gpr-" + hashed[1]);
+    // #gpr-guide, #gpt-guide: links from older builds, now #guide.
+    var wanted = ourHash(location.hash);
+    if (wanted && wanted.legacy) {
+      history.replaceState(history.state, "", location.pathname + location.search + Core.tabHash(wanted.tab, wanted.version));
     }
-    var wanted = hashed && Tabs.get(hashed[1]) ? hashed[1] : null;
-    if (wanted && state.active !== wanted) {
-      activate(wanted, false);
+    if (wanted && (state.active !== wanted.tab || state.version !== wanted.version)) {
+      activate(wanted.tab, false, wanted.version);
     } else if (!wanted && state.active) {
       deactivate(false);
     } else if (state.active && (!state.view || !state.view.isConnected)) {
@@ -370,7 +402,7 @@
     var same = target.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
     // Leaving for another tab: hand the selection to that tab, not back to
     // the one we took it from (the page does not always clear it again).
-    // Leaving for another page keeps #gpr-… on this history entry, so Back
+    // Leaving for another page keeps #guide on this history entry, so Back
     // returns to the view; staying on this page drops it.
     deactivate(same, same ? null : link);
     state.leftFor = same ? null : target.pathname;

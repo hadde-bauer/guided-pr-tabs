@@ -424,6 +424,24 @@
 .gpr-menu-check { display: inline-flex; width: 16px; visibility: hidden; }
 .gpr-menu-item[aria-checked="true"] .gpr-menu-check { visibility: visible; }
 
+/* Versions of a post: the menu after the toolbar title, the notice below. */
+.gpr-version-picker { align-self: center; }
+.gpr-version-button { gap: 4px; color: var(--fgColor-muted, #59636e); font-weight: 400; }
+.gpr-version-button .octicon { width: 12px; height: 12px; }
+.gpr-menu-left { left: 0; right: auto; min-width: 280px; max-width: calc(100vw - 32px); }
+.gpr-version-item { align-items: flex-start; text-decoration: none !important; }
+.gpr-version-item .gpr-menu-check { margin-top: 2px; }
+.gpr-version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gpr-version-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.gpr-version-meta { font-size: 12px; white-space: nowrap; }
+.gpr-version-latest {
+  padding: 0 6px; border-radius: 2em; font-size: 12px; font-weight: 500; line-height: 18px;
+  border: 1px solid var(--borderColor-success-emphasis, #1a7f37); color: var(--fgColor-success, #1a7f37);
+}
+.gpr-version-broken { cursor: default; opacity: 0.6; }
+.gpr-version-broken:hover { background: transparent; }
+.gpr-version-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
 /* Review comments: the "+" on a diff line, threads and forms below it. */
 .gpr-code { position: relative; }
 .gpr-add-comment {

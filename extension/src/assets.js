@@ -209,8 +209,9 @@
     image: "IMG", video: "VID", html: "HTML", markdown: "MD", pdf: "PDF", text: "TXT", other: "FILE",
   };
 
-  /* platform: whose hosts count as its own (default: the first one). */
-  function buildAssetsPanel(doc, selection, platform) {
+  /* platform: whose hosts count as its own (default: the first one).
+     versions: GuidedPRTabs.versionUi (picker and notices). */
+  function buildAssetsPanel(doc, selection, platform, versions) {
     platform = platform || Ext.platformOf(null);
     var assets = selection.active.assets.assets;
     var view = root.GuidedPRTabs.panel(doc, "assets");
@@ -267,6 +268,8 @@
       rail.appendChild(button);
     });
     if (assets.length) show(0);
+    root.GuidedPRTabs.placeVersions(view, versions);
+    if (versions && versions.picker) view.gprDispose = versions.picker.gprDispose;
     return view;
   }
 
@@ -276,7 +279,8 @@
     icon: "image",
     order: 20,
     noun: "Assets",
-    count: function (sel) { return sel.active ? sel.active.assets.assets.length : 0; },
+    count: function (sel) { return sel.latest ? sel.latest.assets.assets.length : 0; },
+    size: function (assets) { var n = assets.assets ? assets.assets.length : 0; return n + (n === 1 ? " file" : " files"); },
     describe: function (assets) { return "Assets (" + (assets.assets ? assets.assets.length : 0) + " files)"; },
     empty: function () {
       return {
@@ -287,7 +291,7 @@
           "each with a short caption underneath.",
       };
     },
-    render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform); },
+    render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform, ctx.versions); },
   });
 
   root.GuidedPRAssets = { buildAssetsPanel: buildAssetsPanel, renderMarkdown: renderMarkdown };

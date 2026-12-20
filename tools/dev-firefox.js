@@ -15,7 +15,7 @@
    ~/.cache/guided-pr-tabs/dev-token (or GPR_DEV_DIR/dev-token; new on
    every start), e.g.
      curl -s 127.0.0.1:9333 -H "x-dev-token: $(cat ~/.cache/guided-pr-tabs/dev-token)" \
-       -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpr-guide"}'
+       -d '{"op":"goto","url":"https://github.com/o/r/pull/1#guide"}'
    ops: goto {url, wait?} · url · click {selector | text} · key {key}
         tabs · tab {index | match} (drive another tab)
         eval {js} · text {selector?} · shot {file, selector?, full?}

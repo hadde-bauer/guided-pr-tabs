@@ -91,6 +91,10 @@ function snapshot() {
     addButtons: document.querySelectorAll(".gpr-view .gpr-add-comment").length,
     commentForm: !!document.querySelector(".gpr-view .gpr-thread-new textarea"),
     commentError: ((document.querySelector(".gpr-view .gpr-comment-error") || {}).textContent || "").trim(),
+    // Versions of a post: the menu button and the notice above the view.
+    version: ((document.querySelector(".gpr-view .gpr-version-button") || {}).textContent || "").trim(),
+    versionNotice: ((document.querySelector(".gpr-view .gpr-version-notice") || {}).textContent || "").trim(),
+    versionItems: Array.from(document.querySelectorAll(".gpr-view .gpr-version-item")).map((i) => i.getAttribute("data-gpr-version")),
   };
 }
 
@@ -168,28 +172,29 @@ function suite(L) {
     { name: "conversation: Guide post replaced by a placeholder", check: (s) => s.placeholders === 1 && s.hiddenSources === 1 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '[data-gpr="guide"]']],
       check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.leaks === 0 && s.blocks === 1 &&
-        s.rows > 0 && s.hash === "#gpr-guide" && s.diffSource === "compare" && s.regenerate },
+        s.rows > 0 && s.hash === "#guide" && s.diffSource === "compare" && s.regenerate },
     { name: "Assets replaces Guide", do: [["click", '[data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 && s.railSelected === 0 && s.leaks === 0 },
     { name: "Assets: picking another file", do: [["eval", () => { document.querySelectorAll(".gpr-rail-item")[1].click(); return true; }]], check: (s) => s.railSelected === 1 },
-    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "clicking the current native tab closes the view in place", do: [["native", conv]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === conv && s.placeholders === 1 && ok(s, "guide", "assets") },
-    { name: "placeholder: Open Review Guide", do: [["button", "Open Review Guide"]],
-      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "placeholder: Open Review Guide opens its own post", do: [["button", "Open Review Guide"]],
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#guide-7876638099" &&
+        s.versionNotice === "" && s.version === "" },
     { name: "placeholder: Show source / Hide source", do: [["native", conv], ["button", "Show source"]],
       check: (s) => noView(s) && s.hiddenSources === 0 },
     { name: "placeholder: Hide source again", do: [["button", "Hide source"]], check: (s) => s.hiddenSources === 1 },
     { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '[data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
     { name: "Back from Commits returns to the Guide", do: [["back"]],
-      check: (s) => /\/pull\/9$/.test(s.path) && s.hash === "#gpr-guide" && s.view === "gpr-guide-panel" && s.selected.join() === "guide" },
+      check: (s) => /\/pull\/9$/.test(s.path) && s.hash === "#guide" && s.view === "gpr-guide-panel" && s.selected.join() === "guide" },
     { name: "reload keeps the Guide open", do: [["reload"]],
       check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.blocks === 1 && ok(s, "guide", "assets") },
 
     // --- Files changed ---
-    { name: "Files changed: Guide with split blocks and remaining changes", go: u(3, L.files, "#gpr-guide"),
+    { name: "Files changed: Guide with split blocks and remaining changes", go: u(3, L.files, "#guide"),
       check: (s) => s.layout === L.filesLayout && s.view === "gpr-guide-panel" && s.blocks === 3 && s.remaining === 1 &&
         s.leaks === 0 && s.errors.length === 0 && s.diffSource === "compare" && s.selected.join() === "guide" },
     { name: "Files changed: clicking the native tab closes the Guide", do: [["native", "Files changed"]],
@@ -198,26 +203,26 @@ function suite(L) {
       check: (s) => /\/pull\/3$/.test(s.path) && noView(s) && ok(s, "guide", "assets") && s.counts.join() === "3,0" && s.placeholders === 1 },
 
     // --- other PR pages ---
-    { name: "Checks page: Guide in place", go: u(7, "checks", "#gpr-guide"),
+    { name: "Checks page: Guide in place", go: u(7, "checks", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
-    { name: "Commits page: Guide in place", go: u(7, "commits", "#gpr-guide"),
+    { name: "Commits page: Guide in place", go: u(7, "commits", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
     { name: "Commits page: switching to Assets and back to Commits", go: u(5, "commits"), do: [["click", '[data-gpr="assets"]'], ["wait", 1200], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
 
     // --- Guide and Assets content ---
-    { name: "stale + broken latest Guide shows two warnings", go: u(4, "", "#gpr-guide"),
+    { name: "stale + broken latest Guide shows two warnings", go: u(4, "", "#guide"),
       // (The stale-commit warning needs a "Guide for commit" line in PR 4's
       // v2 comment; it only had the commit in the old XML metadata.)
       check: (s) => s.view === "gpr-guide-panel" && s.warnings >= 1 },
-    { name: "Assets: every type listed", go: u(5, "", "#gpr-assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 11 },
-    { name: "Assets repost: newest set wins", go: u(6, "", "#gpr-assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 3 },
-    { name: "large diff renders", go: u(8, "", "#gpr-guide"), check: (s) => s.view === "gpr-guide-panel" && s.rows > 100 },
+    { name: "Assets: every type listed", go: u(5, "", "#assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 11 },
+    { name: "Assets repost: newest set wins", go: u(6, "", "#assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 3 },
+    { name: "large diff renders", go: u(8, "", "#guide"), check: (s) => s.view === "gpr-guide-panel" && s.rows > 100 },
     { name: "PR without posts: both tabs counting 0, no placeholders", go: u(10), wait: 4000,
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 && s.natives.length >= 4 },
     { name: "PR without posts: Review Guide shows how to generate one", do: [["click", '[data-gpr="guide"]']],
       check: (s) => s.view === "gpr-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" &&
-        s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+        s.selected.join() === "guide" && s.hash === "#guide" },
     { name: "PR without posts: Review Assets explains how to add them", do: [["click", '[data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" && s.selected.join() === "assets" },
     { name: "PR without posts: the native tab closes the empty view", do: [["native", conv]],
@@ -226,13 +231,13 @@ function suite(L) {
     // --- PR 12: several Guides and Assets, images, layout, review state ---
     // (Regenerating a Guide on PR 12 adds posts: at least the four
     // fixture posts have placeholders.)
-    { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#gpr-guide"),
+    { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
         /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 },
-    { name: "PR 12: Split layout", do: [["click", ".gpr-menu-wrap > button"], ["button", "Split"]],
+    { name: "PR 12: Split layout", do: [["click", ".gpr-toolbar-progress .gpr-menu-wrap > button"], ["button", "Split"]],
       check: (s) => s.split && s.splitRows > 0 },
     { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpr-guide-panel" && s.split && s.splitRows > 0 },
-    { name: "PR 12: back to Unified", do: [["click", ".gpr-menu-wrap > button"], ["button", "Unified"]],
+    { name: "PR 12: back to Unified", do: [["click", ".gpr-toolbar-progress .gpr-menu-wrap > button"], ["button", "Unified"]],
       check: (s) => !s.split && s.splitRows === 0 && s.rows > 0 },
     { name: "PR 12: expanding context adds lines", do: [["count"], ["click", ".gpr-view .gpr-expand"]],
       check: (s, before) => s.rows > before.rows },
@@ -242,15 +247,43 @@ function suite(L) {
       check: (s) => s.images.length >= 2 && s.images.every((i) => i === "ok") },
     { name: "PR 12: Assets", do: [["click", '[data-gpr="assets"]']], check: (s) => s.view === "gpr-assets-panel" && s.railItems === 12 },
 
+    // --- one post per URL (#guide-<comment>), the version menu ---
+    { name: "versions: an old #gpr-guide link still opens the latest Guide", go: u(12, "", "#gpr-guide"),
+      // PR 12: the description's Guide v1, then three in comments.
+      check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 21 && s.versionNotice === "" &&
+        s.version === "Version 4 of 4 (latest)" && s.versionItems.join() === "7885041910,7878251422,7877616018,description" },
+    { name: "versions: #guide-<comment> opens an older Guide with a notice", go: u(12, "", "#guide-7877616018"),
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === "Version 2 of 4" &&
+        /viewing an older Guide post \(version 2 of 4, by @hadde-bauer/.test(s.versionNotice) && s.counts.join() === "21,12" && s.blocks !== 21 },
+    { name: "versions: the menu goes back to the latest", do: [["click", ".gpr-version-button"], ["eval", () => {
+        const latest = document.querySelector(".gpr-version-item .gpr-version-latest");
+        if (latest) latest.closest(".gpr-version-item").click();
+        return !!latest;
+      }]],
+      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" && /\(latest\)$/.test(s.version) },
+    { name: "versions: Back returns to the older one", do: [["back"]],
+      check: (s) => s.hash === "#guide-7877616018" && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
+      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" },
+    { name: "versions: an old #gpr- link with a version keeps it", go: u(12, "", "#gpr-guide-7878251422"),
+      check: (s) => s.hash === "#guide-7878251422" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(12, "", "#guide-7877616579"),
+      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post from a trusted author in comment 7877616579/.test(s.versionNotice) },
+    { name: "versions: each placeholder opens its own post", go: u(12), wait: 4000,
+      do: [["click", "#gpr-ph-issuecomment-7877616018 [data-gpr-open=guide]"]],
+      check: (s) => s.hash === "#guide-7877616018" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '[data-gpr="guide"]']],
+      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" && s.selected.join() === "guide" },
+
     // --- review comments in the Guide (PR 7 has two threads, one with a reply) ---
-    { name: "review threads show under their lines", go: u(7, "", "#gpr-guide"),
+    { name: "review threads show under their lines", go: u(7, "", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.threads.join() === "2,1" && s.addButtons > 0 &&
         s.threadText.some((t) => /625 the intended fee/.test(t)) },
     { name: "the + opens a comment form, Escape closes it", do: [["click", ".gpr-view tr.gpr-addition .gpr-add-comment"]],
       check: (s) => s.commentForm },
     { name: "comment form: Escape", do: [["eval", pressEscape]], check: (s) => !s.commentForm && s.threads.join() === "2,1" },
     ...(L.writes ? [
-      { name: "posting a comment from the Guide (PR 12)", go: u(12, "", "#gpr-guide"),
+      { name: "posting a comment from the Guide (PR 12)", go: u(12, "", "#guide"),
         do: [["wait", 2500], ["click", ".gpr-view tr.gpr-addition .gpr-add-comment"], ["eval", writeComment, MARKER + " comment"]],
         check: (s) => !s.commentForm && s.threadText.includes(MARKER + " comment") && !s.commentError },
       { name: "replying from the Guide", do: [["eval", (marker) => {
@@ -264,7 +297,7 @@ function suite(L) {
     ] : []),
 
     // --- GitHub's soft navigation between pages and PRs ---
-    { name: "soft navigation PR → PR list drops the tabs", go: u(9, "", "#gpr-guide"), do: [["wait", 2000], ["link", "Pull requests"]],
+    { name: "soft navigation PR → PR list drops the tabs", go: u(9, "", "#guide"), do: [["wait", 2000], ["link", "Pull requests"]],
       check: (s) => /\/pulls$/.test(s.path) && noView(s) && s.tabs.length === 0 },
     // The live document can keep the previous PR's embedded data after a
     // soft navigation: #12's Guide must still use #12's commits and diff.
