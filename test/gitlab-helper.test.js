@@ -7,7 +7,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const gitlab = require("../native/platforms/gitlab.js");
-const { PLATFORMS, prTarget, agentEnv, diffFiles, extractGuide } = require("../native/guided-pr-agent.js");
+const { PLATFORMS, prTarget, reviewRequest, agentEnv, diffFiles, extractGuide } = require("../native/guided-pr-agent.js");
 
 const PROJECT = "127.0.0.1:8929/root/guided-pr-tabs";
 const MR_URL = "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3";
@@ -31,6 +31,10 @@ function fakeRun(answers) {
   };
   return { run, calls };
 }
+/* A request as the extension sends it (the page's host, the project's
+   path), validated as the helper does. */
+const message = (m) => Object.assign({ platform: "gitlab", host: "127.0.0.1:8929" }, m, { repo: m.repo === PROJECT ? "root/guided-pr-tabs" : m.repo });
+const req = (m) => reviewRequest(message(m)).request;
 const nd = (items) => items.map((x) => JSON.stringify(x)).join("\n") + "\n";
 
 test("GitLab is registered and projects carry their host and nested groups", () => {
@@ -42,8 +46,9 @@ test("GitLab is registered and projects carry their host and nested groups", () 
     assert.ok(!gitlab.validProject(bad), bad);
   }
   assert.deepEqual(gitlab.split("gitlab.com/group/sub/app"), { host: "gitlab.com", path: "group/sub/app" });
-  assert.equal(prTarget({ platform: "gitlab", repo: PROJECT, number: "3" }).platform, gitlab);
+  assert.deepEqual(prTarget(message({ repo: PROJECT, number: "3" })).repo, PROJECT);
   assert.throws(() => prTarget({ platform: "gitlab", repo: "root/guided-pr-tabs", number: "3" }), /Invalid repository/);
+  assert.throws(() => prTarget({ platform: "gitlab", host: "a b", repo: "root/guided-pr-tabs", number: "3" }), /Invalid repository/);
 });
 
 test("clone, head ref and links: https, http only on loopback", () => {
@@ -52,7 +57,6 @@ test("clone, head ref and links: https, http only on loopback", () => {
   assert.equal(gitlab.cloneUrl("localhost.evil.com/a/b"), "https://localhost.evil.com/a/b.git");
   assert.equal(gitlab.headRef("3"), "refs/merge-requests/3/head");
   assert.equal(gitlab.filesUrl(PROJECT, "3"), MR_URL + "/diffs");
-  assert.deepEqual(gitlab.cloneArgs("/usr/bin/glab"), ["-c", "credential.helper=", "-c", 'credential.helper=!"/usr/bin/glab" auth git-credential']);
 });
 
 test("the agent gets no GitLab tokens", () => {
@@ -134,7 +138,7 @@ test("review comments: diff notes only, replies pointing at their first note; ou
     "GET merge_requests/3/discussions": nd(DISCUSSIONS.concat([outdated, rebased])),
     "GET merge_requests/3$": JSON.stringify({ diff_refs: { base_sha: "1".repeat(40), head_sha: HEAD } }),
   });
-  const reply = await gitlab.review(run, "glab", { type: "review-comments", repo: PROJECT, number: "3" });
+  const reply = await gitlab.review(run, "glab", req({ type: "review-comments", repo: PROJECT, number: "3" }));
   assert.deepEqual(reply.comments.map((c) => [c.id, c.gpr_reply_to, c.gpr_url]), [
     [4, null, MR_URL + "#note_4"], [5, 4, MR_URL + "#note_5"],
   ]);
@@ -145,13 +149,13 @@ test("reply: posted in the discussion of the note replied to", async () => {
     "GET merge_requests/3/discussions": nd(DISCUSSIONS),
     "POST discussions/d2/notes$": JSON.stringify({ id: 7, type: "DiffNote", body: "ok" }),
   });
-  const reply = await gitlab.review(run, "glab", { type: "reply", repo: PROJECT, number: "3", inReplyTo: "5", body: "ok" });
+  const reply = await gitlab.review(run, "glab", req({ type: "reply", repo: PROJECT, number: "3", inReplyTo: "5", body: "ok" }));
   assert.equal(reply.comment.id, 7);
   assert.equal(reply.comment.gpr_reply_to, 4);
   assert.deepEqual(reply.comment.position, DISCUSSIONS[1].notes[0].position);
   assert.deepEqual(calls[1].args.slice(0, 7), ["api", "-X", "POST", "-H", "Content-Type: application/json", "--input", "-"]);
   assert.deepEqual(JSON.parse(calls[1].input), { body: "ok" });
-  await assert.rejects(gitlab.review(run, "glab", { type: "reply", repo: PROJECT, number: "3", inReplyTo: "99", body: "ok" }), /not found/);
+  await assert.rejects(gitlab.review(run, "glab", req({ type: "reply", repo: PROJECT, number: "3", inReplyTo: "99", body: "ok" })), /not found/);
 });
 
 test("a new line comment: a discussion with a position at the MR's diff refs", async () => {
@@ -162,7 +166,7 @@ test("a new line comment: a discussion with a position at the MR's diff refs", a
     "POST merge_requests/3/discussions$": (args, options) => JSON.stringify({ id: "d9", notes: [Object.assign({ id: 9, type: "DiffNote" }, JSON.parse(options.input))] }),
   });
   const message = { type: "comment", repo: PROJECT, number: "3", path: "src/a b.ts", line: 13, side: "RIGHT", commit: HEAD, body: "@file -F x=1" };
-  const reply = await gitlab.review(run, "glab", message);
+  const reply = await gitlab.review(run, "glab", req(message));
   assert.equal(reply.comment.id, 9);
   assert.equal(reply.comment.gpr_url, MR_URL + "#note_9");
   const sent = JSON.parse(calls.find((c) => c.args.includes("--input")).input);
@@ -170,16 +174,16 @@ test("a new line comment: a discussion with a position at the MR's diff refs", a
   const post = calls.find((c) => c.args.includes("--input"));
   assert.deepEqual(JSON.parse(post.input), sent);
 
-  const left = await gitlab.review(run, "glab", Object.assign({}, message, { side: "LEFT", line: 11 }));
+  const left = await gitlab.review(run, "glab", req(Object.assign({}, message, { side: "LEFT", line: 11 })));
   assert.equal(left.comment.position.old_line, 11);
   assert.equal(left.comment.position.new_line, undefined);
-  await assert.rejects(gitlab.review(run, "glab", Object.assign({}, message, { commit: "c".repeat(40) })), /new commits/);
+  await assert.rejects(gitlab.review(run, "glab", req(Object.assign({}, message, { commit: "c".repeat(40) }))), /new commits/);
 });
 
 test("review requests are validated before glab runs", () => {
   const base = { repo: PROJECT, number: "3" };
   const bad = [
-    { ...base, repo: "root/x", type: "review-comments" },
+    { ...base, repo: "x", type: "review-comments" },
     { ...base, number: "3a", type: "review-comments" },
     { ...base, type: "reply", inReplyTo: "x", body: "b" },
     { ...base, type: "reply", inReplyTo: "1", body: " " },
@@ -189,8 +193,8 @@ test("review requests are validated before glab runs", () => {
     { ...base, type: "comment", path: "a", line: 1, side: "RIGHT", commit: "abc", body: "b" },
     { ...base, type: "delete" },
   ];
-  for (const message of bad) assert.throws(() => gitlab.reviewArgs(message), undefined, JSON.stringify(message));
-  assert.deepEqual(gitlab.reviewArgs({ ...base, type: "review-comments" }),
+  for (const m of bad) assert.throws(() => req(m), undefined, JSON.stringify(m));
+  assert.deepEqual(gitlab.reviewArgs(req({ ...base, type: "review-comments" })),
     ["api", "--paginate", "--output", "ndjson", "projects/root%2Fguided-pr-tabs/merge_requests/3/discussions?per_page=100"]);
 });
 

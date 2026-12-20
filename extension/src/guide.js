@@ -25,11 +25,7 @@
       if (m[1]) parent.appendChild(el(doc, "code", null, m[2].trim()));
       else if (m[5]) parent.appendChild(el(doc, "strong", null, textOf(m[5])));
       else if (/^https?:\/\//i.test(m[4])) {
-        var link = el(doc, "a", null, textOf(m[3]));
-        link.href = m[4];
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        parent.appendChild(link);
+        parent.appendChild(root.GuidedPRExt.externalLink(doc, null, textOf(m[3]), m[4]));
       } else parent.appendChild(doc.createTextNode(textOf(m[3])));
       last = re.lastIndex;
     }
@@ -62,7 +58,7 @@
   }
 
   function readLayout() {
-    try { return stored(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
+    try { return root.localStorage.getItem(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
   }
 
   /* ---------- rows ---------- */
@@ -184,10 +180,8 @@
   /* Without the local helper: how to comment instead. */
   function helperNote(doc, ctx, file, target) {
     var note = el(doc, "div", "gpr-comment-note");
-    var served = !ctx.platform || ctx.platform.helper !== false;
-    note.appendChild(doc.createTextNode(served ? "Commenting from the Guide uses the local helper and your " +
-      (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or " :
-      "Commenting from the Guide is not available on " + root.GuidedPRExt.term("site") + " yet: "));
+    note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your " +
+      (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or "));
     var link = el(doc, "a", null, "comment in " + root.GuidedPRExt.term("files"));
     link.href = ctx.fileLink(file, target.side, target.line) || "#";
     note.appendChild(link);
@@ -496,8 +490,8 @@
       if (c.association && c.association !== "NONE") {
         head.appendChild(el(doc, "span", "gpr-label", c.association.charAt(0) + c.association.slice(1).toLowerCase()));
       }
-      var when = el(doc, c.url ? "a" : "span", "gpr-muted gpr-comment-time", relativeTime(c.createdAt));
-      if (c.url) { when.href = c.url; when.target = "_blank"; when.rel = "noopener"; }
+      var when = c.url ? root.GuidedPRExt.externalLink(doc, "gpr-muted gpr-comment-time", relativeTime(c.createdAt), c.url)
+        : el(doc, "span", "gpr-muted gpr-comment-time", relativeTime(c.createdAt));
       if (c.createdAt) when.title = c.createdAt;
       head.appendChild(when);
       item.appendChild(head);
@@ -509,11 +503,7 @@
     if (comments.helper === false) {
       // Without the helper there is no way to post from here.
       if (thread.root.url) {
-        var link = el(doc, "a", "gpr-button gpr-button-sm", "Reply on " + root.GuidedPRExt.term("site"));
-        link.href = thread.root.url;
-        link.target = "_blank";
-        link.rel = "noopener";
-        footer.appendChild(link);
+        footer.appendChild(root.GuidedPRExt.externalLink(doc, "gpr-button gpr-button-sm", "Reply on " + root.GuidedPRExt.term("site"), thread.root.url));
       }
     } else if (this.replies[id]) {
       footer.appendChild(commentForm(doc, this.replies[id], { placeholder: "Reply\u2026", submit: "Reply", busy: "Posting reply\u2026" },
@@ -576,10 +566,7 @@
       sides.forEach(function (side) {
         var figure = el(doc, "figure", "gpr-binary-side gpr-binary-" + side.label.toLowerCase());
         if (sides.length > 1) figure.appendChild(el(doc, "figcaption", null, side.label));
-        var link = el(doc, "a", "gpr-binary-frame");
-        link.href = ctx.blobUrl(side.sha, side.path);
-        link.target = "_blank";
-        link.rel = "noopener";
+        var link = root.GuidedPRExt.externalLink(doc, "gpr-binary-frame", null, ctx.blobUrl(side.sha, side.path));
         var img = doc.createElement("img");
         img.alt = side.label + ": " + side.path;
         img.loading = "lazy";
@@ -598,11 +585,7 @@
     wrap.appendChild(el(doc, "span", "gpr-file-note", "Binary file not shown."));
     var last = sides[sides.length - 1];
     if (last) {
-      var open = el(doc, "a", "gpr-file-link", "View file");
-      open.href = ctx.blobUrl(last.sha, last.path);
-      open.target = "_blank";
-      open.rel = "noopener";
-      wrap.appendChild(open);
+      wrap.appendChild(root.GuidedPRExt.externalLink(doc, "gpr-file-link", "View file", ctx.blobUrl(last.sha, last.path)));
     }
     return wrap;
   };
@@ -635,57 +618,32 @@
 
   /* Toolbar menu like the Files changed gear: Layout · Unified / Split. */
   function layoutMenu(doc, current, onChange) {
-    var wrap = el(doc, "div", "gpr-menu-wrap");
-    var button = el(doc, "button", "gpr-button gpr-button-sm gpr-button-icon");
-    button.type = "button";
+    var button = root.GuidedPRExt.button(doc, "gpr-button gpr-button-sm gpr-button-icon");
     button.title = "Diff view settings";
     button.setAttribute("aria-label", "Diff view settings");
-    button.setAttribute("aria-haspopup", "true");
-    button.setAttribute("aria-expanded", "false");
     button.appendChild(icon(doc, "gear"));
     var menu = el(doc, "div", "gpr-menu");
-    menu.setAttribute("role", "menu");
-    menu.hidden = true;
     menu.appendChild(el(doc, "div", "gpr-menu-heading", "Layout"));
+    var wrap = root.GuidedPRExt.dropdown(doc, null, button, menu);
     var items = {};
     ["unified", "split"].forEach(function (mode) {
-      var item = el(doc, "button", "gpr-menu-item");
-      item.type = "button";
+      var item = root.GuidedPRExt.button(doc, "gpr-menu-item", null, function () {
+        set(mode);
+        onChange(mode);
+        wrap.close();
+      });
       item.setAttribute("role", "menuitemradio");
       var check = el(doc, "span", "gpr-menu-check");
       check.appendChild(icon(doc, "check"));
       item.appendChild(check);
       item.appendChild(el(doc, "span", null, mode === "unified" ? "Unified" : "Split"));
-      item.addEventListener("click", function () {
-        set(mode);
-        onChange(mode);
-        close();
-      });
       items[mode] = item;
       menu.appendChild(item);
     });
     function set(mode) {
       Object.keys(items).forEach(function (m) { items[m].setAttribute("aria-checked", String(m === mode)); });
     }
-    function close() {
-      menu.hidden = true;
-      button.setAttribute("aria-expanded", "false");
-      doc.removeEventListener("mousedown", outside, true);
-      doc.removeEventListener("keydown", onKey, true);
-    }
-    function outside(event) { if (!wrap.contains(event.target)) close(); }
-    function onKey(event) { if (event.key === "Escape") { close(); button.focus(); } }
-    button.addEventListener("click", function () {
-      if (!menu.hidden) { close(); return; }
-      menu.hidden = false;
-      button.setAttribute("aria-expanded", "true");
-      doc.addEventListener("mousedown", outside, true);
-      doc.addEventListener("keydown", onKey, true);
-      items[readLayout()].focus();
-    });
     set(current);
-    wrap.appendChild(button);
-    wrap.appendChild(menu);
     return wrap;
   }
 
@@ -694,13 +652,7 @@
   }
 
   function readReviewed(key) {
-    try { return stored(key) === "1"; } catch (e) { return false; }
-  }
-
-  /* A saved value; before the rename its key started with "gpt:". */
-  function stored(key) {
-    var value = root.localStorage.getItem(key);
-    return value !== null ? value : root.localStorage.getItem(key.replace(/^gpr:/, "gpt:"));
+    try { return root.localStorage.getItem(key) === "1"; } catch (e) { return false; }
   }
 
   function writeReviewed(key, on) {
@@ -781,8 +733,7 @@
      files: Core.parseUnifiedDiff result for the PR.
      options: { pr, platform (adapter: links to Files changed, raw files),
                 headSha, baseSha, prKey, filesHref, actions,
-                comments (GuidedPRComments model: review threads, posting),
-                versions (GuidedPRTabs.versionUi: picker and notices) } */
+                comments (GuidedPRComments model: review threads, posting) } */
   function buildGuideView(doc, selection, files, options) {
     options = options || {};
     var guide = selection.active.guide;
@@ -854,12 +805,14 @@
     }
     var reviewedCount = el(doc, "span", "gpr-muted gpr-reviewed-count");
     progress.appendChild(reviewedCount);
-    progress.appendChild(layoutMenu(doc, layoutMode, function (mode) {
+    var layoutPicker = layoutMenu(doc, layoutMode, function (mode) {
       layoutMode = mode;
       try { root.localStorage.setItem(LAYOUT_KEY, mode); } catch (e) {}
       view.classList.toggle("gpr-layout-split", mode === "split");
       cards.forEach(function (c) { c.render(); });
-    }));
+    });
+    disposers.push(layoutPicker.gprDispose);
+    progress.appendChild(layoutPicker);
     if (options.actions) progress.appendChild(options.actions);
     toolbar.appendChild(progress);
     view.appendChild(toolbar);
@@ -870,12 +823,6 @@
         "This Guide was written for commit " + guide.commit.slice(0, 7) +
         ", but the " + root.GuidedPRExt.term("pr") + " is now at " + options.headSha.slice(0, 7) +
         ". Line ranges may be out of date."));
-    }
-    if (selection.warning) {
-      view.appendChild(el(doc, "div", "gpr-flash gpr-flash-warn",
-        "A newer Guide by @" + (selection.warning.author || "unknown") +
-        " could not be read (" + ((selection.warning.guide.errors || [])[0] || "invalid") +
-        "), so the last valid version is shown."));
     }
 
     var layout = el(doc, "div", "gpr-guide-layout");
@@ -1014,8 +961,6 @@
       ctx.comments.load();
     }
     if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);
-    root.GuidedPRTabs.placeVersions(view, options.versions);
-    if (options.versions && options.versions.picker) disposers.push(options.versions.picker.gprDispose);
     // Called when the view goes away: listeners, ports.
     view.gprDispose = function () {
       disposers.splice(0).forEach(function (dispose) { dispose(); });
@@ -1052,6 +997,8 @@
 
   function render(ctx) {
     var doc = ctx.doc;
+    // The review threads load alongside the diff.
+    commentsOf(ctx).load();
     diffOf(ctx).then(function (files) {
       if (!ctx.isActive()) return;
       var view = buildGuideView(doc, ctx.sel, files, {
@@ -1061,18 +1008,14 @@
         baseSha: ctx.refs.baseSha,
         prKey: ctx.pr.key,
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
-        actions: root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr) ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
+        actions: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
-        versions: ctx.versions,
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);
     }).catch(function (error) {
       if (!ctx.isActive()) return;
-      var failed = root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen);
-      // Still say which version was asked for (older, missing).
-      root.GuidedPRTabs.placeVersions(failed, ctx.versions && { picker: null, notices: ctx.versions.notices });
-      ctx.replace(failed);
+      ctx.replace(root.GuidedPRTabs.message(doc, "guide", "Could not load this " + root.GuidedPRExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen));
     });
     return root.GuidedPRTabs.message(doc, "guide", "Loading the " + root.GuidedPRExt.term("pr") + " diff\u2026");
   }
@@ -1087,7 +1030,7 @@
     size: function (guide) { var n = guide.blocks ? guide.blocks.length : 0; return n + (n === 1 ? " block" : " blocks"); },
     describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
     empty: function (ctx) {
-      var generate = !!root.GuidedPRAgent && root.GuidedPRExt.helperServes(ctx.pr);
+      var generate = !!root.GuidedPRAgent;
       return {
         title: "No Review Guide yet",
         text: "A Review Guide walks through this " + root.GuidedPRExt.term("pr") + "\u2019s changes in meaningful blocks, each explained and shown " +

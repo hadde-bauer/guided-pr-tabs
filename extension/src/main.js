@@ -98,7 +98,7 @@
     return el;
   }
 
-  /* The hash names one of our tabs: { tab, version, legacy } or null. */
+  /* The hash names one of our tabs: { tab, version } or null. */
   function ourHash(hash) {
     var parsed = Core.parseTabHash(hash);
     return parsed && Tabs.get(parsed.tab) ? parsed : null;
@@ -106,14 +106,6 @@
 
   function removeTabs() {
     document.querySelectorAll(".gpr-tab-item, .gpr-tab").forEach(function (tab) { tab.remove(); });
-  }
-
-  /* What a build from before the rename (gpt-) left on an open page when
-     the extension was updated: its tabs, placeholders and view. */
-  function removeLegacy() {
-    document.querySelectorAll(".gpt-tab-item, .gpt-tab, .gpt-placeholder, .gpt-view").forEach(function (node) { node.remove(); });
-    document.querySelectorAll(".gpt-source-hidden").forEach(function (node) { node.classList.remove("gpt-source-hidden"); });
-    document.documentElement.classList.remove("gpt-view-open");
   }
 
   function markSelection() {
@@ -176,6 +168,7 @@
       isActive: function () { return state.token === token && state.active === tab.id; },
       replace: function (view) {
         if (!ctx.isActive()) { discard(view); return; }
+        Tabs.placeVersions(view, ctx.versions);
         if (state.view && state.view.isConnected) {
           if (state.view.gprDispose) state.view.gprDispose();
           state.view.replaceWith(view);
@@ -186,7 +179,9 @@
     if (!ctx.sel.active) {
       return Tabs.emptyState(document, tab, Object.assign({ problem: problemOf(ctx.sel, tab) }, tab.empty(ctx)));
     }
-    return tab.render(ctx);
+    var view = tab.render(ctx);
+    Tabs.placeVersions(view, ctx.versions);
+    return view;
   }
 
   /* version: the post to show (Core.postSlug), or null for the latest. */
@@ -306,8 +301,12 @@
     var found = Ext.platformFor(location);
     if (!found) {
       if (state.active) deactivate(false);
+      // Off a PR: drop what was loaded for the last one.
       state.key = null;
       state.path = null;
+      state.ctx = null;
+      state.cache = {};
+      resetMeta();
       return;
     }
     var pr = found.pr;
@@ -368,11 +367,7 @@
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
     }
 
-    // #gpr-guide, #gpt-guide: links from older builds, now #guide.
     var wanted = ourHash(location.hash);
-    if (wanted && wanted.legacy) {
-      history.replaceState(history.state, "", location.pathname + location.search + Core.tabHash(wanted.tab, wanted.version));
-    }
     if (wanted && (state.active !== wanted.tab || state.version !== wanted.version)) {
       activate(wanted.tab, false, wanted.version);
     } else if (!wanted && state.active) {
@@ -418,7 +413,6 @@
       return;
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
-  removeLegacy();
   window.addEventListener("popstate", schedule);
   window.addEventListener("hashchange", schedule);
   document.addEventListener("turbo:load", schedule);

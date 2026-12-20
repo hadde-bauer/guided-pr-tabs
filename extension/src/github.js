@@ -12,6 +12,7 @@
     if (!match) return null;
     return {
       platform: "github",
+      host: "github.com",
       project: match[1] + "/" + match[2],
       owner: match[1],
       repo: match[2],
@@ -22,16 +23,7 @@
     };
   }
 
-  /* Parsing is cached by the post's Markdown: comments are reloaded
-     whenever the conversation changes. */
-  var parseCache = new Map();
-  function parseCached(markdown) {
-    if (parseCache.has(markdown)) return parseCache.get(markdown);
-    var parsed = Core.parsePost(markdown);
-    if (parseCache.size > 200) parseCache.clear();
-    parseCache.set(markdown, parsed);
-    return parsed;
-  }
+  var parsePost = Ext.postParser(Core.GITHUB_ANCHORS);
 
   /* Who counts: an owner, member or collaborator, or the PR's author. */
   function isTrustedPost(association, author, prAuthor) {
@@ -48,17 +40,7 @@
 
   /* A post from GitHub's JSON: its fields, and its Guide and Assets read
      from its Markdown source. */
-  function makePost(fields, markdown) {
-    // One field per post type (guide, assets): what Core.parsePost found.
-    return Object.assign({
-      id: fields.id,
-      author: fields.author || "",
-      association: fields.association || null,
-      trusted: !!fields.trusted,
-      updatedAt: fields.updatedAt || null,
-      isDescription: !!fields.isDescription,
-    }, parseCached(String(markdown || "")));
-  }
+  function makePost(fields, markdown) { return Ext.makePost(fields, parsePost(markdown)); }
 
   /* Comments from page_data/issue_comments, oldest first. The PR author is
      trusted like on the timeline ("Author"), whatever their repo role. */
@@ -157,34 +139,10 @@
      which redirects to another host: through the background script. */
   function fetchDiff(pr, refs) {
     var attempts = diffUrls(pr, refs).map(function (url) {
-      return { source: "compare", load: function () { return fetchSameOrigin(url); } };
+      return { source: "compare", load: function () { return Ext.fetchSameOrigin(url); } };
     });
     attempts.push({ source: "pull-diff", load: function () { return Ext.fetchText(pr.base + ".diff"); } });
-    var errors = [];
-    function next(i) {
-      if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
-      var skip = function (why) { errors.push(attempts[i].source + ": " + why); return next(i + 1); };
-      return attempts[i].load().then(function (textValue) {
-        // An empty compare (a merged PR's head is already in its base
-        // branch) does not count: the next source has the real diff.
-        if (!/^diff --git /.test(textValue || "")) return skip(textValue && textValue.trim() ? "not a diff" : "empty diff");
-        var files;
-        try { files = Core.parseUnifiedDiff(textValue); } catch (e) { return skip(e.message); }
-        files.source = attempts[i].source;
-        // Anchors let Guide links name their file exactly.
-        return Core.anchorFiles(files);
-      }, function (error) { return skip(error.message); });
-    }
-    return next(0);
-  }
-
-  /* From the content script itself, with the page's own session (also in
-     a container or private window, which the background script lacks). */
-  function fetchSameOrigin(url) {
-    return fetch(new URL(url, root.location.origin).href, { credentials: "include" }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.text();
-    });
+    return Ext.loadDiff(attempts);
   }
 
   /* Comment ids the live page shows (all layouts use issuecomment-N), to
@@ -272,9 +230,8 @@
     return href + "#diff-" + file.anchor + (line ? (side === "LEFT" ? "L" : "R") + line : "");
   }
 
-  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/raw/" + sha + "/" + encodePath(path); }
-  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/blob/" + sha + "/" + encodePath(path); }
-  function encodePath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
+  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/raw/" + sha + "/" + Ext.encodePath(path); }
+  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/blob/" + sha + "/" + Ext.encodePath(path); }
 
   /* Hosts whose assets load without asking (GitHub's own). */
   function isOwnHost(hostname) {
@@ -440,6 +397,7 @@
     name: "GitHub",
     cli: "gh",
     terms: { pr: "pull request", files: "Files changed", site: "GitHub", ref: "#" },
+    anchors: Core.GITHUB_ANCHORS,
     parsePrUrl: parsePrUrl,
     fetchPr: fetchPr,
     fetchComments: fetchComments,

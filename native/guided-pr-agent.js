@@ -271,14 +271,17 @@ function detect() {
 }
 
 /* The PR a message names: its platform, project and number, checked. */
+/* The platform, project and number a request names. The project is the
+   platform's own name for it (platform.project: GitLab's includes the
+   host), and message is the request with that name as its repo. */
 function prTarget(message) {
   const platform = PLATFORMS[message.platform || "github"];
   if (!platform) throw new Error("Unknown platform.");
-  const repo = String(message.repo || "");
+  const repo = platform.project(message.host == null ? null : String(message.host), String(message.repo || ""));
   const number = String(message.number || "");
   if (!platform.validProject(repo)) throw new Error("Invalid repository name.");
   if (!/^\d{1,9}$/.test(number)) throw new Error("Invalid pull request number.");
-  return { platform, repo, number };
+  return { platform, repo, number, message: Object.assign({}, message, { repo }) };
 }
 
 function requireBin(bin, label) {
@@ -308,11 +311,14 @@ async function regenerate(message) {
   // The PR's data needs no checkout: read it while cloning.
   const reading = platform.readPr(run, cli, repo, number);
   reading.catch(() => {});
-  const auth = platform.cloneArgs(cli);
+  // Over HTTPS (http only on loopback, see cloneUrl) with the CLI's own
+  // login, whatever protocol it is set to: an SSH agent may need a
+  // confirmation nobody sees from a background helper.
+  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!" + JSON.stringify(cli) + " auth git-credential"];
   progress("clone", "Cloning " + repo + "…");
   await run(git, auth.concat(["clone", "--quiet", "--filter=blob:none", "--no-checkout", platform.cloneUrl(repo), checkout]), { timeout: 10 * 60 * 1000 });
 
-  const terms = platform.terms || { pr: "pull request", ref: "#" };
+  const terms = platform.terms;
   progress("checkout", "Checking out " + terms.pr + " " + terms.ref + number + "…");
   await run(git, auth.concat(["fetch", "--quiet", "origin", platform.headRef(number)]), { cwd: checkout, timeout: 5 * 60 * 1000 });
   await run(git, ["checkout", "--quiet", "--detach", "FETCH_HEAD"], { cwd: checkout, timeout: 5 * 60 * 1000 });
@@ -521,19 +527,38 @@ function agentEnv() {
 
 /* ---------- review comments (Guide: comment on a line, reply) ---------- */
 
-async function reviewComments(message) {
-  const { platform } = prTarget(message);
-  // GitLab: a reply or a new comment takes more than one call.
-  if (platform.review) return platform.review(run, requireBin(platform.cli), message);
-  const args = platform.reviewArgs(message);
-  const cli = requireBin(platform.cli);
-  let out;
-  try {
-    out = await run(cli, args, { timeout: 60 * 1000 });
-  } catch (error) {
-    throw new Error(platform.error(error));
+/* A review-comment request, validated, as the platforms' review() takes
+   it: { type, repo, number } plus { body, id } for a reply and { body,
+   file, line, side, commit } for a new comment. */
+function reviewRequest(message) {
+  const { platform, repo, number } = prTarget(message);
+  const r = { type: message.type, repo, number };
+  if (r.type === "review-comments") return { platform, request: r };
+  const body = String(message.body == null ? "" : message.body);
+  if (!body.trim()) throw new Error("The comment is empty.");
+  if (body.length > 65536) throw new Error("The comment is too long.");
+  if (r.type === "reply") {
+    const id = String(message.inReplyTo || "");
+    if (!/^\d{1,20}$/.test(id)) throw new Error("Invalid comment id.");
+    return { platform, request: Object.assign(r, { body, id }) };
   }
-  return platform.reviewResult(message, out);
+  if (r.type === "comment") {
+    const file = String(message.path || "");
+    const line = Number(message.line);
+    const side = String(message.side || "");
+    const commit = String(message.commit || "");
+    if (!file || file.length > 4096 || /[\0\r\n]/.test(file) || file.startsWith("/")) throw new Error("Invalid file path.");
+    if (!Number.isInteger(line) || line < 1 || line > 10000000) throw new Error("Invalid line number.");
+    if (side !== "LEFT" && side !== "RIGHT") throw new Error("Invalid diff side.");
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("Invalid commit.");
+    return { platform, request: Object.assign(r, { body, file, line, side, commit }) };
+  }
+  throw new Error("Unknown request.");
+}
+
+async function reviewComments(message) {
+  const { platform, request } = reviewRequest(message);
+  return platform.review(run, requireBin(platform.cli), request);
 }
 
 async function handle(message) {
@@ -578,4 +603,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, prTarget, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };

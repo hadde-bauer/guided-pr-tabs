@@ -176,15 +176,6 @@ for (const layout of Object.keys(LAYOUTS)) {
   });
 }
 
-test("a link from before the rename (#gpt-guide) opens the Guide and becomes #guide", async () => {
-  const { w, doc } = load("overview");
-  await until(() => doc.querySelector('[data-gpr="guide"]'));
-  w.history.pushState(null, "", w.location.pathname + "#gpt-guide");
-  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
-  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
-  assert.equal(w.location.hash, "#guide");
-});
-
 test("a #guide link opens the Guide on load, and Back closes it again", async () => {
   const { w, doc } = load("overview");
   await until(() => doc.querySelector('[data-gpr="guide"]'));
@@ -386,7 +377,7 @@ test("versions: each placeholder opens its own version", async () => {
   assert.equal(doc.querySelector("#gpr-assets-panel .gpr-version-button"), null, "no menu for a single version");
 });
 
-test("versions: a missing or broken comment shows the latest with a notice; old #gpr- links keep their version", async () => {
+test("versions: a missing or broken comment shows the latest with a notice", async () => {
   const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
   await until(() => doc.querySelector('[data-gpr="guide"]'));
   w.history.pushState(null, "", w.location.pathname + "#guide-123");
@@ -409,7 +400,7 @@ test("versions: a missing or broken comment shows the latest with a notice; old 
   assert.equal(broken.tagName, "SPAN");
   assert.equal(broken.getAttribute("aria-disabled"), "true");
   // On the latest, the newer broken one is the usual warning.
-  w.history.pushState(null, "", w.location.pathname + "#gpr-guide-7876638099");
+  w.history.pushState(null, "", w.location.pathname + "#guide-7876638099");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /Confirm button colour/.test(outline(doc)));
   assert.equal(w.location.hash, "#guide-7876638099");
@@ -417,5 +408,5 @@ test("versions: a missing or broken comment shows the latest with a notice; old 
   w.history.pushState(null, "", w.location.pathname + "#guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /Newer block/.test(outline(doc)));
-  assert.match(doc.querySelector("#gpr-guide-panel .gpr-flash-warn").textContent, /A newer Guide by @hadde-bauer could not be read/);
+  assert.match(doc.querySelector("#gpr-guide-panel .gpr-flash-warn").textContent, /A newer Guide post by @hadde-bauer could not be read/);
 });

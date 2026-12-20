@@ -35,8 +35,7 @@
       number: match[2],
       page: match[3] === "diffs" ? "files" : (match[3] || "conversation"),
       key: "gitlab:" + (location.host || "") + "/" + project + "!" + match[2],
-      // The local helper serves several GitLab hosts: it gets the host too.
-      helperRepo: (location.host || "") + "/" + project,
+      host: location.host || hostname,
       base: "/" + project + "/-/merge_requests/" + match[2],
     };
   }
@@ -78,51 +77,18 @@
     },
   };
 
-  /* Parsing is cached by the post's Markdown. */
-  var parseCache = new Map();
-  function parseCached(markdown) {
-    if (parseCache.has(markdown)) return parseCache.get(markdown);
-    var parsed = Core.parsePost(markdown, ANCHORS);
-    if (parseCache.size > 200) parseCache.clear();
-    parseCache.set(markdown, parsed);
-    return parsed;
-  }
+  var parsePost = Ext.postParser(ANCHORS);
 
   /* GitLab writes uploads as /uploads/<hash>/<name>, relative to the
-     project, and serves them at /-/project/<id>/uploads/… (older
-     versions: /<project>/uploads/…): make them absolute so the Assets tab
-     loads them. */
-  var uploadFallbacks = {};
-  var absolute = function (url) { try { return new URL(url, root.location.href).href; } catch (e) { return url; } };
+     project, and serves them at /-/project/<id>/uploads/…: make them
+     absolute so the Assets tab loads them. */
   function uploadUrl(where, src) {
     if (!/^\/uploads\/[0-9a-f]+\//.test(src)) return src;
-    var legacy = root.location.origin + "/" + where.project + src;
-    if (!where.projectId) return legacy;
-    var url = root.location.origin + "/-/project/" + where.projectId + src;
-    // Keyed as the error handler reads it: spaces and other characters
-    // percent-encoded.
-    uploadFallbacks[absolute(url)] = legacy;
-    watchUploadErrors(root.document);
-    return url;
-  }
-  /* An upload that does not load from /-/project/<id>/uploads (older
-     self-hosted GitLab) is tried once more at /<project>/uploads. */
-  function watchUploadErrors(doc) {
-    if (!doc || doc.gprUploadFallback) return;
-    doc.gprUploadFallback = true;
-    doc.addEventListener("error", function (event) {
-      var node = event.target;
-      var src = node && node.getAttribute && node.getAttribute("src");
-      var legacy = src && uploadFallbacks[absolute(src)];
-      if (!legacy || node.getAttribute("data-gpr-upload-fallback")) return;
-      node.setAttribute("data-gpr-upload-fallback", "1");
-      node.setAttribute("src", legacy);
-      if (node.parentElement && node.parentElement.tagName === "VIDEO") node.parentElement.load();
-    }, true);
+    return root.location.origin + (where.projectId ? "/-/project/" + where.projectId : "/" + where.project) + src;
   }
 
   function makePost(where, fields, markdown) {
-    var parsed = parseCached(String(markdown || ""));
+    var parsed = parsePost(markdown);
     if (parsed.assets) {
       parsed = Object.assign({}, parsed, {
         assets: Object.assign({}, parsed.assets, {
@@ -130,14 +96,7 @@
         }),
       });
     }
-    return Object.assign({
-      id: fields.id,
-      author: fields.author || "",
-      association: fields.association || null,
-      trusted: !!fields.trusted,
-      updatedAt: fields.updatedAt || null,
-      isDescription: !!fields.isDescription,
-    }, parsed);
+    return Ext.makePost(fields, parsed);
   }
 
   /* ---------- REST API, same origin, with the session ---------- */
@@ -226,8 +185,15 @@
     return page(null, 1);
   }
 
+  /* The last discussions read, for the Guide's review threads: the same
+     list, so it is not fetched twice. main.js asks again whenever the page
+     shows comments the data lacks. */
+  var lastDiscussions = null;
   function fetchComments(pr) {
-    return fetchDiscussions(pr).then(function (discussions) { return { pr: pr, discussions: discussions }; });
+    var loading = fetchDiscussions(pr);
+    lastDiscussions = { key: pr.key, promise: loading };
+    loading.catch(function () { if (lastDiscussions && lastDiscussions.promise === loading) lastDiscussions = null; });
+    return loading.then(function (discussions) { return { pr: pr, discussions: discussions }; });
   }
 
   /* Overview comments: every note of a discussion that is not on a diff
@@ -237,6 +203,7 @@
   var notPosts = {};
 
   function overviewNotes(discussions) {
+    notPosts = {};
     var out = [];
     (discussions || []).forEach(function (d) {
       var notes = (d && d.notes) || [];
@@ -301,28 +268,10 @@
     // Both are this page's origin: fetched here, with the page's session
     // (also in containers), not through the background script.
     var attempts = [
-      { source: "mr-diff", load: function () { return fetchSameOrigin(pr.base + ".diff"); } },
+      { source: "mr-diff", load: function () { return Ext.fetchSameOrigin(pr.base + ".diff"); } },
       { source: "changes-api", load: function () { return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/diffs").then(diffFromChanges); } },
     ];
-    var errors = [];
-    function next(i) {
-      if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
-      var skip = function (why) { errors.push(attempts[i].source + ": " + why); return next(i + 1); };
-      return attempts[i].load().then(function (textValue) {
-        if (!/^diff --git /.test(textValue || "")) return skip(textValue && textValue.trim() ? "not a diff" : "empty diff");
-        var files;
-        try { files = Core.parseUnifiedDiff(textValue); } catch (e) { return skip(e.message); }
-        files.source = attempts[i].source;
-        return Core.anchorFiles(files, null, ANCHORS.algorithm);
-      }, function (error) { return skip(error.message); });
-    }
-    return next(0);
-  }
-  function fetchSameOrigin(url) {
-    return fetch(new URL(url, root.location.origin).href, { credentials: "include" }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.text();
-    });
+    return Ext.loadDiff(attempts, ANCHORS.algorithm);
   }
 
   /* ---------- the page ---------- */
@@ -354,7 +303,7 @@
   /* Overview comment ids the page shows. */
   function liveCommentIds(doc) {
     return Array.prototype.map.call(doc.querySelectorAll('#notes li[id^="note_"], #notes [id^="note_"].note'), function (node) { return node.id; })
-      .filter(function (id, i, all) { return /^note_\d+$/.test(id) && all.indexOf(id) === i && !notPosts[id]; });
+      .filter(function (id, i, all) { return /^note_\d+$/.test(id) && !notPosts[id] && all.indexOf(id) === i; });
   }
 
   function postIdOf(url) {
@@ -577,9 +526,8 @@
     return link + "#line_" + file.anchor.slice(0, 9) + "_" + id;
   }
 
-  function encodePath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
-  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/raw/" + sha + "/" + encodePath(path); }
-  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/blob/" + sha + "/" + encodePath(path); }
+  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/raw/" + sha + "/" + Ext.encodePath(path); }
+  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/blob/" + sha + "/" + Ext.encodePath(path); }
 
   /* Assets on this instance (uploads, raw files) load without asking. */
   function isOwnHost(hostname) {
@@ -591,7 +539,8 @@
      Each note remembers its discussion's first note, so replies group
      under it. */
   function reviewComments(pr) {
-    return fetchDiscussions(pr).then(function (discussions) {
+    var loaded = lastDiscussions && lastDiscussions.key === pr.key ? lastDiscussions.promise : fetchDiscussions(pr);
+    return loaded.then(function (discussions) {
       var out = [];
       discussions.forEach(function (d) {
         var notes = (d && d.notes) || [];

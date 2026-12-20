@@ -15,7 +15,6 @@
    copy of the extension.
    Usage: [GPR_PROFILE=dir] node tools/e2e.js */
 const path = require("path");
-require("./legacy-env.js");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
@@ -248,7 +247,7 @@ function suite(L) {
     { name: "PR 12: Assets", do: [["click", '[data-gpr="assets"]']], check: (s) => s.view === "gpr-assets-panel" && s.railItems === 12 },
 
     // --- one post per URL (#guide-<comment>), the version menu ---
-    { name: "versions: an old #gpr-guide link still opens the latest Guide", go: u(12, "", "#gpr-guide"),
+    { name: "versions: the latest Guide is version 4 of 4", go: u(12, "", "#guide"),
       // PR 12: the description's Guide v1, then three in comments.
       check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 21 && s.versionNotice === "" &&
         s.version === "Version 4 of 4 (latest)" && s.versionItems.join() === "7885041910,7878251422,7877616018,description" },
@@ -265,7 +264,7 @@ function suite(L) {
       check: (s) => s.hash === "#guide-7877616018" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
       check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" },
-    { name: "versions: an old #gpr- link with a version keeps it", go: u(12, "", "#gpr-guide-7878251422"),
+    { name: "versions: #guide-<comment> of another older version", go: u(12, "", "#guide-7878251422"),
       check: (s) => s.hash === "#guide-7878251422" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(12, "", "#guide-7877616579"),
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post from a trusted author in comment 7877616579/.test(s.versionNotice) },

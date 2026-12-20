@@ -76,14 +76,6 @@ test("the GitHub adapter claims github.com PRs only", () => {
   assert.equal(w.GuidedPRExt.platformFor(new URL("https://git.example.com/o/r/pull/7")), null);
 });
 
-test("a layout saved before the rename (gpt:diff-layout) still counts", () => {
-  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  w.localStorage.setItem("gpt:diff-layout", "split");
-  const view = twoHunkView(w, [{ file: "src/a.ts", start: 3, end: 5 }]);
-  assert.ok(view.classList.contains("gpr-layout-split"));
-  w.localStorage.removeItem("gpt:diff-layout");
-});
-
 test("parses a unified diff with line numbers, hunks and file status", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
   const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);

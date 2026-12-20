@@ -27,7 +27,7 @@
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
 
   /* Small line-based Markdown renderer. Every piece of text is escaped
@@ -107,11 +107,7 @@
     }
     var spacer = el(doc, "span", "gpr-spacer");
     bar.appendChild(spacer);
-    var open = el(doc, "a", "gpr-button gpr-button-sm", "Open");
-    open.href = asset.src;
-    open.target = "_blank";
-    open.rel = "noreferrer";
-    bar.appendChild(open);
+    bar.appendChild(Ext.externalLink(doc, "gpr-button gpr-button-sm", "Open", asset.src));
     var dl = el(doc, "button", "gpr-button gpr-button-sm", "Download");
     dl.type = "button";
     dl.addEventListener("click", function () { download(asset); });
@@ -209,9 +205,8 @@
     image: "IMG", video: "VID", html: "HTML", markdown: "MD", pdf: "PDF", text: "TXT", other: "FILE",
   };
 
-  /* platform: whose hosts count as its own (default: the first one).
-     versions: GuidedPRTabs.versionUi (picker and notices). */
-  function buildAssetsPanel(doc, selection, platform, versions) {
+  /* platform: whose hosts count as its own (default: the first one). */
+  function buildAssetsPanel(doc, selection, platform) {
     platform = platform || Ext.platformOf(null);
     var assets = selection.active.assets.assets;
     var view = root.GuidedPRTabs.panel(doc, "assets");
@@ -223,11 +218,6 @@
       " \u00B7 by @" + (selection.active.author || "unknown")));
     toolbar.appendChild(title);
     view.appendChild(toolbar);
-    if (selection.warning) {
-      view.appendChild(el(doc, "div", "gpr-flash gpr-flash-warn",
-        "A newer Assets post by @" + (selection.warning.author || "unknown") +
-        " could not be read, so the last valid version is shown."));
-    }
     var layout = el(doc, "div", "gpr-assets-layout");
     var rail = el(doc, "nav", "gpr-outline gpr-rail");
     rail.setAttribute("aria-label", "Assets");
@@ -268,8 +258,6 @@
       rail.appendChild(button);
     });
     if (assets.length) show(0);
-    root.GuidedPRTabs.placeVersions(view, versions);
-    if (versions && versions.picker) view.gprDispose = versions.picker.gprDispose;
     return view;
   }
 
@@ -291,7 +279,7 @@
           "each with a short caption underneath.",
       };
     },
-    render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform, ctx.versions); },
+    render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform); },
   });
 
   root.GuidedPRAssets = { buildAssetsPanel: buildAssetsPanel, renderMarkdown: renderMarkdown };
