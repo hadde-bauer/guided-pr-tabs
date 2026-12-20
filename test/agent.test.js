@@ -25,14 +25,30 @@ const DIFF = [
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-test("annotateDiff numbers new lines with R and removed lines with L", () => {
+test("annotateDiff labels each line with the number a range uses for it", () => {
   const out = annotateDiff(DIFF);
   assert.match(out, /^R1 +  one$/m);
-  assert.match(out, /^L2 +- two$/m);
+  // A deletion counts with the line that follows it: "-two / +TWO" are line 2.
+  assert.match(out, /^R2 +- two$/m);
   assert.match(out, /^R2 +\+ TWO$/m);
   assert.match(out, /^R3 +\+ three$/m);
   assert.match(out, /^R4 +  four$/m);
+  // A removed file keeps its old numbers.
   assert.match(out, /^L1 +- gone$/m);
+  assert.match(out, /^@@ -1,3 \+1,4 @@$/m);
+});
+
+test("coverage: every changed line in exactly one block", () => {
+  const files = diffFiles(DIFF);
+  const guide = (ranges) => "## Guide\n\n### C\n\n" + ranges.map(([title, link]) => "#### " + title + "\n\nWhy.\n\nChanges:\n\n- [" + link + "](" + FILES_URL + ")\n").join("\n");
+  const partial = extractGuide(guide([["First", "src/a.ts · lines 1–2"], ["Second", "src/a.ts · lines 2–4"]]), SHA, files, "", "", FILES_URL).coverage;
+  assert.strictEqual(partial.total, 5);
+  assert.strictEqual(partial.covered, 3);
+  assert.deepStrictEqual(partial.unassigned, ["old.txt L1\u2013L2 in no block"]);
+  // Line 2 is the deleted "two" and the added "TWO": both in both blocks.
+  assert.deepStrictEqual(partial.overlaps, ["src/a.ts R2 in more than one block: \u00ABFirst\u00BB and \u00ABSecond\u00BB"]);
+  const full = extractGuide(guide([["First", "src/a.ts · line 2"], ["Second", "src/a.ts · line 3"], ["Gone", "old.txt"]]), SHA, files, "", "", FILES_URL).coverage;
+  assert.deepStrictEqual([full.covered, full.total, full.unassigned, full.overlaps], [5, 5, [], []]);
 });
 
 test("diffFiles knows each file's last changed line", () => {

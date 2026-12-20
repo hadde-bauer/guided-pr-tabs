@@ -152,7 +152,14 @@ picks layouts, `GPT_ONLY=regex` picks scenarios, and `GPT_E2E_WRITE=1`
 also posts a review comment and a reply on PR #12 from the Guide and
 deletes them afterwards.
 
-Two project skills help agents maintain PR content:
-`/review-guide` posts a complete updated Guide for the current
-branch's PR, and `/review-asset` adds or replaces Assets by reposting
-the full asset set.
+Two agent skills in `.agents/skills/` maintain PR content:
+
+- `pr-review-guide` posts a complete, updated Review Guide for the
+  current branch's PR. Its `## Format` section is the Guide format
+  (every changed line in exactly one block), and `scripts/guide.js`
+  numbers the diff and finishes a draft: exact anchors, checked ranges,
+  the coverage check, the commit line. The local generation in the
+  extension uses both: the helper puts the Format section into its
+  prompt and finishes the agent's answer with the same code.
+- `pr-review-asset` adds, replaces or removes Assets by reposting the
+  full set.

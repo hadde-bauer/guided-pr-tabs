@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "lint": "for f in extension/src/*.js extension/viewer/*.js native/*.js tools/*.js test/*.js; do node --check \"$f\" || exit 1; done && sh -n native/install.sh && sh -n tools/package.sh && node -e \"for (const f of ['extension/manifest.json', 'extension/config/agents.json']) JSON.parse(require('fs').readFileSync(f))\"",
+    "lint": "for f in extension/src/*.js extension/viewer/*.js native/*.js tools/*.js test/*.js .agents/skills/*/scripts/*.js; do node --check \"$f\" || exit 1; done && sh -n native/install.sh && sh -n tools/package.sh && node -e \"for (const f of ['extension/manifest.json', 'extension/config/agents.json']) JSON.parse(require('fs').readFileSync(f))\"",
     "e2e": "node tools/e2e.js"
   },
   "repository": {
