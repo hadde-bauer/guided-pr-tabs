@@ -268,7 +268,7 @@ function suite(L) {
       check: (s) => s.hash === "#guide-7878251422" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(12, "", "#guide-7877616579"),
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post from a trusted author in comment 7877616579/.test(s.versionNotice) },
-    { name: "versions: each placeholder opens its own post", go: u(12), wait: 4000,
+    { name: "versions: each placeholder opens its own post", go: u(12),
       do: [["click", "#gpr-ph-issuecomment-7877616018 [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-7877616018" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '[data-gpr="guide"]']],
@@ -317,12 +317,10 @@ const LAYOUTS = {
 
 async function act(page, step) {
   const [verb, arg] = step;
-  if (verb === "click") {
-    // Wait for the target: on Overview, GitHub renders the timeline (and so
-    // our placeholders) after the tabs are in place.
-    await page.waitForSelector(arg, { timeout: 8000 }).catch(() => {});
-    return page.evaluate(clickSelector, arg);
-  }
+  // Clicks once the target is there (find and click in one go): on
+  // Overview, GitHub renders the timeline, and so our placeholders, after
+  // the tabs are in place.
+  if (verb === "click") return page.waitForFunction(clickSelector, { timeout: 8000 }, arg).then(() => true, () => false);
   if (verb === "native") return page.evaluate(clickNative, arg);
   if (verb === "link") return page.evaluate(clickLink, arg);
   if (verb === "button") return page.evaluate(clickButton, arg);
