@@ -141,6 +141,75 @@ function spans(numbers, side) {
 /* Every changed line in exactly one block: which changed lines no block
    covers, and which several blocks cover. refs: { block, path, start,
    end } (start null for a whole file). */
+/* Changed lines a Guide need not cover: blank lines, whitespace-only
+   changes (a deleted and an added line of one change that differ only in
+   whitespace) and imports. Same rules as the extension's core.js
+   (ignoredLines); keep the two in step. lines: a diff file's
+   lines; side(line): "-", "+" or " ". Returns { index: true }. */
+const IMPORT_RE = [
+  /^import\s+(?:type\s+)?(?:[\w$*{}\s,]+\s+from\s+)?['"][^'"]+['"];?$/,
+  /^(?:const|let|var)\s+[\w${}\s,:]+=\s*require\(\s*['"][^'"]+['"]\s*\)(?:\.[\w$]+)*;?$/,
+  /^import\s+(?:static\s+)?[\w.*]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*;?$/,
+  /^import\s+[\w.]+\s+"[^"]+"$/,
+  /^from\s+[\w.]+\s+import\s+[^(]+$/,
+  /^from\s+[\w.]+\s+import\s*\(.*\)$/,
+  /^(?:pub\s+)?use\s+[\w:\\{}*,\s]+;$/,
+  /^using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>]+)?;$/,
+  /^#\s*include\s*[<"][^>"]+[>"]$/,
+  /^(?:require|require_relative|include|include_once|require_once)\s*\(?\s*['"][^'"]+['"]\s*\)?;?$/,
+  /^@import\s.+;$/,
+];
+const IMPORT_BLOCKS = [
+  [/^import\s+(?:type\s+)?\{[^}]*$/, /\}\s*from\s+['"][^'"]+['"];?$/],
+  [/^from\s+[\w.]+\s+import\s*\($/, /\)$/],
+  [/^import\s*\($/, /^\)$/],
+  [/^(?:pub\s+)?use\s+[\w:]+::\{[^}]*$/, /\};$/],
+];
+function ignoredLines(lines, side) {
+  var ignored = {};
+  var i;
+  // Imports, read on each side of the diff (old: context and deletions;
+  // new: context and additions); a hunk starts outside any block.
+  ["-", "+"].forEach(function (mine) {
+    var end = null;
+    var hunk = null;
+    lines.forEach(function (line, k) {
+      var s = side(line);
+      if (s !== " " && s !== mine) return;
+      if (line.hunk !== hunk) { hunk = line.hunk; end = null; }
+      var text = line.text.trim();
+      var isImport = false;
+      if (end) {
+        isImport = true;
+        if (end.test(text)) end = null;
+      } else if (IMPORT_RE.some(function (re) { return re.test(text); })) {
+        isImport = true;
+      } else {
+        for (var b = 0; b < IMPORT_BLOCKS.length; b++) {
+          if (IMPORT_BLOCKS[b][0].test(text)) { isImport = true; end = IMPORT_BLOCKS[b][1]; break; }
+        }
+      }
+      if (isImport && s === mine) ignored[k] = true;
+    });
+  });
+  // Blank lines, and whitespace-only changes within one run of changes.
+  for (i = 0; i < lines.length; i++) {
+    if (side(lines[i]) === " ") continue;
+    var start = i;
+    while (i + 1 < lines.length && side(lines[i + 1]) !== " " && lines[i + 1].hunk === lines[start].hunk) i++;
+    var deleted = {};
+    for (var k = start; k <= i; k++) {
+      var squashed = lines[k].text.replace(/\s+/g, "");
+      if (!squashed) { ignored[k] = true; continue; }
+      if (side(lines[k]) === "-") (deleted[squashed] = deleted[squashed] || []).push(k);
+      else if (deleted[squashed] && deleted[squashed].length) {
+        ignored[k] = true;
+        ignored[deleted[squashed].shift()] = true;
+      }
+    }
+  }
+  return ignored;
+}
 function coverage(files, refs) {
   let total = 0;
   let covered = 0;
@@ -157,8 +226,9 @@ function coverage(files, refs) {
     }
     const left = [];
     const shared = {}; // "A» and «B" -> line numbers
+    const ignored = ignoredLines(file.lines, (line) => line.type);
     file.lines.forEach((line, i) => {
-      if (line.type === " ") return;
+      if (line.type === " " || ignored[i]) return;
       total++;
       const n = rangeLine(file, i);
       const owners = Array.from(new Set(mine.filter((r) => r.start == null || (n >= r.start && n <= r.end)).map((r) => r.block)));
@@ -355,7 +425,7 @@ function checkGuide(text, pr) {
   return problems;
 }
 
-module.exports = { annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide, checkGuide, pullRequest };
+module.exports = { ignoredLines, annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide, checkGuide, pullRequest };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

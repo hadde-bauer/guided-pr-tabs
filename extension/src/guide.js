@@ -13,6 +13,9 @@
     return node;
   }
 
+  // Unchanged lines shown above and below each change, as in Files changed.
+  var CONTEXT_LINES = 3;
+
   /* A description paragraph (inline Markdown) as nodes: `code`, **bold**
      and links (http(s) only); everything else as plain text. Never HTML. */
   var INLINE_RE = /(`+)([\s\S]*?)\1|\[((?:\\.|[^[\]\\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*/g;
@@ -950,6 +953,7 @@
         }
         diffs.appendChild(card(resolved.file, resolved.indexes, {
           label: resolved.label,
+          context: CONTEXT_LINES,
           filesHref: options.filesHref,
         }));
       });
@@ -987,7 +991,7 @@
       var restDiffs = el(doc, "div", "gpt-block-diffs");
       plan.remaining.forEach(function (item) {
         restDiffs.appendChild(card(item.file, item.indexes, {
-          label: "Unassigned", context: 3, filesHref: options.filesHref,
+          label: "Unassigned", context: CONTEXT_LINES, filesHref: options.filesHref,
         }));
       });
       rest.appendChild(restDiffs);

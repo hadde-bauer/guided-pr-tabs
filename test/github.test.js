@@ -116,7 +116,10 @@ test("guide view renders blocks from the diff, coverage and remaining changes", 
   // 2 of 5 changed lines are claimed: the fee deletion and addition.
   assert.match(view.querySelector(".gpt-coverage").textContent, /40%.*\(2\/5\)/);
   const blockRows = view.querySelectorAll("#" + view.querySelector(".gpt-block").id + " .gpt-line");
-  assert.equal(blockRows.length, 4); // a, -fee, +fee, b
+  // a, -fee, +fee, b, then c as context (unchanged lines around a change,
+  // as in Files changed) up to the next change, which is not this block's.
+  assert.deepEqual(Array.from(blockRows, (r) => r.querySelector(".gpt-code").textContent.trim()),
+    ["const a = 1;", "-const fee = 500;", "+const fee = 550;", "const b = 2;", "const c = 3;"]);
   assert.equal(view.querySelectorAll(".gpt-remaining .gpt-file").length, 2);
   assert.equal(view.querySelectorAll(".gpt-outline-item").length, 2);
 });

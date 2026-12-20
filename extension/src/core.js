@@ -424,6 +424,79 @@
     return line.kind === "addition" || line.kind === "deletion";
   }
 
+  /* Changed lines a Guide need not cover: blank lines, whitespace-only
+     changes (a deleted and an added line of one change that differ only in
+     whitespace) and imports. Same rules as the pr-review-guide skill's
+     guide.js (ignoredLines); keep the two in step. lines: a diff file's
+     lines; side(line): "-", "+" or " ". Returns { index: true }. */
+  var IMPORT_RE = [
+    /^import\s+(?:type\s+)?(?:[\w$*{}\s,]+\s+from\s+)?['"][^'"]+['"];?$/,
+    /^(?:const|let|var)\s+[\w${}\s,:]+=\s*require\(\s*['"][^'"]+['"]\s*\)(?:\.[\w$]+)*;?$/,
+    /^import\s+(?:static\s+)?[\w.*]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*;?$/,
+    /^import\s+[\w.]+\s+"[^"]+"$/,
+    /^from\s+[\w.]+\s+import\s+[^(]+$/,
+    /^from\s+[\w.]+\s+import\s*\(.*\)$/,
+    /^(?:pub\s+)?use\s+[\w:\\{}*,\s]+;$/,
+    /^using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>]+)?;$/,
+    /^#\s*include\s*[<"][^>"]+[>"]$/,
+    /^(?:require|require_relative|include|include_once|require_once)\s*\(?\s*['"][^'"]+['"]\s*\)?;?$/,
+    /^@import\s.+;$/,
+  ];
+  var IMPORT_BLOCKS = [
+    [/^import\s+(?:type\s+)?\{[^}]*$/, /\}\s*from\s+['"][^'"]+['"];?$/],
+    [/^from\s+[\w.]+\s+import\s*\($/, /\)$/],
+    [/^import\s*\($/, /^\)$/],
+    [/^(?:pub\s+)?use\s+[\w:]+::\{[^}]*$/, /\};$/],
+  ];
+  function ignoredLines(lines, side) {
+    var ignored = {};
+    var i;
+    // Imports, read on each side of the diff (old: context and deletions;
+    // new: context and additions); a hunk starts outside any block.
+    ["-", "+"].forEach(function (mine) {
+      var end = null;
+      var hunk = null;
+      lines.forEach(function (line, k) {
+        var s = side(line);
+        if (s !== " " && s !== mine) return;
+        if (line.hunk !== hunk) { hunk = line.hunk; end = null; }
+        var text = line.text.trim();
+        var isImport = false;
+        if (end) {
+          isImport = true;
+          if (end.test(text)) end = null;
+        } else if (IMPORT_RE.some(function (re) { return re.test(text); })) {
+          isImport = true;
+        } else {
+          for (var b = 0; b < IMPORT_BLOCKS.length; b++) {
+            if (IMPORT_BLOCKS[b][0].test(text)) { isImport = true; end = IMPORT_BLOCKS[b][1]; break; }
+          }
+        }
+        if (isImport && s === mine) ignored[k] = true;
+      });
+    });
+    // Blank lines, and whitespace-only changes within one run of changes.
+    for (i = 0; i < lines.length; i++) {
+      if (side(lines[i]) === " ") continue;
+      var start = i;
+      while (i + 1 < lines.length && side(lines[i + 1]) !== " " && lines[i + 1].hunk === lines[start].hunk) i++;
+      var deleted = {};
+      for (var k = start; k <= i; k++) {
+        var squashed = lines[k].text.replace(/\s+/g, "");
+        if (!squashed) { ignored[k] = true; continue; }
+        if (side(lines[k]) === "-") (deleted[squashed] = deleted[squashed] || []).push(k);
+        else if (deleted[squashed] && deleted[squashed].length) {
+          ignored[k] = true;
+          ignored[deleted[squashed].shift()] = true;
+        }
+      }
+    }
+    return ignored;
+  }
+  function lineSide(line) {
+    return line.kind === "addition" ? "+" : line.kind === "deletion" ? "-" : " ";
+  }
+
   /* Match a Guide ref to a diff file: exact path, then unique suffix, then
      unique basename (Markdown links usually name just the file). */
   /* The diff file a reference names: by its anchor (the SHA-256 of the
@@ -493,14 +566,19 @@
   function segments(file, indexes, context) {
     var keep = {};
     indexes.forEach(function (i) { keep[i] = true; });
+    // Context is unchanged lines only, as in Files changed: a change that
+    // is not in indexes (another block's) ends it.
     if (context) {
       indexes.forEach(function (i) {
         if (!isChange(file.lines[i])) return;
-        for (var d = 1; d <= context; d++) {
-          [i - d, i + d].forEach(function (k) {
-            if (k >= 0 && k < file.lines.length && file.lines[k].hunk === file.lines[i].hunk) keep[k] = true;
-          });
-        }
+        [-1, 1].forEach(function (step) {
+          for (var d = 1; d <= context; d++) {
+            var k = i + step * d;
+            var line = file.lines[k];
+            if (!line || line.hunk !== file.lines[i].hunk || (isChange(line) && !keep[k])) break;
+            keep[k] = true;
+          }
+        });
       });
     }
     var sorted = Object.keys(keep).map(Number).sort(function (a, b) { return a - b; });
@@ -575,8 +653,9 @@
     var remaining = [];
     files.forEach(function (file) {
       var left = [];
+      var ignored = ignoredLines(file.lines, lineSide);
       file.lines.forEach(function (line, i) {
-        if (!isChange(line)) return;
+        if (!isChange(line) || ignored[i]) return;
         total++;
         if (claimed[file.index][i]) covered++;
         else left.push(i);
@@ -597,6 +676,8 @@
     segments: segments,
     fileGaps: fileGaps,
     planGuide: planGuide,
+    ignoredLines: ignoredLines,
+    lineSide: lineSide,
     inferAssetKind: inferAssetKind,
     markdownBlocks: markdownBlocks,
     plain: plain,
