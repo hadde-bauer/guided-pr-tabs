@@ -223,3 +223,16 @@ test("the dialog warns that the agent reads untrusted code", async () => {
     assert.ok(q(".gpt-dialog-warning .octicon-alert"));
   } finally { w.close(); }
 });
+
+test("the dialog says Generate for a PR without a Guide, Regenerate otherwise", () => {
+  for (const [first, word] of [[true, "Generate Guide"], [false, "Regenerate Guide"]]) {
+    const { w } = setup();
+    w.document.querySelector(".gpt-overlay").remove(); // setup opened one already
+    w.GPTAgent.openDialog(w.document, { key: "o/r#3", owner: "O", repo: "R", number: "3" }, () => {}, first);
+    const dialogs = w.document.querySelectorAll(".gpt-dialog");
+    const dialog = dialogs[dialogs.length - 1];
+    assert.equal(dialog.querySelector(".gpt-dialog-title").textContent, word);
+    assert.equal(dialog.querySelector(".gpt-button-primary").textContent, word);
+    assert.match(dialog.textContent, first ? /Generating the Guide/ : /Regenerating the Guide/);
+  }
+});

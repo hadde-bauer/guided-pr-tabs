@@ -164,7 +164,7 @@
       });
       port.postMessage({ type: "attach", prKey: pr.key });
     }
-    button.addEventListener("click", function () { openDialog(doc, pr, onDone); });
+    button.addEventListener("click", function () { openDialog(doc, pr, onDone, first); });
     // The Guide view calls this when it goes away.
     button.gptDispose = function () { if (port) try { port.disconnect(); } catch (e) {} };
     return button;
@@ -646,7 +646,9 @@
 
   /* ---------- dialog ---------- */
 
-  function openDialog(doc, pr, onDone) {
+  /* first: the PR has no Guide yet, so the dialog says "Generate". */
+  function openDialog(doc, pr, onDone, first) {
+    var action = first ? "Generate Guide" : "Regenerate Guide";
     if (doc.querySelector(".gpt-overlay")) return;
     var port = connect();
     var overlay = el(doc, "div", "gpt-overlay");
@@ -657,7 +659,7 @@
     overlay.appendChild(dialog);
 
     var header = el(doc, "div", "gpt-dialog-header");
-    var title = el(doc, "h2", "gpt-dialog-title", "Regenerate Guide");
+    var title = el(doc, "h2", "gpt-dialog-title", action);
     title.id = "gpt-dialog-title";
     var close = el(doc, "button", "gpt-dialog-close", "\u00D7");
     close.type = "button";
@@ -670,9 +672,9 @@
     var warning = el(doc, "div", "gpt-dialog-warning");
     if (Icons) warning.appendChild(Icons.icon(doc, "alert"));
     warning.appendChild(el(doc, "p", null,
-      "Regenerating the Guide clones this pull request into a temporary folder and summarizes its changes " +
+      (first ? "Generating" : "Regenerating") + " the Guide clones this pull request into a temporary folder and summarizes its changes " +
       "with the agent CLI installed on your computer. The agent runs read-only, without shell access. " +
-      "To be safe, only regenerate Guides for repositories and pull requests you trust."));
+      "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and pull requests you trust."));
     body.appendChild(warning);
     body.appendChild(el(doc, "p", "gpt-dialog-text",
       "The new Guide for pull request #" + pr.number + " is posted as your comment (via gh CLI), and the Guide tab updates."));
@@ -699,7 +701,7 @@
     var footer = el(doc, "div", "gpt-dialog-footer");
     var secondary = el(doc, "button", "gpt-button", "Cancel");
     secondary.type = "button";
-    var primary = el(doc, "button", "gpt-button gpt-button-primary", "Regenerate Guide");
+    var primary = el(doc, "button", "gpt-button gpt-button-primary", action);
     primary.type = "button";
     footer.appendChild(secondary);
     footer.appendChild(primary);
@@ -735,7 +737,7 @@
       picker.setDisabled(!!state && state.status === "running");
       if (!state) {
         primary.disabled = !canStart();
-        primary.textContent = "Regenerate Guide";
+        primary.textContent = action;
         secondary.textContent = "Cancel";
         setStatus(null);
         return;
@@ -743,7 +745,7 @@
       if (state.status === "running") {
         if (state.tool) picker.set({ tool: state.tool, model: state.model, effort: state.effort });
         primary.disabled = true;
-        primary.textContent = "Regenerating\u2026";
+        primary.textContent = first ? "Generating\u2026" : "Regenerating\u2026";
         secondary.textContent = "Stop";
         var note = el(doc, "p", "gpt-status-note", "You can close this window: the agent keeps running, and the Guide updates when it is posted.");
         setStatus("running", state.message || "Working\u2026", note);
