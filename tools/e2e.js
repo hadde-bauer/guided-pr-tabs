@@ -15,6 +15,7 @@
    copy of the extension.
    Usage: [GPR_PROFILE=dir] node tools/e2e.js */
 const path = require("path");
+require("./legacy-env.js");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");

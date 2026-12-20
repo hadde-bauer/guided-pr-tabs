@@ -502,8 +502,9 @@
   /* The longest matching of equal items of a and b that keeps both orders
      (a longest common subsequence), as [index in a, index in b] pairs.
      Equal ends are matched directly (a re-indented file is one long run);
-     the table covers only the middle, and past MATCH_CELLS a greedy
-     in-order match stands in for it. */
+     the table covers only the middle. Past MATCH_CELLS equal items pair up
+     regardless of order (b's indexes may then go back): moved lines count
+     as matched. */
   var MATCH_CELLS = 4000000;
   function matchInOrder(a, b) {
     var pairs = [];
@@ -517,10 +518,16 @@
     var m = hiB - lo;
     if (n && m) {
       if ((n + 1) * (m + 1) > MATCH_CELLS) {
-        var y0 = lo;
+        // Too large for the table: equal items pair up in order of
+        // appearance, whatever moved (a moved line in a reformatted file
+        // of thousands of lines counts as reformatted).
+        var waiting = Object.create(null);
+        for (var h = lo; h < hiB; h++) (waiting[b[h]] = waiting[b[h]] || []).push(h);
         for (var g = lo; g < hiA; g++) {
-          for (var h = y0; h < hiB; h++) { if (a[g] === b[h]) { pairs.push([g, h]); y0 = h + 1; break; } }
+          var queue = waiting[a[g]];
+          if (queue && queue.length) pairs.push([g, queue.shift()]);
         }
+        pairs.sort(function (p, q) { return p[0] - q[0]; });
       } else {
         var table = [];
         for (var x = 0; x <= n; x++) table.push(new Int32Array(m + 1));

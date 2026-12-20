@@ -99,6 +99,14 @@
     document.querySelectorAll(".gpr-tab-item, .gpr-tab").forEach(function (tab) { tab.remove(); });
   }
 
+  /* What a build from before the rename (gpt-) left on an open page when
+     the extension was updated: its tabs, placeholders and view. */
+  function removeLegacy() {
+    document.querySelectorAll(".gpt-tab-item, .gpt-tab, .gpt-placeholder, .gpt-view").forEach(function (node) { node.remove(); });
+    document.querySelectorAll(".gpt-source-hidden").forEach(function (node) { node.classList.remove("gpt-source-hidden"); });
+    document.documentElement.classList.remove("gpt-view-open");
+  }
+
   function markSelection() {
     var navEl = nav();
     if (navEl && state.active) state.platform.select(navEl, navEl.querySelector('[data-gpr="' + state.active + '"]'));
@@ -288,14 +296,16 @@
     try { meta = await loadMeta(pr); } catch (e) { return; }
     if (pr.page === "conversation") {
       // The page shows comments the loaded data may lack (just posted, or
-      // rendered late): when it shows one the data lacks, reload the
-      // comments JSON. Only DOM changes trigger this, so it cannot loop.
+      // rendered late) or no longer has one it had (deleted): then reload
+      // the comments JSON. Only DOM changes trigger this, so it cannot loop.
       var ids = state.platform.liveCommentIds(document);
       var sig = ids.join(",");
       var known = {};
       meta.posts.forEach(function (post) { known[post.id] = true; });
-      var unknown = ids.some(function (id) { return !known[id]; });
-      if (state.liveSig !== null && sig !== state.liveSig && unknown) {
+      var before = state.liveSig ? state.liveSig.split(",") : [];
+      var changed = ids.some(function (id) { return !known[id]; }) ||
+        before.some(function (id) { return known[id] && ids.indexOf(id) === -1; });
+      if (state.liveSig !== null && sig !== state.liveSig && changed) {
         state.commentsPromise = null;
         state.metaPromise = null;
         state.liveSig = sig;
@@ -316,7 +326,11 @@
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
     }
 
-    var hashed = /^#gpr-([\w-]+)$/.exec(location.hash);
+    // #gpt-…: links from before the rename.
+    var hashed = /^#gp[rt]-([\w-]+)$/.exec(location.hash);
+    if (hashed && /^#gpt-/.test(location.hash) && Tabs.get(hashed[1])) {
+      history.replaceState(history.state, "", location.pathname + location.search + "#gpr-" + hashed[1]);
+    }
     var wanted = hashed && Tabs.get(hashed[1]) ? hashed[1] : null;
     if (wanted && state.active !== wanted) {
       activate(wanted, false);
@@ -362,6 +376,7 @@
       return;
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
+  removeLegacy();
   window.addEventListener("popstate", schedule);
   window.addEventListener("hashchange", schedule);
   document.addEventListener("turbo:load", schedule);

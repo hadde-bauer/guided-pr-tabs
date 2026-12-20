@@ -69,6 +69,21 @@ test("tab nav is the PR navigation, never the comment editor tabs", () => {
   assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/files")).page, "files");
 });
 
+test("the GitHub adapter claims github.com PRs only", () => {
+  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7")).project, "o/r");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://git.example.com/o/r/pull/7")), null);
+  assert.equal(w.GuidedPRExt.platformFor(new URL("https://git.example.com/o/r/pull/7")), null);
+});
+
+test("a layout saved before the rename (gpt:diff-layout) still counts", () => {
+  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
+  w.localStorage.setItem("gpt:diff-layout", "split");
+  const view = twoHunkView(w, [{ file: "src/a.ts", start: 3, end: 5 }]);
+  assert.ok(view.classList.contains("gpr-layout-split"));
+  w.localStorage.removeItem("gpt:diff-layout");
+});
+
 test("parses a unified diff with line numbers, hunks and file status", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
   const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);

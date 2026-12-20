@@ -8,6 +8,7 @@
    header trimmed to what the extension reads. The extension is not loaded.
    Usage: GPR_PROFILE=<signed-in profile> node tools/capture-fixtures.js */
 const path = require("path");
+require("./legacy-env.js");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");

@@ -64,8 +64,10 @@
             })
             .then(function (items) { comments = (items || []).map(platform.reviewComment); }, function () {})
             .then(function () {
-              // Only cards with threads need to render again.
-              if (comments.length) changed(comments.map(function (c) { return c.path; }));
+              // Only cards with threads need to render again; all of them
+              // without the helper (an open form becomes a note).
+              if (model.helper === false) changed(null);
+              else if (comments.length) changed(comments.map(function (c) { return c.path; }));
               return model;
             });
         }

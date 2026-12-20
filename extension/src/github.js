@@ -7,6 +7,7 @@
   var Ext = root.GuidedPRExt;
 
   function parsePrUrl(location) {
+    if (location.hostname && location.hostname !== "github.com") return null;
     var match = (location.pathname || "").match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/(files|changes|commits|checks))?/);
     if (!match) return null;
     return {
@@ -151,31 +152,39 @@
     return urls;
   }
 
-  /* The PR diff, parsed. First the same-origin compare diff (needs no
-     extra permission, works for private repos with the user's session),
-     then /pull/N.diff through the background script. */
+  /* The PR diff, parsed. First the same-origin compare diff (fetched with
+     the page's session, so it works for private repos), then /pull/N.diff,
+     which redirects to another host: through the background script. */
   function fetchDiff(pr, refs) {
     var attempts = diffUrls(pr, refs).map(function (url) {
-      return { source: "compare", load: function () { return Ext.fetchText(url); } };
+      return { source: "compare", load: function () { return fetchSameOrigin(url); } };
     });
     attempts.push({ source: "pull-diff", load: function () { return Ext.fetchText(pr.base + ".diff"); } });
     var errors = [];
     function next(i) {
       if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+      var skip = function (why) { errors.push(attempts[i].source + ": " + why); return next(i + 1); };
       return attempts[i].load().then(function (textValue) {
         // An empty compare (a merged PR's head is already in its base
-        // branch) is a failure too: the next source has the real diff.
-        if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
-        var files = Core.parseUnifiedDiff(textValue);
+        // branch) does not count: the next source has the real diff.
+        if (!/^diff --git /.test(textValue || "")) return skip(textValue && textValue.trim() ? "not a diff" : "empty diff");
+        var files;
+        try { files = Core.parseUnifiedDiff(textValue); } catch (e) { return skip(e.message); }
         files.source = attempts[i].source;
         // Anchors let Guide links name their file exactly.
         return Core.anchorFiles(files);
-      }).catch(function (error) {
-        errors.push(attempts[i].source + ": " + error.message);
-        return next(i + 1);
-      });
+      }, function (error) { return skip(error.message); });
     }
     return next(0);
+  }
+
+  /* From the content script itself, with the page's own session (also in
+     a container or private window, which the background script lacks). */
+  function fetchSameOrigin(url) {
+    return fetch(new URL(url, root.location.origin).href, { credentials: "include" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
   }
 
   /* Comment ids the live page shows (all layouts use issuecomment-N), to

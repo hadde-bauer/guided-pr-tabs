@@ -176,6 +176,15 @@ for (const layout of Object.keys(LAYOUTS)) {
   });
 }
 
+test("a link from before the rename (#gpt-guide) opens the Guide and becomes #gpr-guide", async () => {
+  const { w, doc } = load("overview");
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
+  w.history.pushState(null, "", w.location.pathname + "#gpt-guide");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(w.location.hash, "#gpr-guide");
+});
+
 test("a #gpr-guide link opens the Guide on load, and Back closes it again", async () => {
   const { w, doc } = load("overview");
   await until(() => doc.querySelector('[data-gpr="guide"]'));

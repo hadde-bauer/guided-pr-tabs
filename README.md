@@ -249,7 +249,7 @@ Content scripts load in manifest order; each module is a global
   neither).
 - `native/guided-pr-agent.js` runs the agents; `native/platforms/github.js`
   does everything with `gh` (read the PR, clone, post, review comments).
-  A `glab` module beside it serves GitLab.
+  A `glab` module beside it will serve GitLab.
 
 Two agent skills in `.agents/skills/` maintain PR content:
 

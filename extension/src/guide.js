@@ -62,7 +62,7 @@
   }
 
   function readLayout() {
-    try { return root.localStorage.getItem(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
+    try { return stored(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
   }
 
   /* ---------- rows ---------- */
@@ -692,7 +692,13 @@
   }
 
   function readReviewed(key) {
-    try { return root.localStorage.getItem(key) === "1"; } catch (e) { return false; }
+    try { return stored(key) === "1"; } catch (e) { return false; }
+  }
+
+  /* A saved value; before the rename its key started with "gpt:". */
+  function stored(key) {
+    var value = root.localStorage.getItem(key);
+    return value !== null ? value : root.localStorage.getItem(key.replace(/^gpr:/, "gpt:"));
   }
 
   function writeReviewed(key, on) {
@@ -1016,8 +1022,9 @@
     var key = (ctx.refs.baseSha || "") + ".." + (ctx.refs.headSha || "");
     if (ctx.cache.diffKey !== key || !ctx.cache.diff) {
       ctx.cache.diffKey = key;
-      ctx.cache.diff = ctx.platform.fetchDiff(ctx.pr, ctx.refs);
-      ctx.cache.diff.catch(function () { ctx.cache.diff = null; });
+      var loading = ctx.platform.fetchDiff(ctx.pr, ctx.refs);
+      ctx.cache.diff = loading;
+      loading.catch(function () { if (ctx.cache.diff === loading) ctx.cache.diff = null; });
     }
     return ctx.cache.diff;
   }
