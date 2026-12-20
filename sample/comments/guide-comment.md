@@ -1,4 +1,4 @@
-<!-- Copy this into a test PR description or comment.
+<!-- Copy this into a test PR comment.
      Replace <FILES_URL> with the PR's Files-changed URL and <HEAD_SHA>
      with the PR head commit. Line ranges refer to sample/app as of main;
      adjust them to the test branch's diff when you create the test PR.

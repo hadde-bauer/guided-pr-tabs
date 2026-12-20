@@ -19,7 +19,7 @@ feature by feature.
 | Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ✅ |
 | Every page layout (GitHub: logged out, React, Overview preview; GitLab: signed in and out, the sticky tab bar, Rapid Diffs and the older Changes view) | ✅ | ⚠️ |
 | Links that open a tab (`#guide`, `#assets`; older `#gpr-guide` links still work), Back/Forward, reload | ✅ | ✅ |
-| Every post on its own: `#guide-<comment number>` (`#guide-description`), a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ⚠️ |
+| Every post on its own: `#guide-<comment number>`, a version menu in the tab, a notice on older versions; placeholders open their own post | ✅ | ⚠️ |
 | Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ✅ |
 | Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ✅ |
 | Only trusted authors count (GitHub: author, owner, member, collaborator; GitLab: author, Developer and up); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ✅ |
@@ -83,7 +83,7 @@ feature by feature.
 ## How it works
 
 Pull request authors (or their agents) describe a change in ordinary,
-Markdown-first PR descriptions or comments:
+Markdown-first PR comments (never the PR description):
 
 - A **Guide** comment breaks the diff into semantic blocks — a short
   explanation per block, with links to the files and line ranges it
@@ -116,8 +116,8 @@ tab says why. Only posts
 whose GitHub badge is Author, Owner, Member, or Collaborator count,
 and the newest valid post wins per tab. Older posts stay readable: the
 tab's version menu switches between them, each placeholder's Open button
-opens its own post, and `#guide-<comment number>` (or `#assets-…`,
-`#guide-description`) links to one; `#guide` and `#assets` always mean the
+opens its own post, and `#guide-<comment number>` (or `#assets-…`)
+links to one; `#guide` and `#assets` always mean the
 newest. See
 [sample/comments](sample/comments) for copy-paste drafts and
 [sample](sample) for the test material this project develops against.
@@ -137,7 +137,7 @@ Developer access or more (the role badge on the comment).
 It works with all three of GitHub's pull request layouts: the classic
 pages (logged out), the React conversation and Files changed pages, and
 the newer **Overview** preview. Everything is read from the JSON
-GitHub's own pages load (`/pull/N/page_data/header`, `…/description` and
+GitHub's own pages load (`/pull/N/page_data/header` and
 `…/issue_comments`, which also work logged out and, with your session, for
 private repositories), never from the page's markup, so the layout only
 decides where the tabs and placeholders go.
@@ -201,8 +201,9 @@ repository; the last one is the default elsewhere. Brand icons:
 
 It needs `node`, an authenticated `gh` (`gh auth login`) for GitHub or
 `glab` for GitLab (`glab auth login --hostname <host>`, one login per
-GitLab host), and at least one agent CLI. The PR's description and code are untrusted input to the
-agent, so each CLI runs as isolated as it allows (checked with a probe
+GitLab host), and at least one agent CLI. The agent gets the PR's title
+and diff, nothing else: no description, no comments, no earlier Guide.
+The title and the code are untrusted input to the agent, so each CLI runs as isolated as it allows (checked with a probe
 that asks the agent to read outside the checkout, run a command and write
 a file):
 
@@ -225,8 +226,7 @@ On GitLab the helper names a project with its host
 `GITLAB_HOST` set to it. It clones over HTTPS (plain HTTP only for
 loopback hosts such as the local test instance) with `glab auth
 git-credential`, fetches `refs/merge-requests/<n>/head`, reads the MR,
-its raw diff, its notes and the project's members (for trust) through
-`glab api`, and posts the Guide as a note. A line comment becomes a
+and its raw diff through `glab api`, and posts the Guide as a note. A line comment becomes a
 discussion with a position at the MR's current diff refs (both line
 numbers for an unchanged line, from the MR's diff); a reply goes into the
 discussion of the note replied to. Threads whose position is at older diff
@@ -234,13 +234,11 @@ refs are outdated, as on GitLab's own pages, and show under no line. It
 needs a current GitLab: the raw diff comes from
 `merge_requests/:iid/raw_diffs`, which older self-managed versions lack.
 
-It still reads the PR's text, so a malicious PR could steer what the Guide
+It still reads the PR's title and code, so a malicious PR could steer what the Guide
 says (and with muse, quote files from `/tmp` or `/etc`). Regenerate Guides
 only for repositories and pull requests you trust (the dialog says so too).
 
-The previous Guide it hands the agent
-is only ever one written by the PR author or a repository owner, member
-or collaborator. The launcher keeps the `PATH` of the shell you ran it
+The launcher keeps the `PATH` of the shell you ran it
 from, so rerun it after installing a new CLI or moving the repository,
 then reload the add-on. If a run fails, the dialog shows the agent's
 output and the temporary folder with the prompt and diff it was given.
@@ -252,7 +250,7 @@ npm test                 # parsers, the content script on captured pages of ever
 npm run lint             # syntax + manifest check
 sh tools/package.sh      # build dist/guided-pr-tabs.xpi
 sh tools/icons.sh        # render the PNG icons from extension/icons/logo.svg
-GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
+GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #4–#12, in all three layouts
 GPR_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
 node tools/capture-gitlab-fixtures.js            # refresh test/fixtures/gitlab-* from the local GitLab
 tools/gitlab-local/gitlab.sh up                  # the local GitLab (see tools/gitlab-local/README.md)

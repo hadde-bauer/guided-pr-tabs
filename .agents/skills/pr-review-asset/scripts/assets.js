@@ -218,10 +218,11 @@ function review(pr, args) {
   return { platform: "github", url: info.url, info, target: null };
 }
 
-/* The newest post under "## <heading>" the extension would show: in the
-   description or a comment by the PR author or a repository owner,
-   member or collaborator (GitLab: the MR author or a member with
-   Developer access or more). { author, at, body } or null. */
+/* The newest post under "## <heading>" the extension would show: a
+   comment by the PR author or a repository owner, member or
+   collaborator (GitLab: a note by the MR author or a member with
+   Developer access or more; never the description). { author, at, body }
+   or null. */
 function previousPost(pr, heading, args) {
   const re = new RegExp("(^|\\n)## " + heading + "[ \\t]*(\\r?\\n|$)");
   let posts;
@@ -235,15 +236,14 @@ function previousPost(pr, heading, args) {
       for (const m of lines(glab(["api", "--paginate", "--output", "ndjson", project + "/members/all?per_page=100"], target.env))) levels[m.username] = m.access_level;
     } catch (e) { levels = {}; }
     const author = info.author && info.author.username;
-    posts = [{ author, at: "description", body: info.description || "" }]
-      .concat(notes.filter((n) => !n.system && n.type !== "DiffNote").map((n) => ({ author: n.author && n.author.username, at: n.created_at, body: n.body || "" })))
+    posts = notes.filter((n) => !n.system && n.type !== "DiffNote")
+      .map((n) => ({ author: n.author && n.author.username, at: n.created_at, body: n.body || "" }))
       .filter((p) => p.author === author || (levels[p.author] || 0) >= 30);
   } else {
-    const info = JSON.parse(gh(["pr", "view", ...(pr ? [pr] : []), "--json", "author,body,comments"]));
+    const info = JSON.parse(gh(["pr", "view", ...(pr ? [pr] : []), "--json", "author,comments"]));
     const author = info.author && info.author.login;
-    posts = [{ author, at: "description", body: info.body || "" }]
-      .concat((info.comments || []).filter((c) => (c.author && c.author.login) === author || /^(OWNER|MEMBER|COLLABORATOR)$/.test(c.authorAssociation))
-        .map((c) => ({ author: c.author && c.author.login, at: c.createdAt, body: c.body || "" })));
+    posts = (info.comments || []).filter((c) => (c.author && c.author.login) === author || /^(OWNER|MEMBER|COLLABORATOR)$/.test(c.authorAssociation))
+      .map((c) => ({ author: c.author && c.author.login, at: c.createdAt, body: c.body || "" }));
   }
   posts = posts.filter((p) => re.test(p.body));
   return posts.length ? posts[posts.length - 1] : null;

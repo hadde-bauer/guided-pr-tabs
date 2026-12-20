@@ -15,7 +15,7 @@
     platform: null,   // the page's adapter
     ctx: null,        // { pr, posts, refs }
     // Caches for the current PR (see resetMeta):
-    prPromise: null,       // the PR's author, refs and description (platform.fetchPr)
+    prPromise: null,       // the PR's author and refs (platform.fetchPr)
     commentsPromise: null, // its comments JSON
     metaPromise: null,     // { posts, refs } from both
     metaDelay: 0,          // backoff after a failed load, ms
@@ -253,7 +253,8 @@
     if (document.getElementById("gpr-ph-" + post.id)) return;
     var kinds = Tabs.list().filter(function (tab) { return post[tab.id] && post[tab.id].present; });
     if (!kinds.length) return;
-    var container = state.platform.liveContainer(document, post);
+    // The comment on the page (issuecomment-N, note_N).
+    var container = document.getElementById(post.id);
     if (!container || !container.parentElement) return;
     var holder = document.createElement("div");
     holder.className = "gpr-placeholder";

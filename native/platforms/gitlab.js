@@ -15,8 +15,6 @@ const { diffFiles, unquotePath } = require(path.join(__dirname, "..", "..", ".ag
 
 const HOST_RE = /^(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(?::\d{1,5})?$/;
 const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
-// Developer access and up counts, as in the extension (gitlab.js).
-const TRUSTED_ACCESS = 30;
 
 /* "host/group/…/project" -> { host, path }, or null. */
 function split(project) {
@@ -76,33 +74,19 @@ function mrUrl(project, number) {
 }
 function filesUrl(project, number) { return mrUrl(project, number) + "/diffs"; }
 
-/* Notes as { body, trusted }: no system notes, none on diff lines;
-   trusted when written by the MR author or a member with Developer
-   access or more (members/all: inherited membership included). */
-function comments(notes, author, levels) {
-  return notes.filter((n) => n && !n.system && n.type !== "DiffNote").map((n) => {
-    const login = (n.author && n.author.username) || "";
-    return { body: n.body || "", trusted: (!!author && login === author) || (levels[login] || 0) >= TRUSTED_ACCESS };
-  });
-}
-
+/* What the agent gets: the title and the diff (see platforms/github.js). */
 async function readPr(run, glab, project, number) {
-  const [view, diff, notesOut, membersOut] = await Promise.all([
+  const [view, diff] = await Promise.all([
     api(run, glab, project, "/merge_requests/" + number),
     api(run, glab, project, "/merge_requests/" + number + "/raw_diffs", [], { timeout: 5 * 60 * 1000 }),
-    api(run, glab, project, "/merge_requests/" + number + "/notes?per_page=100&sort=asc&order_by=created_at", ["--paginate", "--output", "ndjson"]),
-    api(run, glab, project, "/members/all?per_page=100", ["--paginate", "--output", "ndjson"]).catch(() => ""),
   ]);
   const mr = JSON.parse(view);
-  const author = mr.author && mr.author.username;
-  const levels = {};
-  ndjson(membersOut).forEach((m) => { if (m && m.username) levels[m.username] = m.access_level || 0; });
   return {
-    title: mr.title, body: mr.description || "", url: mr.web_url, headSha: (mr.diff_refs && mr.diff_refs.head_sha) || mr.sha,
+    title: mr.title, url: mr.web_url, headSha: (mr.diff_refs && mr.diff_refs.head_sha) || mr.sha,
     // GitLab's own address for its pages (external_url), as the skill
     // writes the Guide's links.
     filesUrl: /^https?:\/\/[^/]+\/.+\/-\/merge_requests\/\d+$/.test(mr.web_url || "") ? mr.web_url + "/diffs" : null,
-    diff, comments: comments(ndjson(notesOut), author, levels),
+    diff,
   };
 }
 
@@ -233,7 +217,7 @@ function error(e) {
 
 module.exports = {
   id: "gitlab", label: "GitLab", cli: "glab", terms: { pr: "merge request", ref: "!" },
-  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, comments, linePosition,
+  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, linePosition,
   split, origin,
   tokenEnv: /^(GITLAB|GLAB)_.*TOKEN$|^GITLAB_TOKEN$|^GLAB_|^CI_JOB_TOKEN$|^CI_JOB_JWT/i,
 };

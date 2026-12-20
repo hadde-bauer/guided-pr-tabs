@@ -143,15 +143,6 @@ function stripAgentConfig(dir) {
   return removed;
 }
 
-/* The latest Guide in the description or in a comment the platform marks
-   trusted (the PR author's, or a repository owner's, member's or
-   collaborator's). Others' text never reaches the agent. */
-function previousGuide(body, comments) {
-  const trusted = comments.filter((c) => c.trusted).map((c) => c.body);
-  const guides = [body || ""].concat(trusted).filter((b) => /^## Guide\s*$/m.test(b));
-  return guides.length ? guides[guides.length - 1] : "";
-}
-
 /* ---------- native messaging ---------- */
 
 function send(message) {
@@ -329,7 +320,6 @@ async function regenerate(message) {
   const info = await reading;
   const diff = info.diff;
   if (!diff.trim()) throw new Error("The " + terms.pr + " has no changes.");
-  const previous = previousGuide(info.body, info.comments);
   stripAgentConfig(checkout);
 
   const dir = path.join(checkout, ".guided-pr");
@@ -341,10 +331,8 @@ async function regenerate(message) {
   const inline = annotated.length <= INLINE_DIFF_LIMIT;
   const prompt = guidePrompt({
     number, repo, title: info.title, url: info.url, headSha: info.headSha, filesUrl,
-    body: (info.body || "(no description)").replace(/^ {0,3}<details\b[\s\S]*?<\/details>[^\n]*$/gim, "").trim(),
     diffNote: inline ? "It is also included below." : "It is too large to include here: read it from the file.",
     diffInline: inline ? "```diff\n" + annotated + "```" : "",
-    previousGuide: previous ? "~~~\n" + previous.trim() + "\n~~~" : "There is no previous Guide.",
   });
 
   const running = "Running " + tool.label + " (" + (message.label || model) + ", " + effort + " effort)…";
@@ -605,4 +593,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };

@@ -327,19 +327,18 @@
   }
 
   /* A post's short name in URLs (#guide-<name>): its comment's number
-     (issuecomment-123, note_123: "123"), or "description". */
+     (issuecomment-123, note_123: "123"). */
   function postSlug(post) {
-    if (post.isDescription) return "description";
     var match = /(\d+)$/.exec(String(post.id || ""));
     return match ? match[1] : String(post.id || "");
   }
 
   /* A tab's URL hash: #guide is the latest valid post, #guide-123 the one
-     in comment 123, #guide-description the one in the description.
+     in comment 123.
      Returns { tab, version } or null; whether tab names a tab is for the
      caller to check. */
   function parseTabHash(hash) {
-    var match = /^#([a-z]+)(?:-(\d+|description))?$/.exec(String(hash || ""));
+    var match = /^#([a-z]+)(?:-(\d+))?$/.exec(String(hash || ""));
     return match ? { tab: match[1], version: match[2] || null } : null;
   }
 

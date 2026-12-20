@@ -13,7 +13,6 @@ const FIXTURES = path.join(__dirname, "fixtures");
 const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), "utf8");
 const COMMENTS = JSON.parse(fixture("issue-comments-pr9.json"));
 const HEADER = JSON.parse(fixture("header-pr9.json"));
-const DESCRIPTION = JSON.parse(fixture("description-pr9.json"));
 const PR = "https://github.com/hadde-bauer/guided-pr-tabs/pull/9";
 
 // PR 9's Guide links "checkout.css · lines 20–30".
@@ -61,12 +60,11 @@ function load(layout, options) {
       json: async () => JSON.parse(body),
       headers: { get: () => type },
     });
-    const data = /\/pull\/9\/page_data\/(header|description|issue_comments)$/.exec(url.pathname);
+    const data = /\/pull\/9\/page_data\/(header|issue_comments)$/.exec(url.pathname);
     if (data) {
       if (options && options.fails === data[1]) return { ok: false, status: 503, text: async () => "", json: async () => null };
       assert.equal(init.headers["X-Requested-With"], "XMLHttpRequest");
       const body = data[1] === "header" ? HEADER
-        : data[1] === "description" ? (options && options.description) || DESCRIPTION
         : options && options.comments ? options.comments() : COMMENTS;
       return text(JSON.stringify(body), "application/json");
     }
@@ -207,28 +205,26 @@ test("comments data: hidden comments are skipped, the PR author is trusted", () 
     Object.assign({}, COMMENTS[0], { id: "2", authorLogin: "stranger", authorAssociation: "NONE", createdAt: "2030-01-01T00:00:00Z" }),
     Object.assign({}, COMMENTS[0], { id: "3", authorLogin: "hadde-bauer", authorAssociation: "CONTRIBUTOR", createdAt: "2029-01-01T00:00:00Z" }),
   ]);
-  const posts = w.GuidedPRGitHub.collectPosts(w.GuidedPRGitHub.prData(HEADER, DESCRIPTION), items);
-  assert.deepEqual(Array.from(posts, (p) => p.id), ["pr-description", "issuecomment-7876638099", "issuecomment-3", "issuecomment-2"]);
-  assert.equal(posts[0].isDescription, true);
-  assert.equal(posts[0].author, "hadde-bauer");
-  assert.deepEqual(Array.from(posts, (p) => p.trusted), [true, true, true, false]);
+  const posts = w.GuidedPRGitHub.collectPosts(w.GuidedPRGitHub.prData(HEADER), items);
+  assert.deepEqual(Array.from(posts, (p) => p.id), ["issuecomment-7876638099", "issuecomment-3", "issuecomment-2"]);
+  assert.deepEqual(Array.from(posts, (p) => p.order), [0, 1, 2]);
+  assert.deepEqual(Array.from(posts, (p) => p.trusted), [true, true, false]);
   // A stranger's newer Guide does not replace the trusted one.
   assert.equal(w.GuidedPRCore.selectVersion(posts, "guide").active.id, "issuecomment-3");
-  assert.deepEqual(JSON.parse(JSON.stringify(w.GuidedPRGitHub.prData(HEADER, DESCRIPTION).refs)), {
+  assert.deepEqual(JSON.parse(JSON.stringify(w.GuidedPRGitHub.prData(HEADER).refs)), {
     baseBranch: "main", baseSha: "f9da306c4d72d55e78edecc2780971caf1c1a213", headSha: "36a68291b30551e91db6e5117c2070f6bdccffe5" });
-  assert.throws(() => w.GuidedPRGitHub.prData({}, DESCRIPTION), /unexpected PR data/);
+  assert.throws(() => w.GuidedPRGitHub.prData({}), /unexpected PR data/);
 });
 
 for (const layout of ["overview", "loggedout"]) {
-  test(layout + ": a Guide in the PR description gets a tab and a placeholder at the description", async () => {
-    const body = "## Guide\n\n#### Confirm button\n\nx\n\n- [checkout.css · lines 20–30](" + PR + "/files)\n";
-    const { doc } = load(layout, { description: { body, editInformation: { lastEditedAt: null } }, comments: () => [] });
+  test(layout + ": the PR description is no post: not even fetched, no placeholder at it", async () => {
+    const { doc, calls } = load(layout, { comments: () => [] });
     const tab = await until(() => doc.querySelector('[data-gpr="guide"]'));
-    assert.equal(tab.querySelector(".gpr-counter").textContent, "1");
-    if (layout === "loggedout") {
-      const holder = await until(() => doc.querySelector("#gpr-ph-pr-description"));
-      assert.equal(holder.nextElementSibling.id, "pullrequest-5929629662");
-    }
+    await until(() => calls.some((p) => p.endsWith("/page_data/issue_comments")));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(tab.querySelector(".gpr-counter").textContent, "0");
+    assert.equal(doc.querySelectorAll(".gpr-placeholder").length, 0);
+    assert.ok(!calls.some((p) => p.endsWith("/page_data/description")));
   });
 }
 
@@ -236,7 +232,7 @@ test("a PR without posts: both tabs counting 0, empty states with a way to get o
   const listeners = [];
   const port = { postMessage() {}, onMessage: { addListener: (fn) => listeners.push(fn) }, disconnect() {} };
   const broken = Object.assign({}, COMMENTS[0], { id: "5", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
-  const { w, doc } = load("overview", { port, comments: () => [broken], description: { body: "Just a PR.", editInformation: {} } });
+  const { w, doc } = load("overview", { port, comments: () => [broken] });
   const tabs = await until(() => doc.querySelectorAll(".gpr-tab").length === 2 && doc.querySelectorAll(".gpr-tab"));
   assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
   assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpr-counter").textContent), ["0", "0"]);

@@ -28,7 +28,8 @@ the implementation starts.
 1. Branch from `main` and change something in each `app/` file —
    for example change the fee in `pricing.ts`, the trip cadence in
    `history.ts`, and the button text in `checkout.html`.
-2. Open the PR with the Guide draft in the description.
+2. Open the PR, then post the Guide draft as a comment (the
+   description never counts).
 3. Upload the `assets/` files into a PR comment and post the Assets
    draft with the real upload URLs.
 4. Post a second, changed Guide comment to exercise

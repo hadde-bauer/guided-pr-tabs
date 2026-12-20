@@ -71,32 +71,15 @@ test("the agent gets no GitLab tokens", () => {
   }
 });
 
-test("readPr: the MR, its raw diff and its trusted notes, through glab api on the project's host", async () => {
+test("readPr: the MR's title and raw diff (no description, no notes), through glab api on the project's host", async () => {
   const { run, calls } = fakeRun({
     "GET merge_requests/3$": JSON.stringify({ title: "T", description: "D", web_url: MR_URL, sha: "b".repeat(40),
       diff_refs: { head_sha: HEAD }, author: { username: "author" } }),
     "GET merge_requests/3/raw_diffs$": DIFF,
-    "GET merge_requests/3/notes": nd([
-      { body: "by the author", author: { username: "author" } },
-      { body: "by a developer", author: { username: "dev" } },
-      { body: "by a reporter", author: { username: "rep" } },
-      { body: "by a stranger", author: { username: "x" } },
-      { body: "changed the description", system: true, author: { username: "author" } },
-      { body: "on a line", type: "DiffNote", author: { username: "author" } },
-    ]),
-    "GET members/all": nd([{ username: "dev", access_level: 30 }, { username: "rep", access_level: 20 }]),
   });
   const pr = await gitlab.readPr(run, "glab", PROJECT, "3");
-  assert.equal(pr.title, "T");
-  assert.equal(pr.body, "D");
-  assert.equal(pr.url, MR_URL);
-  assert.equal(pr.filesUrl, MR_URL + "/diffs");
-  assert.equal(pr.headSha, HEAD);
-  assert.equal(pr.diff, DIFF);
-  assert.deepEqual(pr.comments, [
-    { body: "by the author", trusted: true }, { body: "by a developer", trusted: true },
-    { body: "by a reporter", trusted: false }, { body: "by a stranger", trusted: false },
-  ]);
+  assert.deepEqual(pr, { title: "T", url: MR_URL, headSha: HEAD, filesUrl: MR_URL + "/diffs", diff: DIFF });
+  assert.equal(calls.length, 2);
   for (const call of calls) {
     assert.equal(call.args[0], "api");
     assert.equal(call.env.GITLAB_HOST, "127.0.0.1:8929");
@@ -104,15 +87,12 @@ test("readPr: the MR, its raw diff and its trusted notes, through glab api on th
   }
 });
 
-test("readPr: without the members list only the author is trusted", async () => {
+test("readPr: the head falls back to the MR's sha", async () => {
   const { run } = fakeRun({
     "GET merge_requests/3$": JSON.stringify({ web_url: MR_URL, sha: HEAD, author: { username: "author" } }),
     "GET raw_diffs": DIFF,
-    "GET notes": nd([{ body: "a", author: { username: "author" } }, { body: "b", author: { username: "dev" } }]),
   });
-  const pr = await gitlab.readPr(run, "glab", PROJECT, "3");
-  assert.deepEqual(pr.comments.map((c) => c.trusted), [true, false]);
-  assert.equal(pr.headSha, HEAD);
+  assert.equal((await gitlab.readPr(run, "glab", PROJECT, "3")).headSha, HEAD);
 });
 
 test("postComment posts the file as a note and answers its URL", async () => {

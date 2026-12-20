@@ -163,8 +163,7 @@ test("assets viewer sandboxes HTML and gates external media", () => {
 test("diff comes from the same-origin compare endpoint, built from the PR's data", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
   const { refs } = w.GuidedPRGitHub.prData({ pullRequest: { baseBranch: "release/1.x",
-    baseSha: "1111111111111111111111111111111111111111", headSha: "2222222222222222222222222222222222222222" } },
-  { body: "" });
+    baseSha: "1111111111111111111111111111111111111111", headSha: "2222222222222222222222222222222222222222" } });
   const pr = w.GuidedPRGitHub.parsePrUrl(w.location);
   assert.deepEqual(Array.from(w.GuidedPRGitHub.diffUrls(pr, refs)), [
     "/o/r/compare/release/1.x...2222222222222222222222222222222222222222.diff",

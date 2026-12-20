@@ -34,8 +34,7 @@
      GitHub serves three PR layouts: the classic timeline (logged out),
      the React conversation page, and the React "Overview" preview. Their
      markup differs, so nothing is read from it: everything comes from the
-     JSON GitHub's own pages load (page_data/header, description and
-     issue_comments: all layouts, also logged out, private repositories with
+     JSON GitHub's own pages load (page_data/header and issue_comments: all layouts, also logged out, private repositories with
      the user's session). */
 
   /* A post from GitHub's JSON: its fields, and its Guide and Assets read
@@ -68,24 +67,19 @@
     });
   }
 
-  /* The PR: author, refs and description, from page_data/header and
-     page_data/description. */
-  function prData(header, description) {
+  /* The PR: author and refs, from page_data/header. */
+  function prData(header) {
     var pr = header && header.pullRequest;
-    if (!pr || !description || typeof description.body !== "string") throw new Error("unexpected PR data");
+    if (!pr) throw new Error("unexpected PR data");
     var author = pr.author || {};
-    var edit = description.editInformation;
     return {
       author: author.login || null,
       association: author.authorAssociation || null,
       refs: { baseBranch: pr.baseBranch || null, baseSha: pr.baseSha || null, headSha: pr.headSha || null },
-      description: description.body,
-      descriptionUpdatedAt: (edit && edit.lastEditedAt) || null,
     };
   }
   function fetchPr(pr) {
-    return Promise.all([fetchPageData(pr, "header"), fetchPageData(pr, "description")])
-      .then(function (results) { return prData(results[0], results[1]); });
+    return fetchPageData(pr, "header").then(prData);
   }
 
   function fetchComments(pr) {
@@ -96,28 +90,12 @@
   }
 
   /* All posts of a PR (info: prData; commentItems: the issue_comments
-     JSON, each with its Markdown "body"). The description comes first and is trusted (it is the PR
-     author's); comments keep timeline order. */
+     JSON, each with its Markdown "body"): the conversation comments in
+     timeline order. The description is no post. */
   function collectPosts(info, commentItems) {
-    var description = makePost({ id: "pr-description", isDescription: true, author: info.author,
-      association: info.association, trusted: true, updatedAt: info.descriptionUpdatedAt }, info.description);
     var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
-    var comments = commentPosts(commentItems, info.author).sort(function (a, b) { return time(a) - time(b); });
-    return [description].concat(comments).map(function (post, i) { post.order = i; return post; });
-  }
-
-  /* Where a post lives on the live conversation page, for placeholders:
-     comments by their timeline id (all layouts use issuecomment-N), the
-     description by its card (Overview) or its timeline item. */
-  function liveContainer(doc, post) {
-    if (!post.isDescription) return post.id ? doc.getElementById(post.id) : null;
-    var headings = doc.querySelectorAll("section h2");
-    for (var i = 0; i < headings.length; i++) {
-      if ((headings[i].textContent || "").trim() !== "Description") continue;
-      var section = headings[i].closest("section");
-      if (section && section.querySelector(".markdown-body")) return section;
-    }
-    return doc.querySelector('[id^="pullrequest-"]');
+    return commentPosts(commentItems, info.author).sort(function (a, b) { return time(a) - time(b); })
+      .map(function (post, i) { post.order = i; return post; });
   }
 
   /* Same-origin URLs for the PR's diff, best first. github.com serves
@@ -407,7 +385,6 @@
     reviewComment: reviewComment,
     findTabNav: findTabNav,
     contentMount: contentMount,
-    liveContainer: liveContainer,
     liveCommentIds: liveCommentIds,
     postIdOf: postIdOf,
     addTab: addTab,
