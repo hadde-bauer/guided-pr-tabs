@@ -17,74 +17,157 @@
     };
   }
 
-  function associationOf(container) {
-    if (!container) return null;
-    var nodes = container.querySelectorAll("span, a");
-    for (var i = 0; i < nodes.length; i++) {
-      var label = (nodes[i].textContent || "").trim();
-      if (Core.TRUSTED_ASSOCIATIONS.indexOf(label.toUpperCase()) !== -1 ||
-          ["CONTRIBUTOR", "FIRST-TIME CONTRIBUTOR"].indexOf(label.toUpperCase()) !== -1) {
-        return label;
-      }
-    }
-    return null;
+  /* Parsing is cached by the post's HTML: comments are reloaded whenever
+     the conversation changes. toBody makes the element only when the HTML
+     is new. */
+  var parseCache = new Map();
+  function parseCached(html, toBody) {
+    if (parseCache.has(html)) return parseCache.get(html);
+    var parsed = Core.parsePost(toBody());
+    if (parseCache.size > 200) parseCache.clear();
+    parseCache.set(html, parsed);
+    return parsed;
   }
 
-  function authorOf(container, doc) {
-    var el = container && container.querySelector('a[data-hovercard-type="user"], a.author, a[data-testid="avatar-link"]');
-    if (!el && doc) el = doc.querySelector('a[data-hovercard-type="user"]');
-    if (!el) return "";
-    var href = el.getAttribute("href") || "";
-    return (el.textContent || href.split("/").pop() || "").trim();
+  /* Who counts: an owner, member or collaborator, or the PR's author. */
+  function isTrustedPost(association, author, prAuthor) {
+    return Core.isTrusted(association) || (!!prAuthor && !!author && author === prAuthor);
   }
 
-  function containerOf(body) {
-    var el = body;
-    var fallback = null;
-    for (var depth = 0; depth < 24 && el; depth++) {
-      if (el.id && /^(issue|issuecomment)-/.test(el.id)) return el;
-      if (el.classList && (el.classList.contains("timeline-comment") || el.classList.contains("js-comment"))) return el;
-      if (!fallback && associationOf(el) &&
-          el.querySelectorAll(".comment-body").length === 1) {
-        fallback = el;
-      }
-      el = el.parentElement;
-    }
-    return fallback || body.parentElement;
-  }
+  /* ---------- the PR's data, independent of the page layout ----------
+     GitHub serves three PR layouts: the classic timeline (logged out),
+     the React conversation page, and the React "Overview" preview. Their
+     markup differs, so nothing is read from it: everything comes from the
+     JSON GitHub's own pages load (page_data/header, description and
+     issue_comments: all layouts, also logged out, private repositories with
+     the user's session). */
 
-  function extractPosts(doc) {
-    var bodies = doc.querySelectorAll(".comment-body");
-    var posts = [];
-    for (var i = 0; i < bodies.length; i++) {
-      var parsed = Core.parsePost(bodies[i]);
-      if (!parsed.guide && !parsed.assets) continue;
-      var container = containerOf(bodies[i]);
-      var association = associationOf(container);
-      var timeEl = container && container.querySelector("relative-time, time-ago, time");
-      posts.push({
-        id: (container && container.id) || "post-" + i,
-        order: i,
-        author: authorOf(container, doc),
-        association: association,
-        trusted: Core.isTrusted(association),
-        updatedAt: timeEl ? timeEl.getAttribute("datetime") : null,
-        body: bodies[i],
-        container: container,
-        guide: parsed.guide,
-        assets: parsed.assets,
+  /* GitHub's rendered HTML (from its JSON) as an element of doc, in a
+     <div>. DOMParser never runs scripts or loads resources; with
+     sanitize, anything active is dropped too, for HTML we display. */
+  function htmlBody(doc, html, sanitize) {
+    var root = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html").body.firstChild;
+    if (sanitize) {
+      root.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea, select, link, meta, base")
+        .forEach(function (node) { node.remove(); });
+      root.querySelectorAll("*").forEach(function (node) {
+        Array.prototype.slice.call(node.attributes).forEach(function (attr) {
+          // URL parsing ignores tabs, newlines and leading control
+          // characters ("java\tscript:"), so the check does too.
+          var url = attr.value.replace(/[\u0000-\u0020\u007f]+/g, "");
+          if (/^on/i.test(attr.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name) && /^(javascript|data|vbscript):/i.test(url))) {
+            node.removeAttribute(attr.name);
+          }
+        });
       });
     }
-    return posts;
+    return doc.importNode(root, true);
   }
 
-  function headSha(doc) {
-    var links = doc.querySelectorAll('a[href*="/commits/"]');
-    for (var i = 0; i < links.length; i++) {
-      var match = (links[i].getAttribute("href") || "").match(/\/commits\/([0-9a-f]{40})/);
-      if (match) return match[1];
+  function makePost(doc, fields, html) {
+    var parsed = parseCached(html || "", function () { return htmlBody(doc, html); });
+    return {
+      id: fields.id,
+      author: fields.author || "",
+      association: fields.association || null,
+      trusted: !!fields.trusted,
+      updatedAt: fields.updatedAt || null,
+      isDescription: !!fields.isDescription,
+      guide: parsed.guide,
+      assets: parsed.assets,
+    };
+  }
+
+  /* Comments from page_data/issue_comments, oldest first. The PR author is
+     trusted like on the timeline ("Author"), whatever their repo role. */
+  function commentPosts(doc, items, prAuthor) {
+    return (items || []).filter(function (item) { return item && !item.isHidden; })
+      .map(function (item) {
+        return makePost(doc, {
+          id: "issuecomment-" + item.id,
+          author: item.authorLogin,
+          association: item.authorAssociation,
+          trusted: isTrustedPost(item.authorAssociation, item.authorLogin, prAuthor),
+          updatedAt: item.createdAt,
+        }, item.bodyHtml);
+      });
+  }
+
+  function fetchPageData(pr, name) {
+    return fetch(pr.base + "/page_data/" + name, {
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+    }).then(function (res) {
+      if (!res.ok) throw new Error(name + ": HTTP " + res.status);
+      return res.json();
+    });
+  }
+
+  /* The PR: author, refs and description, from page_data/header and
+     page_data/description. */
+  function prData(header, description) {
+    var pr = header && header.pullRequest;
+    if (!pr || !description || typeof description.bodyHtml !== "string") throw new Error("unexpected PR data");
+    var author = pr.author || {};
+    var edit = description.editInformation;
+    return {
+      author: author.login || null,
+      association: author.authorAssociation || null,
+      refs: { baseBranch: pr.baseBranch || null, baseSha: pr.baseSha || null, headSha: pr.headSha || null },
+      descriptionHtml: description.bodyHtml,
+      descriptionUpdatedAt: (edit && edit.lastEditedAt) || null,
+    };
+  }
+  function fetchPr(pr) {
+    return Promise.all([fetchPageData(pr, "header"), fetchPageData(pr, "description")])
+      .then(function (results) { return prData(results[0], results[1]); });
+  }
+
+  function fetchIssueComments(pr) {
+    return fetchPageData(pr, "issue_comments").then(function (items) {
+      if (!Array.isArray(items)) throw new Error("unexpected comments data");
+      return items;
+    });
+  }
+
+  /* All posts of a PR (info: prData; commentItems: the issue_comments
+     JSON). The description comes first and is trusted (it is the PR
+     author's); comments keep timeline order. */
+  function collectPosts(doc, info, commentItems) {
+    var description = makePost(doc, { id: "pr-description", isDescription: true, author: info.author,
+      association: info.association, trusted: true, updatedAt: info.descriptionUpdatedAt }, info.descriptionHtml);
+    var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
+    var comments = commentPosts(doc, commentItems, info.author).sort(function (a, b) { return time(a) - time(b); });
+    return [description].concat(comments).map(function (post, i) { post.order = i; return post; });
+  }
+
+  /* Where a post lives on the live conversation page, for placeholders:
+     comments by their timeline id (all layouts use issuecomment-N), the
+     description by its card (Overview) or its timeline item. */
+  function liveContainer(doc, post) {
+    if (!post.isDescription) return post.id ? doc.getElementById(post.id) : null;
+    var headings = doc.querySelectorAll("section h2");
+    for (var i = 0; i < headings.length; i++) {
+      if ((headings[i].textContent || "").trim() !== "Description") continue;
+      var section = headings[i].closest("section");
+      if (section && section.querySelector(".markdown-body")) return section;
     }
-    return null;
+    return doc.querySelector('[id^="pullrequest-"]');
+  }
+
+  /* Same-origin URLs for the PR's diff, best first. github.com serves
+     /compare/<base>...<head>.diff itself (three dots: from the merge base,
+     like the PR), while /pull/N.diff redirects to another host that needs
+     extra permissions. */
+  function diffUrls(pr, refs) {
+    var compare = "/" + pr.owner + "/" + pr.repo + "/compare/";
+    var urls = [];
+    if (refs && refs.headSha) {
+      if (refs.baseBranch) urls.push(compare + encodeURI(refs.baseBranch) + "..." + refs.headSha + ".diff");
+      if (refs.baseSha) urls.push(compare + refs.baseSha + "..." + refs.headSha + ".diff");
+    }
+    return urls;
   }
 
   function findTabNav(doc) {
@@ -109,87 +192,166 @@
     return null;
   }
 
-  function rowKind(codeCell) {
-    if (!codeCell) return "context";
-    var cls = codeCell.className || "";
-    if (cls.indexOf("blob-code-addition") !== -1) return "addition";
-    if (cls.indexOf("blob-code-deletion") !== -1) return "deletion";
-    if (cls.indexOf("blob-code-hunk") !== -1) return "hunk";
-    return "context";
-  }
-
-  function findDiffFiles(doc) {
-    var files = [];
-    var seen = {};
-    var wrappers = doc.querySelectorAll("[data-path]");
-    for (var i = 0; i < wrappers.length; i++) {
-      var path = wrappers[i].getAttribute("data-path");
-      if (!path || path.indexOf("{{") !== -1 || seen[path]) continue;
-      var container = wrappers[i];
-      for (var depth = 0; depth < 8 && container && !container.querySelector("table.diff-table, table"); depth++) {
-        container = container.parentElement;
-      }
-      if (!container) continue;
-      var table = container.querySelector("table.diff-table, table");
-      if (!table) continue;
-      seen[path] = true;
-      var header = wrappers[i].querySelector(".file-header") || wrappers[i].closest(".file-header") || wrappers[i];
-      var rows = [];
-      var lastHunk = null;
-      var trs = table.querySelectorAll("tr");
-      for (var r = 0; r < trs.length; r++) {
-        var nums = trs[r].querySelectorAll("td[data-line-number]");
-        var code = trs[r].querySelector("td.blob-code");
-        var kind = rowKind(code);
-        if (!nums.length) {
-          if (kind === "hunk") lastHunk = trs[r];
-          continue;
-        }
-        var newCell = null;
-        var oldCell = null;
-        for (var c = 0; c < nums.length; c++) {
-          var cell = nums[c];
-          if ((cell.className || "").indexOf("js-blob-rnum") !== -1 || /R\d+$/.test(cell.id || "")) newCell = cell;
-          else oldCell = cell;
-        }
-        if (!newCell && nums.length) newCell = nums[nums.length - 1];
-        rows.push({
-          el: trs[r],
-          hunkEl: lastHunk,
-          file: path,
-          newLine: newCell ? parseInt(newCell.getAttribute("data-line-number"), 10) || null : null,
-          oldLine: oldCell ? parseInt(oldCell.getAttribute("data-line-number"), 10) || null : null,
-          kind: kind,
-        });
-      }
-      files.push({
-        path: path,
-        anchor: header.getAttribute("data-anchor") || null,
-        container: container,
-        rows: rows,
-        changedRows: rows.filter(function (row) {
-          return row.kind === "addition" || row.kind === "deletion";
-        }),
-      });
+  /* Where a Guide/Assets view goes: in place of the current tab's content,
+     below the PR header and tabs. React pages: first child of the
+     PageLayoutContent next to the header that holds the nav. Classic pages:
+     directly after the nav's wrapper. CSS hides everything after the view. */
+  function contentMount(nav) {
+    if (!nav) return null;
+    var header = nav.closest('header[class*="PageLayout-Header"]');
+    if (header) {
+      var content = header.nextElementSibling;
+      while (content && !/PageLayout-PageLayoutContent/.test(content.className || "")) content = content.nextElementSibling;
+      if (content) return { parent: content, before: content.firstChild };
     }
-    return files;
+    var wrap = nav;
+    while (wrap.parentElement && wrap.parentElement.children.length === 1 && wrap.parentElement !== nav.ownerDocument.body) {
+      wrap = wrap.parentElement;
+    }
+    if (!wrap.parentElement) return null;
+    return { parent: wrap.parentElement, before: wrap.nextSibling };
   }
 
-  function resolveRefFile(files, ref) {
-    var exact = files.filter(function (f) { return f.path === ref.file; });
-    if (exact.length) return exact[0];
-    var base = String(ref.file || "").split("/").pop();
-    var byBase = files.filter(function (f) { return f.path.split("/").pop() === base; });
-    return byBase.length === 1 ? byBase[0] : null;
+  /* The PR's own tabs, excluding ours. */
+  function nativeTabs(nav) {
+    return Array.prototype.filter.call(nav.querySelectorAll("a[href]"), function (a) {
+      return !a.classList.contains("gpt-tab");
+    });
+  }
+
+  /* The class a native tab carries while selected (React hashes it, e.g.
+     selected__NLIm71; classic uses "selected"). */
+  function selectedClass(nav) {
+    var current = nav.querySelector('a[aria-current="page"]:not(.gpt-tab)') || nav.querySelector("a.selected:not(.gpt-tab)");
+    if (!current) return "selected";
+    var cls = (current.className || "").split(/\s+/).filter(function (c) { return /^selected/.test(c); })[0];
+    return cls || "selected";
+  }
+
+  /* GitHub's anchor for a file in Files changed: "diff-" + sha256(path). */
+  async function fileAnchor(path) {
+    if (!root.crypto || !root.crypto.subtle) return null;
+    var bytes = new TextEncoder().encode(path);
+    var digest = await root.crypto.subtle.digest("SHA-256", bytes);
+    return "diff-" + Array.prototype.map.call(new Uint8Array(digest), function (b) {
+      return ("0" + b.toString(16)).slice(-2);
+    }).join("");
+  }
+
+  function extensionApi() {
+    if (typeof browser !== "undefined" && browser.runtime) return browser;
+    if (typeof chrome !== "undefined" && chrome.runtime) return chrome;
+    return null;
+  }
+
+  var BACKGROUND_HOSTS = /^https:\/\/(github\.com|(patch-diff|raw|objects|private-user-images|user-images)\.githubusercontent\.com)\//;
+
+  /* Fetch text from GitHub hosts through the background script (no CORS
+     limits there); anything else is fetched directly, without cookies. */
+  function fetchText(url) {
+    var absolute = new URL(url, root.location.origin).href;
+    var api = extensionApi();
+    if (api && api.runtime.sendMessage && BACKGROUND_HOSTS.test(absolute)) {
+      return Promise.resolve(api.runtime.sendMessage({ type: "gpt-fetch-text", url: absolute }))
+        .then(function (res) {
+          if (!res) throw new Error("no response from background");
+          if (!res.ok) throw new Error("HTTP " + res.status + (res.error ? " " + res.error : ""));
+          return res.text;
+        });
+    }
+    var sameOrigin = new URL(absolute).origin === root.location.origin;
+    return fetch(absolute, { credentials: sameOrigin ? "include" : "omit" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
+  }
+
+  /* URL of the extension's own viewer page for an asset, or null outside
+     the extension (tests). */
+  function viewerUrl(src, kind) {
+    var api = extensionApi();
+    if (!api || !api.runtime.getURL) return null;
+    return api.runtime.getURL("viewer/frame.html") + "#" +
+      new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
+  }
+
+  /* A tab for the PR navigation, cloned from a native one so it matches
+     every layout: classic (text nodes + .Counter), React (CounterLabel),
+     Overview (UnderlineNav: data-component spans inside an <li>). */
+  var COUNTER = '[data-component="CounterLabel"], [class*="CounterLabel"], .Counter';
+  function cloneTab(doc, sample, label, iconName) {
+    var tab = sample.cloneNode(true);
+    // Only the look carries over: ids, aria-current, hotkeys, telemetry
+    // and router attributes stay with GitHub's tab.
+    Array.prototype.slice.call(tab.attributes).forEach(function (attr) {
+      if (attr.name !== "class") tab.removeAttribute(attr.name);
+    });
+    tab.setAttribute("class", (tab.getAttribute("class") || "").split(/\s+/)
+      .filter(function (c) { return c && !/^selected/.test(c); }).concat("gpt-tab").join(" "));
+    var svg = tab.querySelector("svg.octicon");
+    if (svg && root.GPTIcons) svg.parentNode.replaceChild(root.GPTIcons.icon(doc, iconName, svg), svg);
+    var textEl = tab.querySelector('[data-component="text"]');
+    if (textEl) {
+      textEl.textContent = label;
+      if (textEl.hasAttribute("data-content")) textEl.setAttribute("data-content", label);
+    } else {
+      var replaced = false;
+      Array.prototype.slice.call(tab.childNodes).forEach(function (node) {
+        if (node.nodeType !== 3 || !node.textContent.trim()) return;
+        if (replaced) { node.parentNode.removeChild(node); return; }
+        node.textContent = node.textContent.replace(/\S(?:[\s\S]*\S)?/, label);
+        replaced = true;
+      });
+      if (!replaced) tab.insertBefore(doc.createTextNode(" " + label + " "), tab.querySelector(COUNTER));
+    }
+    var counter = tab.querySelector(COUNTER);
+    if (!counter) {
+      counter = doc.createElement("span");
+      counter.className = "Counter";
+      tab.appendChild(counter);
+    }
+    counter.classList.add("gpt-counter");
+    Array.prototype.forEach.call(tab.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
+    return tab;
+  }
+
+  function setTabCount(tab, count) {
+    var value = String(count);
+    var counter = tab.querySelector(".gpt-counter");
+    if (counter && counter.textContent !== value) {
+      counter.textContent = value;
+      if (counter.hasAttribute("title")) counter.setAttribute("title", value);
+    }
+    var hidden = tab.querySelector('[class*="VisuallyHidden"]');
+    if (hidden && hidden.textContent !== "\u00a0(" + value + ")") hidden.textContent = "\u00a0(" + value + ")";
+  }
+
+  /* The native tab to clone: one with a counter, so ours gets one too. */
+  function sampleTab(nav) {
+    var tabs = nativeTabs(nav);
+    return tabs.filter(function (a) { return a.querySelector(COUNTER); })[0] || tabs[0] || null;
   }
 
   root.GPTGitHub = {
+    fetchText: fetchText,
+    diffUrls: diffUrls,
+    viewerUrl: viewerUrl,
     parsePrUrl: parsePrUrl,
-    extractPosts: extractPosts,
-    headSha: headSha,
+    htmlBody: htmlBody,
+    extensionApi: extensionApi,
+    collectPosts: collectPosts,
+    fetchIssueComments: fetchIssueComments,
+    fetchPr: fetchPr,
+    prData: prData,
+    liveContainer: liveContainer,
+    cloneTab: cloneTab,
+    setTabCount: setTabCount,
+    sampleTab: sampleTab,
     findTabNav: findTabNav,
-    findDiffFiles: findDiffFiles,
-    resolveRefFile: resolveRefFile,
+    contentMount: contentMount,
+    nativeTabs: nativeTabs,
+    selectedClass: selectedClass,
+    fileAnchor: fileAnchor,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGitHub;
 })(typeof window !== "undefined" ? window : globalThis);

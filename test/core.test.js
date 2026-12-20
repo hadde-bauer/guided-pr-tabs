@@ -131,3 +131,27 @@ test("reposting an Assets set replaces it wholesale", () => {
   assert.equal(picked.active.assets.assets[0].src, "https://example.com/after-v2.png");
   assert.equal(picked.active.assets.assets.length, 4);
 });
+
+test("link ranges come from link text or diff anchors, never the PR number", () => {
+  assert.deepEqual(core.parseRangeFromLink("history.ts · lines 16–28", "https://github.com/o/r/pull/7/files"), { start: 16, end: 28 });
+  assert.deepEqual(core.parseRangeFromLink("pricing.ts", "https://github.com/o/r/pull/7/files#diff-abcR8-R14"), { start: 8, end: 14 });
+  const whole = core.parseRangeFromLink("pricing.ts", "https://github.com/o/r/pull/7/files");
+  assert.equal(whole.wholeFile, true);
+  assert.equal(whole.end, Infinity);
+});
+
+test("Guide and Assets sections of one post do not bleed into each other", () => {
+  const post = body(`
+    <h2>Guide</h2><h4>Confirm button colour</h4><p>The colour changes.</p>
+    <p>Changes:</p><ul><li><a href="https://github.com/o/r/pull/9/files">checkout.css · lines 20–30</a></li></ul>
+    <hr><h2>Assets</h2>
+    <p><a href="https://camo.githubusercontent.com/abc"><img src="https://camo.githubusercontent.com/abc" alt="Checkout after"></a></p>
+    <p>Notes — <a href="https://example.com/notes.md">Test notes</a>.</p>`);
+  const parsed = core.parsePost(post);
+  assert.equal(parsed.guide.blocks.length, 1);
+  assert.equal(parsed.guide.blocks[0].description, "The colour changes.");
+  assert.deepEqual(parsed.guide.blocks[0].refs[0], { file: "checkout.css", start: 20, end: 30, fromLink: true });
+  assert.equal(parsed.assets.assets.length, 2);
+  assert.equal(parsed.assets.assets[0].kind, "image");
+  assert.equal(parsed.assets.assets[0].group, "");
+});

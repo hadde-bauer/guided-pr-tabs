@@ -1,0 +1,219 @@
+/* Background fetcher. GitHub's /pull/N.diff redirects to
+   patch-diff.githubusercontent.com, which sends no CORS headers, so a
+   content script cannot read it. Only these GitHub hosts are fetched. */
+(function () {
+  "use strict";
+  var api = typeof browser !== "undefined" ? browser : chrome;
+  var ALLOWED = /^https:\/\/(github\.com|(patch-diff|raw|objects|private-user-images|user-images)\.githubusercontent\.com)\//;
+
+  api.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+    if (!message || message.type !== "gpt-fetch-text" || !ALLOWED.test(String(message.url))) return false;
+    var sameSite = /^https:\/\/github\.com\//.test(message.url);
+    fetch(message.url, { credentials: sameSite ? "include" : "omit" })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          sendResponse({ ok: res.ok, status: res.status, text: text });
+        });
+      })
+      .catch(function (error) {
+        sendResponse({ ok: false, status: 0, error: String(error && error.message || error) });
+      });
+    return true;
+  });
+})();
+
+/* Local agent relay. Content scripts cannot use native messaging, so the
+   Guide's "Regenerate Guide" dialog talks to this script over a port named
+   "gpt-agent", and this script talks to the native host
+   (native/guided-pr-agent.js, registered by native/install.sh).
+   Jobs are kept per PR, so a regeneration keeps running when the dialog
+   closes or the page navigates, and a reopened dialog picks it up again. */
+(function () {
+  "use strict";
+  var api = typeof browser !== "undefined" ? browser : chrome;
+  var HOST = "guided_pr_tabs_agent";
+  var jobs = {};     // prKey -> { native, state }
+  var watchers = {}; // prKey -> ports of open Guide toolbars and dialogs
+
+  function nativeError(port) {
+    var error = (port && port.error) || (api.runtime.lastError);
+    return error ? String(error.message || error) : "";
+  }
+
+  function connectNative() {
+    if (!api.runtime.connectNative) {
+      throw new Error("This browser has not granted the add-on native messaging. Remove and re-add the add-on.");
+    }
+    return api.runtime.connectNative(HOST);
+  }
+
+  function notInstalled(detail) {
+    return {
+      type: "unavailable",
+      message: "The local agent helper is not installed. Run native/install.sh from the guided-pr-tabs repository, then try again.",
+      detail: detail || null,
+    };
+  }
+
+  /* The agent CLIs and models the dialog offers: config/agents.json, or
+     the user's own version of it (storage key "agentsConfig"; the options
+     page to edit it comes later). */
+  var configPromise = null;
+  function loadConfig() {
+    if (!configPromise) {
+      var stored = api.storage && api.storage.local
+        ? Promise.resolve(api.storage.local.get("agentsConfig")).then(function (items) { return items && items.agentsConfig; }, function () { return null; })
+        : Promise.resolve(null);
+      configPromise = stored.then(function (own) {
+        if (own && Array.isArray(own.tools)) return own;
+        return fetch(api.runtime.getURL("config/agents.json")).then(function (res) { return res.json(); });
+      });
+      configPromise.catch(function () { configPromise = null; });
+    }
+    return configPromise;
+  }
+  if (api.storage && api.storage.onChanged) {
+    api.storage.onChanged.addListener(function (changes) { if (changes.agentsConfig) configPromise = null; });
+  }
+
+  /* A choice from the dialog ({ tool, model, effort }) as the CLI needs
+     it, from the config: the model's target id. */
+  function resolveChoice(config, message) {
+    var tool = (config.tools || []).find(function (t) { return t.id === message.tool; });
+    var model = tool && (tool.models || []).find(function (m) { return m.id === message.model; });
+    if (!model) return null;
+    var effort = (model.efforts || []).indexOf(message.effort) !== -1 ? message.effort : model.effort;
+    return { tool: tool.id, model: model.target || model.id, label: model.label, effort: effort };
+  }
+
+  function watch(port, key) {
+    var list = watchers[key] || (watchers[key] = []);
+    if (list.indexOf(port) === -1) list.push(port);
+  }
+
+  function broadcast(key) {
+    var job = jobs[key];
+    (watchers[key] || []).forEach(function (port) {
+      try { port.postMessage({ type: "state", state: job ? job.state : null }); } catch (e) {}
+    });
+  }
+
+  /* A question with one answer (detect, models, review comments): start
+     the helper, ask, forward the answer, and let the helper exit. The
+     answer carries the question's requestId, if it had one. */
+  function ask(port, request, requestId) {
+    var native;
+    var answered = false;
+    function reply(message) {
+      try { port.postMessage(requestId ? Object.assign({}, message, { requestId: requestId }) : message); } catch (e) {}
+    }
+    try { native = connectNative(); } catch (e) { reply(notInstalled(e.message)); return; }
+    native.onMessage.addListener(function (message) {
+      answered = true;
+      reply(message);
+      native.disconnect();
+    });
+    native.onDisconnect.addListener(function (p) {
+      if (!answered) reply(notInstalled(nativeError(p)));
+    });
+    native.postMessage(request);
+  }
+
+  /* Review comment requests from the Guide. The helper validates every
+     field (reviewArgs); here only the type is checked. */
+  var REVIEW_TYPES = ["review-comments", "comment", "reply"];
+  function reviewRequest(message) {
+    var request = Object.assign({}, message);
+    delete request.requestId;
+    return request;
+  }
+
+  function start(port, message) {
+    loadConfig().then(function (config) {
+      var choice = resolveChoice(config, message);
+      if (!choice) {
+        jobs[message.prKey] = { native: null, state: { status: "error", message: "That model is not in the agent config.", startedAt: Date.now() } };
+        watch(port, message.prKey);
+        broadcast(message.prKey);
+        return;
+      }
+      launch(port, message, choice);
+    }, function (e) {
+      try { port.postMessage({ type: "unavailable", message: "Could not read the agent config: " + e.message }); } catch (x) {}
+    });
+  }
+
+  function launch(port, message, choice) {
+    var key = message.prKey;
+    var existing = jobs[key];
+    watch(port, key);
+    if (existing && existing.state.status === "running") { broadcast(key); return; }
+    var job = {
+      native: null,
+      state: { status: "running", step: "start", message: "Starting the local agent\u2026", startedAt: Date.now(), tool: message.tool, model: message.model, effort: message.effort },
+    };
+    jobs[key] = job;
+    try { job.native = connectNative(); } catch (e) {
+      job.state = Object.assign({}, job.state, notInstalled(e.message), { status: "error" });
+      broadcast(key);
+      return;
+    }
+    job.native.onMessage.addListener(function (reply) {
+      if (reply.type === "progress") {
+        job.state = Object.assign({}, job.state, { step: reply.step, message: reply.message });
+      } else if (reply.type === "done") {
+        job.state = Object.assign({}, job.state, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks });
+      } else if (reply.type === "error") {
+        job.state = Object.assign({}, job.state, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir });
+      }
+      broadcast(key);
+      if (job.state.status !== "running") job.native.disconnect();
+    });
+    job.native.onDisconnect.addListener(function (p) {
+      if (job.state.status !== "running") return;
+      var error = nativeError(p);
+      job.state = Object.assign({}, job.state, error && /no such|not found|No such native application/i.test(error)
+        ? Object.assign(notInstalled(error), { status: "error" })
+        : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null });
+      broadcast(key);
+    });
+    job.native.postMessage({ type: "regenerate", repo: message.repo, number: message.number, tool: choice.tool, model: choice.model, effort: choice.effort, label: choice.label });
+    broadcast(key);
+  }
+
+  function attach(port, key) {
+    watch(port, key);
+    port.postMessage({ type: "state", state: jobs[key] ? jobs[key].state : null });
+  }
+
+  function cancel(key) {
+    var job = jobs[key];
+    if (job && job.state.status === "running" && job.native) job.native.postMessage({ type: "cancel" });
+  }
+
+  api.runtime.onConnect.addListener(function (port) {
+    if (port.name !== "gpt-agent") return;
+    port.onMessage.addListener(function (message) {
+      if (!message || typeof message !== "object") return;
+      if (message.type === "detect") ask(port, { type: "detect" });
+      else if (message.type === "config") {
+        loadConfig().then(function (config) { try { port.postMessage({ type: "config", config: config }); } catch (e) {} },
+          function (e) { try { port.postMessage({ type: "config", config: null, error: e.message }); } catch (x) {} });
+      }
+      else if (REVIEW_TYPES.indexOf(message.type) !== -1) ask(port, reviewRequest(message), String(message.requestId || ""));
+      else if (message.type === "attach") attach(port, message.prKey);
+      else if (message.type === "start") start(port, message);
+      else if (message.type === "cancel") cancel(message.prKey);
+      else if (message.type === "forget") {
+        if (jobs[message.prKey] && jobs[message.prKey].state.status !== "running") delete jobs[message.prKey];
+        broadcast(message.prKey);
+      }
+    });
+    port.onDisconnect.addListener(function () {
+      Object.keys(watchers).forEach(function (key) {
+        watchers[key] = watchers[key].filter(function (p) { return p !== port; });
+        if (!watchers[key].length) delete watchers[key];
+      });
+    });
+  });
+})();

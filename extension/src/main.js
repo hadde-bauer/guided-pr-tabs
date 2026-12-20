@@ -1,243 +1,480 @@
-/* Guided PR Tabs bootstrap: finds sources, injects tabs, wires views.
-   Runs on PR pages; re-runs on GitHub's soft navigation. */
+/* Guided PR Tabs bootstrap: finds the Guide/Assets posts, adds the tabs to
+   the PR navigation, and shows a view in place of the current tab's content
+   (PR header and tabs stay). Re-runs on GitHub's soft navigation and when
+   React re-renders the page. */
 (function (root) {
   "use strict";
   var Core = root.GPTCore;
   var GitHub = root.GPTGitHub;
   var Guide = root.GPTGuide;
   var Assets = root.GPTAssets;
-  var state = { key: null, panels: {}, hidden: [], active: null };
 
-  function resetView() {
-    Object.keys(state.panels).forEach(function (name) {
-      if (state.panels[name]) state.panels[name].remove();
+  var state = {
+    key: null,        // owner/repo/number of the PR the caches belong to
+    path: null,       // pathname of the last run, to notice soft navigation
+    ctx: null,        // { pr, guideSel, assetsSel, headSha, baseSha }
+    // Caches for the current PR (see resetCaches):
+    prPromise: null,       // the PR's author, refs and description (GitHub.fetchPr)
+    commentsPromise: null, // its comments JSON
+    metaPromise: null,     // { posts, refs } from both
+    metaDelay: 0,          // backoff after a failed load, ms
+    metaRetryAt: 0,
+    liveSig: null,         // comment ids on the live page when last checked
+    diffPromise: null,
+    comments: null,        // GPTComments model for the Guide
+    active: null,     // "guide" | "assets" | null
+    view: null,       // mounted view element
+    guideToken: null, // the Guide build in progress
+    deselected: null, // { tab, cls } native tab we took the selection from
+  };
+
+  function resetCaches() {
+    state.prPromise = null;
+    state.commentsPromise = null;
+    state.metaPromise = null;
+    state.metaDelay = 0;
+    state.metaRetryAt = 0;
+    state.liveSig = null;
+    state.diffPromise = null;
+    state.comments = null;
+  }
+
+  /* ---------- data ---------- */
+
+  /* The PR's posts and refs, from GitHub's JSON (whatever layout the page
+     uses; never the page itself: after GitHub's soft navigation it can
+     still show the previous PR). Cached per PR; new comments reload only
+     the comments. */
+  function loadMeta(pr) {
+    if (state.metaPromise) return state.metaPromise;
+    // After a failure, wait before asking GitHub again (DOM changes call
+    // this many times a second): 5 s, doubling up to 2 minutes.
+    if (state.metaRetryAt > Date.now()) return Promise.reject(new Error("waiting to retry"));
+    if (!state.prPromise) state.prPromise = GitHub.fetchPr(pr);
+    if (!state.commentsPromise) state.commentsPromise = GitHub.fetchIssueComments(pr);
+    var attempt = Promise.all([state.prPromise, state.commentsPromise]).then(function (results) {
+      return { posts: GitHub.collectPosts(document, results[0], results[1]), refs: results[0].refs };
     });
-    state.panels = {};
-    state.hidden.forEach(function (node) { node.style.display = ""; });
-    state.hidden = [];
-    state.active = null;
-    document.querySelectorAll(".gpt-tab").forEach(function (tab) {
-      tab.classList.remove("selected");
-      tab.removeAttribute("aria-current");
+    state.metaPromise = attempt;
+    attempt.then(function () { state.metaDelay = 0; }, function () {
+      if (state.metaPromise !== attempt) return;
+      state.metaPromise = null;
+      state.prPromise = null;
+      state.commentsPromise = null;
+      state.metaDelay = Math.min(120000, (state.metaDelay || 2500) * 2);
+      state.metaRetryAt = Date.now() + state.metaDelay;
+      setTimeout(schedule, state.metaDelay + 50);
     });
+    return attempt;
   }
 
-  function hideBehind(panel, anchor) {
-    if (!anchor || !anchor.parentElement) return;
-    var parent = anchor.parentElement;
-    Array.prototype.forEach.call(parent.children, function (child) {
-      if (child !== panel && child.style.display !== "none") {
-        state.hidden.push(child);
-        child.style.display = "none";
-      }
-    });
+  function liveCommentIds() {
+    return Array.prototype.map.call(document.querySelectorAll('[id^="issuecomment-"]'), function (el) { return el.id; })
+      .filter(function (id) { return /^issuecomment-\d+$/.test(id); });
   }
 
-  function conversationAnchor() {
-    return document.querySelector(".js-discussion") ||
-      document.querySelector(".pull-discussion-timeline");
+  function stillOn(pr) {
+    var now = GitHub.parsePrUrl(location);
+    return !!now && now.key === pr.key;
   }
 
-  function filesAnchor() {
-    return document.querySelector("#diff-comparison-viewer-container") ||
-      document.querySelector("[data-testid='diff-comparison-viewer-container']") ||
-      (document.querySelector(".js-file-content") &&
-        document.querySelector(".js-file-content").closest("div"));
-  }
-
-  function showPanel(type, ctx) {
-    resetView();
-    var isFiles = ctx.pr.page === "files";
-    var panel = null;
-    var anchor = null;
-    if (type === "guide") {
-      var files = GitHub.findDiffFiles(document);
-      panel = Guide.buildGuidePanel(document, ctx.guideSel, files, {
-        headSha: ctx.headSha,
-        prKey: ctx.pr.key,
+  /* The PR diff. First the same-origin compare diff (needs no extra
+     permission, works for private repos with the user's session), then
+     /pull/N.diff through the background script. */
+  function loadDiff(pr) {
+    if (!state.diffPromise) {
+      state.diffPromise = loadMeta(pr).then(function (meta) {
+        var refs = meta.refs;
+        var attempts = GitHub.diffUrls(pr, refs).map(function (url) {
+          return { source: "compare", load: function () { return fetchSameOrigin(url); } };
+        });
+        attempts.push({ source: "pull-diff", load: function () { return GitHub.fetchText(pr.base + ".diff"); } });
+        var errors = [];
+        function next(i) {
+          if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+          return attempts[i].load().then(function (textValue) {
+            // An empty compare (a merged PR's head is already in its base
+            // branch) is a failure too: the next source has the real diff.
+            if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
+            var files = Core.parseUnifiedDiff(textValue);
+            files.source = attempts[i].source;
+            return files;
+          }).catch(function (error) {
+            errors.push(attempts[i].source + ": " + error.message);
+            return next(i + 1);
+          });
+        }
+        return next(0);
       });
-      anchor = isFiles ? filesAnchor() : conversationAnchor();
-    } else {
-      panel = Assets.buildAssetsPanel(document, ctx.assetsSel);
-      anchor = isFiles ? filesAnchor() : conversationAnchor();
+      state.diffPromise.catch(function () { state.diffPromise = null; });
     }
-    if (!panel || !anchor || !anchor.parentElement) return;
-    anchor.parentElement.insertBefore(panel, anchor);
-    if (isFiles) {
-      state.hidden.push(anchor);
-      anchor.style.display = "none";
-    } else {
-      hideBehind(panel, anchor);
-      state.hidden.push(anchor);
-      anchor.style.display = "none";
-    }
-    state.panels[type] = panel;
-    state.active = type;
-    document.querySelectorAll(".gpt-tab").forEach(function (tab) {
-      var on = tab.getAttribute("data-gpt") === type;
-      tab.classList.toggle("selected", on);
-      if (on) tab.setAttribute("aria-current", "page");
-    });
-    panel.scrollIntoView({ block: "start" });
+    return state.diffPromise;
   }
 
-  function addTab(nav, ctx, type, label, count) {
-    if (nav.querySelector('[data-gpt="' + type + '"]')) return;
-    var tab = document.createElement("a");
-    var sample = nav.querySelector("a[href]");
-    if (sample && /TabNavLink/.test(sample.className || "")) {
-      tab.className = sample.className
-        .split(/\s+/)
-        .filter(function (cls) { return cls && cls.indexOf("selected") !== 0; })
-        .join(" ") + " gpt-tab";
-    } else {
-      tab.className = "tabnav-tab flex-shrink-0 gpt-tab";
-    }
-    tab.setAttribute("data-gpt", type);
-    tab.textContent = label + " ";
-    var badge = document.createElement("span");
-    var sampleBadge = sample && sample.querySelector("span");
-    badge.className = sampleBadge && sampleBadge.className ? sampleBadge.className : "Counter";
-    badge.textContent = String(count);
-    tab.appendChild(badge);
-    if (type === "guide" && ctx.pr.page !== "files") {
-      tab.href = ctx.pr.base + "/files#gpt-guide";
-    } else if (type === "assets" && ctx.pr.page === "checks") {
-      tab.href = ctx.pr.base + "#gpt-assets";
-    } else {
-      tab.href = ctx.pr.base + (ctx.pr.page === "files" ? "/files" : "") + "#gpt-" + type;
+  function fetchSameOrigin(url) {
+    return fetch(url, { credentials: "include" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
+  }
+
+  /* ---------- tabs ---------- */
+
+  function nav() {
+    return GitHub.findTabNav(document);
+  }
+
+  function filesHref(navEl, pr) {
+    var link = navEl && navEl.querySelector('a[href$="/changes"]:not(.gpt-tab), a[href$="/files"]:not(.gpt-tab)');
+    return link ? link.getAttribute("href") : pr.base + "/files";
+  }
+
+  /* Our tab, cloned from a native one (see GitHub.cloneTab), placed after
+     the last native tab: an <li> of its own where the nav uses a list. */
+  function ensureTab(navEl, type, label, count) {
+    var tab = navEl.querySelector('[data-gpt="' + type + '"]');
+    if (!tab) {
+      var sample = GitHub.sampleTab(navEl);
+      if (!sample) return null;
+      tab = GitHub.cloneTab(document, sample, label, type === "guide" ? "book" : "image");
+      tab.setAttribute("data-gpt", type);
       tab.addEventListener("click", function (event) {
         event.preventDefault();
-        history.replaceState(null, "", tab.href);
-        if (ctx.pr.page === "files" || ctx.pr.page === "conversation" || ctx.pr.page === "") {
-          showPanel(type, ctx);
-        }
+        event.stopPropagation();
+        if (state.active === type) return;
+        activate(type, true);
       });
+      var item = tab;
+      var itemOf = function (a) { return a.parentElement && a.parentElement.tagName === "LI" ? a.parentElement : a; };
+      if (sample.parentElement && sample.parentElement.tagName === "LI") {
+        item = sample.parentElement.cloneNode(false);
+        item.removeAttribute("id");
+        item.classList.add("gpt-tab-item");
+        item.appendChild(tab);
+      }
+      var ours = navEl.querySelectorAll(".gpt-tab");
+      var natives = GitHub.nativeTabs(navEl);
+      var after = ours.length ? itemOf(ours[ours.length - 1]) : natives.length ? itemOf(natives[natives.length - 1]) : null;
+      if (after && after.parentElement) after.insertAdjacentElement("afterend", item);
+      else navEl.appendChild(item);
     }
-    nav.appendChild(tab);
+    tab.href = location.pathname + location.search + "#gpt-" + type;
+    GitHub.setTabCount(tab, count);
+    return tab;
   }
 
-  function placeholderFor(post, ctx) {
-    if (!post.container || post.container.querySelector(".gpt-placeholder")) return;
+  function removeTabs() {
+    document.querySelectorAll(".gpt-tab-item, .gpt-tab").forEach(function (tab) { tab.remove(); });
+  }
+
+  function markSelection() {
+    var navEl = nav();
+    if (!navEl) return;
+    var cls = state.deselected ? state.deselected.cls : GitHub.selectedClass(navEl);
+    if (state.active) {
+      var current = navEl.querySelector('a[aria-current="page"]:not(.gpt-tab)') ||
+        navEl.querySelector("a." + cls + ":not(.gpt-tab)");
+      if (current) {
+        state.deselected = { tab: current, cls: cls };
+        current.classList.remove(cls);
+        current.removeAttribute("aria-current");
+      }
+    }
+    navEl.querySelectorAll(".gpt-tab").forEach(function (tab) {
+      var on = tab.getAttribute("data-gpt") === state.active;
+      tab.classList.toggle(cls, on);
+      if (on) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
+    });
+  }
+
+  function restoreSelection() {
+    if (state.deselected && state.deselected.tab.isConnected) {
+      state.deselected.tab.classList.add(state.deselected.cls);
+      state.deselected.tab.setAttribute("aria-current", "page");
+    }
+    var cls = state.deselected ? state.deselected.cls : "selected";
+    document.querySelectorAll(".gpt-tab").forEach(function (tab) {
+      tab.classList.remove(cls);
+      tab.removeAttribute("aria-current");
+    });
+    state.deselected = null;
+  }
+
+  /* ---------- views ---------- */
+
+  /* Remove a view and what it keeps alive (listeners, ports). */
+  function discard(view) {
+    if (!view) return;
+    if (view.gptDispose) view.gptDispose();
+    view.remove();
+  }
+
+  function mount(view) {
+    var spot = GitHub.contentMount(nav());
+    if (!spot) return false;
+    if (state.view && state.view !== view) discard(state.view);
+    spot.parent.insertBefore(view, spot.before);
+    state.view = view;
+    document.documentElement.classList.add("gpt-view-open");
+    return true;
+  }
+
+  function buildView(type) {
+    var ctx = state.ctx;
+    if (type === "assets") return Assets.buildAssetsPanel(document, ctx.assetsSel);
+    var navEl = nav();
+    var loading = Guide.buildGuideMessage(document, "Loading the pull request diff\u2026");
+    var token = {};
+    state.guideToken = token;
+    loadDiff(ctx.pr).then(function (files) {
+      if (state.guideToken !== token || state.active !== "guide") return;
+      var view = Guide.buildGuideView(document, ctx.guideSel, files, {
+        headSha: ctx.headSha,
+        baseSha: ctx.baseSha,
+        repoPath: "/" + ctx.pr.owner + "/" + ctx.pr.repo,
+        prKey: ctx.pr.key,
+        filesHref: filesHref(navEl, ctx.pr),
+        actions: root.GPTAgent ? root.GPTAgent.buildButton(document, ctx.pr, refresh) : null,
+        comments: commentsFor(ctx),
+      });
+      view.setAttribute("data-gpt-diff-source", files.source || "");
+      if (state.view && state.view.isConnected) state.view.replaceWith(view);
+      state.view = view;
+    }).catch(function (error) {
+      if (state.guideToken !== token || state.active !== "guide") return;
+      var failed = Guide.buildGuideMessage(document,
+        "Could not load this pull request\u2019s diff (" + error.message + ").",
+        function () { deactivate(false); activate("guide", false); });
+      if (state.view && state.view.isConnected) state.view.replaceWith(failed);
+      state.view = failed;
+    });
+    return loading;
+  }
+
+  /* Review threads for the Guide: one model per PR and head commit, so
+     reopening the Guide does not load them again. */
+  function commentsFor(ctx) {
+    if (!root.GPTComments) return null;
+    var key = ctx.pr.key + "@" + (ctx.headSha || "");
+    if (!state.comments || state.comments.key !== key) {
+      state.comments = root.GPTComments.create(ctx.pr, { headSha: ctx.headSha });
+      state.comments.key = key;
+    }
+    return state.comments;
+  }
+
+  function activate(type, pushHash) {
+    var ctx = state.ctx;
+    if (!ctx) return;
+    var sel = type === "guide" ? ctx.guideSel : ctx.assetsSel;
+    if (!sel || !sel.active) return;
+    if (state.active && state.active !== type) deactivate(false);
+    state.active = type;
+    if (!mount(buildView(type))) { state.active = null; return; }
+    markSelection();
+    if (pushHash && location.hash !== "#gpt-" + type) {
+      history.pushState(history.state, "", location.pathname + location.search + "#gpt-" + type);
+    }
+    var navEl = nav();
+    if (navEl && navEl.getBoundingClientRect().top < 0) navEl.scrollIntoView({ block: "start" });
+  }
+
+  function deactivate(clearHash) {
+    discard(state.view);
+    state.view = null;
+    state.active = null;
+    state.guideToken = null;
+    document.documentElement.classList.remove("gpt-view-open");
+    restoreSelection();
+    if (clearHash && /^#gpt-/.test(location.hash)) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+  }
+
+  /* After a new Guide was posted: drop every cache, read the PR again
+     (fetched, since the live timeline may not show the comment yet) and
+     reopen the current view. */
+  /* Reload the PR's data and the open view in place (after a Guide was
+     regenerated: job.commentUrl names the new comment). GitHub's comment
+     data can lag a moment behind a new comment: try again until it is
+     there, a few times. */
+  function refresh(job, tries) {
+    var type = state.active;
+    resetCaches();
+    if (type) deactivate(false);
+    run();
+    var id = job && /#issuecomment-(\d+)$/.exec(String(job.commentUrl || ""));
+    var pr = GitHub.parsePrUrl(location);
+    if (!id || !pr) return;
+    tries = tries == null ? 5 : tries;
+    loadMeta(pr).then(function (meta) {
+      var there = meta.posts.some(function (post) { return post.id === "issuecomment-" + id[1]; });
+      if (!there && tries > 0 && stillOn(pr)) setTimeout(function () { refresh(job, tries - 1); }, 2000);
+    }, function () {});
+  }
+
+  /* ---------- conversation placeholders ---------- */
+
+  function placeholderFor(post) {
     if (document.getElementById("gpt-ph-" + post.id)) return;
     var kinds = [];
     if (post.guide && post.guide.present) kinds.push({ type: "guide", model: post.guide });
     if (post.assets && post.assets.present) kinds.push({ type: "assets", model: post.assets });
     if (!kinds.length) return;
+    var container = GitHub.liveContainer(document, post);
+    if (!container || !container.parentElement) return;
     var holder = document.createElement("div");
     holder.className = "gpt-placeholder";
     holder.id = "gpt-ph-" + post.id;
+    var textBox = document.createElement("span");
+    textBox.className = "gpt-placeholder-text";
+    var who = document.createElement("strong");
+    who.textContent = post.author || "unknown";
+    textBox.appendChild(who);
+    textBox.appendChild(document.createTextNode(" posted " + kinds.map(function (kind) {
+      return kind.type === "guide"
+        ? "a Guide (" + (kind.model.blocks ? kind.model.blocks.length : 0) + " blocks)"
+        : "Assets (" + (kind.model.assets ? kind.model.assets.length : 0) + " files)";
+    }).join(" and ")));
+    holder.appendChild(textBox);
     kinds.forEach(function (kind) {
-      var label = kind.type === "guide"
-        ? "Guide \u00B7 " + (kind.model.blocks ? kind.model.blocks.length : 0) + " blocks"
-        : "Assets \u00B7 " + (kind.model.assets ? kind.model.assets.length : 0) + " files";
       var button = document.createElement("button");
       button.type = "button";
-      button.className = "gpt-btn";
-      button.textContent = label + " \u2014 view in tab";
-      button.addEventListener("click", function () {
-        if (kind.type === "guide" && ctx.pr.page !== "files") {
-          location.href = ctx.pr.base + "/files#gpt-guide";
-        } else {
-          showPanel(kind.type, ctx);
-        }
-      });
+      button.className = "gpt-button gpt-button-sm";
+      button.textContent = kind.type === "guide" ? "Open Guide" : "Open Assets";
+      button.addEventListener("click", function () { activate(kind.type, true); });
       holder.appendChild(button);
     });
     var sourceButton = document.createElement("button");
     sourceButton.type = "button";
-    sourceButton.className = "gpt-btn gpt-btn-muted";
-    sourceButton.textContent = "Show source post";
+    sourceButton.className = "gpt-button gpt-button-sm gpt-button-invisible";
+    sourceButton.textContent = "Show source";
     sourceButton.addEventListener("click", function () {
-      var hidden = post.container.style.display === "none";
-      post.container.style.display = hidden ? "" : "none";
-      sourceButton.textContent = hidden ? "Hide source post" : "Show source post";
+      var hidden = container.classList.toggle("gpt-source-hidden");
+      sourceButton.textContent = hidden ? "Show source" : "Hide source";
     });
     holder.appendChild(sourceButton);
-    post.container.parentElement.insertBefore(holder, post.container);
-    post.container.style.display = "none";
+    container.parentElement.insertBefore(holder, container);
+    container.classList.add("gpt-source-hidden");
   }
 
-  async function fetchPosts(pr) {
-    var response = await fetch(pr.base, { credentials: "include" });
-    var html = await response.text();
-    var doc = new DOMParser().parseFromString(html, "text/html");
-    return GitHub.extractPosts(doc);
-  }
+  /* ---------- main loop ---------- */
+
+  var running = false;
+  var again = false;
 
   async function run() {
-    var pr = GitHub.parsePrUrl(location);
-    if (!pr) return;
-    if (state.key === pr.key + "|" + pr.page && document.querySelector(".gpt-tab")) {
-      maybeAutoOpen(pr);
-      return;
+    if (running) { again = true; return; }
+    running = true;
+    try { await runOnce(); } finally {
+      running = false;
+      if (again) { again = false; schedule(); }
     }
-    var posts = [];
-    try {
-      posts = pr.page === "conversation" || pr.page === ""
-        ? GitHub.extractPosts(document)
-        : await fetchPosts(pr);
-    } catch (e) {
-      return;
-    }
-    var guideSel = Core.selectVersion(posts, "guide");
-    var assetsSel = Core.selectVersion(posts, "assets");
-    if (!guideSel.active && !assetsSel.active) return;
-    var nav = GitHub.findTabNav(document);
-    if (!nav) return;
-    resetView();
-    var ctx = {
-      pr: pr,
-      posts: posts,
-      guideSel: guideSel,
-      assetsSel: assetsSel,
-      headSha: GitHub.headSha(document),
-    };
-    state.key = pr.key + "|" + pr.page;
-    state.ctx = ctx;
-    if (guideSel.active) addTab(nav, ctx, "guide", "Guide", guideSel.active.guide.blocks.length);
-    if (assetsSel.active) addTab(nav, ctx, "assets", "Assets", assetsSel.active.assets.assets.length);
-    if (pr.page === "conversation" || pr.page === "") {
-      posts.forEach(function (post) {
-        if (post.trusted && ((post.guide && post.guide.present) || (post.assets && post.assets.present))) {
-          placeholderFor(post, ctx);
-        }
-      });
-    }
-    maybeAutoOpen(pr);
   }
 
-  function maybeAutoOpen() {
+  async function runOnce() {
     var pr = GitHub.parsePrUrl(location);
-    if (!pr || !state.ctx) return;
-    if (location.hash === "#gpt-guide" && pr.page === "files" && state.ctx.guideSel.active) {
-      showPanel("guide", state.ctx);
-    } else if (location.hash === "#gpt-assets" && state.ctx.assetsSel.active &&
-               (pr.page === "conversation" || pr.page === "" || pr.page === "files")) {
-      showPanel("assets", state.ctx);
+    if (!pr) {
+      if (state.active) deactivate(false);
+      state.key = null;
+      state.path = null;
+      return;
+    }
+    if (state.key !== pr.key) {
+      if (state.active) deactivate(false);
+      removeTabs();
+      state.key = pr.key;
+      state.ctx = null;
+      resetCaches();
+    }
+    if (state.path !== location.pathname) {
+      // Soft navigation to another tab of the same PR: drop our view.
+      if (state.active && state.path !== null) deactivate(false);
+      state.path = location.pathname;
+    }
+
+    var meta;
+    try { meta = await loadMeta(pr); } catch (e) { return; }
+    if (pr.page === "conversation") {
+      // The page shows comments the loaded data may lack (just posted, or
+      // rendered late): when its set of comments changes, reload the
+      // comments JSON. Only DOM changes trigger this, so it cannot loop.
+      var sig = liveCommentIds().join(",");
+      if (state.liveSig !== null && sig !== state.liveSig) {
+        state.commentsPromise = null;
+        state.metaPromise = null;
+        state.liveSig = sig;
+        try { meta = await loadMeta(pr); } catch (e) { return; }
+      }
+      state.liveSig = sig;
+    }
+    if (!stillOn(pr)) return;
+    var posts = meta.posts;
+    var guideSel = Core.selectVersion(posts, "guide");
+    var assetsSel = Core.selectVersion(posts, "assets");
+    state.ctx = { pr: pr, guideSel: guideSel, assetsSel: assetsSel, headSha: meta.refs.headSha, baseSha: meta.refs.baseSha };
+
+    var navEl = nav();
+    if (!navEl) return;
+    if (guideSel.active) ensureTab(navEl, "guide", "Guide", guideSel.active.guide.blocks.length);
+    if (assetsSel.active) ensureTab(navEl, "assets", "Assets", assetsSel.active.assets.assets.length);
+    if (!guideSel.active && !assetsSel.active) removeTabs();
+
+    if (pr.page === "conversation") {
+      posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
+    }
+
+    var wanted = location.hash === "#gpt-guide" ? "guide" : location.hash === "#gpt-assets" ? "assets" : null;
+    if (wanted && state.active !== wanted) {
+      activate(wanted, false);
+    } else if (!wanted && state.active) {
+      deactivate(false);
+    } else if (state.active && (!state.view || !state.view.isConnected)) {
+      // React re-rendered the content area and dropped our view.
+      var type = state.active;
+      deactivate(false);
+      activate(type, false);
+    } else if (state.active) {
+      markSelection();
     }
   }
 
   var scheduled = null;
   function schedule() {
     if (scheduled) return;
-    scheduled = setTimeout(function () { scheduled = null; run(); }, 250);
+    scheduled = setTimeout(function () { scheduled = null; run(); }, 150);
   }
 
+  // A click on a native PR tab while our view is open: close the view. For
+  // the tab whose page is already showing, that is all (no navigation).
   document.addEventListener("click", function (event) {
-    var link = event.target && event.target.closest && event.target.closest('a.tabnav-tab:not(.gpt-tab), a[data-telemetry-action*="navigation."]:not(.gpt-tab)');
-    if (link && state.active) {
-      var here = location.pathname.replace(/\/$/, "");
-      var target = new URL(link.href, location.href).pathname.replace(/\/$/, "");
-      if (here === target) {
-        event.preventDefault();
-        resetView();
-      }
-    }
+    if (!state.active || !event.target || !event.target.closest) return;
+    var link = event.target.closest("a[href]");
+    var navEl = nav();
+    if (!link || !navEl || !navEl.contains(link) || link.classList.contains("gpt-tab")) return;
+    var target = new URL(link.href, location.href);
+    var same = target.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
+    // Leaving for another tab: hand the selection to that tab, not back to
+    // the one we took it from (GitHub does not always clear it again).
+    if (!same && state.deselected) state.deselected.tab = link;
+    // Leaving for another page keeps #gpt-… on this history entry, so Back
+    // returns to the view; staying on this page drops it.
+    deactivate(same);
+    if (same) event.preventDefault();
   }, true);
 
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var target = records[i].target;
+      // Ignore mutations inside our own views.
+      if (target && target.closest && target.closest(".gpt-view")) continue;
+      schedule();
+      return;
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener("popstate", schedule);
-  window.addEventListener("hashchange", function () { maybeAutoOpen(); });
+  window.addEventListener("hashchange", schedule);
+  document.addEventListener("turbo:load", schedule);
   run();
 })(typeof window !== "undefined" ? window : globalThis);
