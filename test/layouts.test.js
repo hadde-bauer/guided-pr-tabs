@@ -3,6 +3,7 @@
    views and switching, without a browser or GitHub. The fixtures come from
    tools/capture-fixtures.js; tools/e2e.js covers the same in real Firefox. */
 const test = require("node:test");
+const { loadScripts } = require("./scripts.js");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const fs = require("node:fs");
@@ -78,10 +79,7 @@ function load(layout, options) {
   w.HTMLElement.prototype.scrollIntoView = function () {};
   // With a port: the extension's background script (for the agent button).
   if (options && options.port) w.browser = { runtime: { connect: () => options.port, getURL: (p) => "moz-extension://x/" + p } };
-  const files = ["core.js", "icons.js", "github.js", "guide.js", "assets.js"].concat(options && options.port ? ["agent.js"] : [], ["main.js"]);
-  for (const file of files) {
-    w.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", file), "utf8"));
-  }
+  loadScripts(w, options && options.port ? [] : ["agent.js"]);
   return { w, doc: w.document, calls, L };
 }
 

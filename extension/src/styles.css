@@ -179,12 +179,6 @@
 .gpt-addition .gpt-code { background: var(--diffBlob-additionLine-bgColor, #dafbe1); }
 .gpt-deletion .gpt-num { background: var(--diffBlob-deletionNum-bgColor, #ffcecb); color: var(--diffBlob-deletionNum-fgColor, var(--fgColor-default, #1f2328)); }
 .gpt-deletion .gpt-code { background: var(--diffBlob-deletionLine-bgColor, #ffebe9); }
-.gpt-hunk .gpt-num { background: var(--diffBlob-hunkNum-bgColor, #9ecbff4d); }
-.gpt-hunk .gpt-code {
-  background: var(--diffBlob-hunkLine-bgColor, #ddf4ff);
-  color: var(--diffBlob-hunkLine-fgColor, var(--fgColor-muted, #59636e));
-  padding-top: 4px !important; padding-bottom: 4px !important;
-}
 
 /* Assets. */
 .gpt-rail-item { padding: 4px 8px; }
@@ -304,7 +298,6 @@
   margin-top: 16px; padding: 12px; border-radius: 6px;
   border: 1px solid var(--borderColor-default, #d1d9e0); background: var(--bgColor-muted, #f6f8fa);
 }
-.gpt-status-done { border-color: var(--borderColor-success-muted, #4ac26b66); background: var(--bgColor-success-muted, #dafbe1); }
 .gpt-status-error { border-color: var(--borderColor-danger-muted, #ff818266); background: var(--bgColor-danger-muted, #ffebe9); }
 .gpt-status-line { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .gpt-status-text { flex: 1; }

@@ -1,13 +1,17 @@
-/* GitHub adapter: everything that knows GitHub's DOM lives here.
-   A GitLab adapter later implements the same surface. */
+/* GitHub adapter: everything that knows GitHub (its URLs, JSON, page
+   markup and REST API) lives here. The interface is listed in ext.js; a
+   GitLab adapter implements the same one. */
 (function (root) {
   "use strict";
   var Core = root.GPTCore;
+  var Ext = root.GPTExt;
 
   function parsePrUrl(location) {
     var match = (location.pathname || "").match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/(files|changes|commits|checks))?/);
     if (!match) return null;
     return {
+      platform: "github",
+      project: match[1] + "/" + match[2],
       owner: match[1],
       repo: match[2],
       number: match[3],
@@ -41,42 +45,18 @@
      issue_comments: all layouts, also logged out, private repositories with
      the user's session). */
 
-  /* GitHub's rendered HTML (from its JSON) as an element of doc, in a
-     <div>. DOMParser never runs scripts or loads resources; with
-     sanitize, anything active is dropped too, for HTML we display. */
-  function htmlBody(doc, html, sanitize) {
-    var root = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html").body.firstChild;
-    if (sanitize) {
-      root.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea, select, link, meta, base")
-        .forEach(function (node) { node.remove(); });
-      root.querySelectorAll("*").forEach(function (node) {
-        Array.prototype.slice.call(node.attributes).forEach(function (attr) {
-          // URL parsing ignores tabs, newlines and leading control
-          // characters ("java\tscript:"), so the check does too.
-          var url = attr.value.replace(/[\u0000-\u0020\u007f]+/g, "");
-          if (/^on/i.test(attr.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name) && /^(javascript|data|vbscript):/i.test(url))) {
-            node.removeAttribute(attr.name);
-          }
-        });
-      });
-    }
-    return doc.importNode(root, true);
-  }
-
   /* A post from GitHub's JSON: its fields, and its Guide and Assets read
      from its Markdown source. */
   function makePost(fields, markdown) {
-    var parsed = parseCached(String(markdown || ""));
-    return {
+    // One field per post type (guide, assets): what Core.parsePost found.
+    return Object.assign({
       id: fields.id,
       author: fields.author || "",
       association: fields.association || null,
       trusted: !!fields.trusted,
       updatedAt: fields.updatedAt || null,
       isDescription: !!fields.isDescription,
-      guide: parsed.guide,
-      assets: parsed.assets,
-    };
+    }, parseCached(String(markdown || "")));
   }
 
   /* Comments from page_data/issue_comments, oldest first. The PR author is
@@ -125,7 +105,7 @@
       .then(function (results) { return prData(results[0], results[1]); });
   }
 
-  function fetchIssueComments(pr) {
+  function fetchComments(pr) {
     return fetchPageData(pr, "issue_comments").then(function (items) {
       if (!Array.isArray(items)) throw new Error("unexpected comments data");
       return items;
@@ -169,6 +149,47 @@
       if (refs.baseSha) urls.push(compare + refs.baseSha + "..." + refs.headSha + ".diff");
     }
     return urls;
+  }
+
+  /* The PR diff, parsed. First the same-origin compare diff (needs no
+     extra permission, works for private repos with the user's session),
+     then /pull/N.diff through the background script. */
+  function fetchDiff(pr, refs) {
+    var attempts = diffUrls(pr, refs).map(function (url) {
+      return { source: "compare", load: function () { return Ext.fetchText(url); } };
+    });
+    attempts.push({ source: "pull-diff", load: function () { return Ext.fetchText(pr.base + ".diff"); } });
+    var errors = [];
+    function next(i) {
+      if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+      return attempts[i].load().then(function (textValue) {
+        // An empty compare (a merged PR's head is already in its base
+        // branch) is a failure too: the next source has the real diff.
+        if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
+        var files = Core.parseUnifiedDiff(textValue);
+        files.source = attempts[i].source;
+        // Anchors let Guide links name their file exactly.
+        return Core.anchorFiles(files);
+      }).catch(function (error) {
+        errors.push(attempts[i].source + ": " + error.message);
+        return next(i + 1);
+      });
+    }
+    return next(0);
+  }
+
+  /* Comment ids the live page shows (all layouts use issuecomment-N), to
+     notice comments the loaded data lacks. */
+  function liveCommentIds(doc) {
+    return Array.prototype.map.call(doc.querySelectorAll('[id^="issuecomment-"]'), function (node) { return node.id; })
+      .filter(function (id) { return /^issuecomment-\d+$/.test(id); });
+  }
+
+  /* The post id of a comment URL (…#issuecomment-N), as collectPosts
+     names it. */
+  function postIdOf(url) {
+    var match = /#(issuecomment-\d+)$/.exec(String(url || ""));
+    return match ? match[1] : null;
   }
 
   function findTabNav(doc) {
@@ -229,51 +250,65 @@
     return cls || "selected";
   }
 
-  /* GitHub's anchor for a file in Files changed: "diff-" + sha256(path). */
-  async function fileAnchor(path) {
-    if (!root.crypto || !root.crypto.subtle) return null;
-    var bytes = new TextEncoder().encode(path);
-    var digest = await root.crypto.subtle.digest("SHA-256", bytes);
-    return "diff-" + Array.prototype.map.call(new Uint8Array(digest), function (b) {
-      return ("0" + b.toString(16)).slice(-2);
-    }).join("");
+  /* Files changed, from the PR's own tab (its URL differs by layout). */
+  function filesHref(nav, pr) {
+    var link = nav && nav.querySelector('a[href$="/changes"]:not(.gpt-tab), a[href$="/files"]:not(.gpt-tab)');
+    return link ? link.getAttribute("href") : pr.base + "/files";
   }
 
-  function extensionApi() {
-    if (typeof browser !== "undefined" && browser.runtime) return browser;
-    if (typeof chrome !== "undefined" && chrome.runtime) return chrome;
-    return null;
+  /* A line in Files changed: #diff-<sha256 of the path> plus L/R and the
+     line (file.anchor from Core.anchorFiles). */
+  function fileLink(href, file, side, line) {
+    if (!file.anchor) return href;
+    return href + "#diff-" + file.anchor + (line ? (side === "LEFT" ? "L" : "R") + line : "");
   }
 
-  var BACKGROUND_HOSTS = /^https:\/\/(github\.com|(patch-diff|raw|objects|private-user-images|user-images)\.githubusercontent\.com)\//;
+  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/raw/" + sha + "/" + encodePath(path); }
+  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/blob/" + sha + "/" + encodePath(path); }
+  function encodePath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
 
-  /* Fetch text from GitHub hosts through the background script (no CORS
-     limits there); anything else is fetched directly, without cookies. */
-  function fetchText(url) {
-    var absolute = new URL(url, root.location.origin).href;
-    var api = extensionApi();
-    if (api && api.runtime.sendMessage && BACKGROUND_HOSTS.test(absolute)) {
-      return Promise.resolve(api.runtime.sendMessage({ type: "gpt-fetch-text", url: absolute }))
-        .then(function (res) {
-          if (!res) throw new Error("no response from background");
-          if (!res.ok) throw new Error("HTTP " + res.status + (res.error ? " " + res.error : ""));
-          return res.text;
+  /* Hosts whose assets load without asking (GitHub's own). */
+  function isOwnHost(hostname) {
+    return /(^|\.)(github\.com|githubusercontent\.com|githubassets\.com)$/.test(hostname);
+  }
+
+  /* ---------- review comments without the local helper ---------- */
+
+  /* Public repos: GitHub's REST API, unauthenticated (60 requests an hour
+     per address; one per Guide here). */
+  function reviewComments(pr) {
+    var url = "https://api.github.com/repos/" + pr.project + "/pulls/" + pr.number + "/comments?per_page=100";
+    var all = [];
+    function page(next, count) {
+      return fetch(next, { credentials: "omit", headers: { Accept: "application/vnd.github.full+json" } }).then(function (res) {
+        if (!res.ok) throw new Error("GitHub API: HTTP " + res.status);
+        var link = res.headers.get("Link") || "";
+        return res.json().then(function (items) {
+          all = all.concat(items);
+          var more = link.match(/<([^>]+)>;\s*rel="next"/);
+          return more && count < 10 ? page(more[1], count + 1) : all;
         });
+      });
     }
-    var sameOrigin = new URL(absolute).origin === root.location.origin;
-    return fetch(absolute, { credentials: sameOrigin ? "include" : "omit" }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.text();
-    });
+    return page(url, 1);
   }
 
-  /* URL of the extension's own viewer page for an asset, or null outside
-     the extension (tests). */
-  function viewerUrl(src, kind) {
-    var api = extensionApi();
-    if (!api || !api.runtime.getURL) return null;
-    return api.runtime.getURL("viewer/frame.html") + "#" +
-      new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
+  /* One review comment (GitHub REST, from the API or the helper) in the
+     Guide's shape. */
+  function reviewComment(c) {
+    return {
+      id: c.id,
+      inReplyTo: c.in_reply_to_id || null,
+      path: c.path,
+      line: c.line == null ? null : c.line,
+      side: c.side || "RIGHT",
+      author: (c.user && c.user.login) || "",
+      association: c.author_association || null,
+      body: c.body || "",
+      bodyHtml: c.body_html || null,
+      url: c.html_url || null,
+      createdAt: c.created_at || null,
+    };
   }
 
   /* A tab for the PR navigation, cloned from a native one so it matches
@@ -336,26 +371,92 @@
     return tabs.filter(function (a) { return a.querySelector(COUNTER); })[0] || tabs[0] || null;
   }
 
+  /* Our tab, cloned from a native one, after the last native (or our
+     last) tab: an <li> of its own where the nav uses a list. */
+  function addTab(nav, id, label, icon) {
+    var sample = sampleTab(nav);
+    if (!sample) return null;
+    var doc = nav.ownerDocument;
+    var tab = cloneTab(doc, sample, label, icon);
+    var item = tab;
+    var itemOf = function (a) { return a.parentElement && a.parentElement.tagName === "LI" ? a.parentElement : a; };
+    if (sample.parentElement && sample.parentElement.tagName === "LI") {
+      item = sample.parentElement.cloneNode(false);
+      item.removeAttribute("id");
+      item.classList.add("gpt-tab-item");
+      item.appendChild(tab);
+    }
+    var ours = nav.querySelectorAll(".gpt-tab");
+    var natives = nativeTabs(nav);
+    var after = ours.length ? itemOf(ours[ours.length - 1]) : natives.length ? itemOf(natives[natives.length - 1]) : null;
+    if (after && after.parentElement) after.insertAdjacentElement("afterend", item);
+    else nav.appendChild(item);
+    return tab;
+  }
+
+  /* Selection: our tab looks selected, the native one it took the
+     selection from does not; unselect gives it back (or to handTo, the
+     native tab being opened). */
+  var deselected = null; // { tab, cls }
+  function select(nav, tab) {
+    var cls = deselected ? deselected.cls : selectedClass(nav);
+    var current = nav.querySelector('a[aria-current="page"]:not(.gpt-tab)') || nav.querySelector("a." + cls + ":not(.gpt-tab)");
+    if (current) {
+      deselected = { tab: current, cls: cls };
+      current.classList.remove(cls);
+      current.removeAttribute("aria-current");
+    }
+    nav.querySelectorAll(".gpt-tab").forEach(function (other) {
+      other.classList.toggle(cls, other === tab);
+      if (other === tab) other.setAttribute("aria-current", "page");
+      else other.removeAttribute("aria-current");
+    });
+  }
+  function unselect(doc, handTo) {
+    if (deselected && handTo) deselected.tab = handTo;
+    if (deselected && deselected.tab.isConnected) {
+      deselected.tab.classList.add(deselected.cls);
+      deselected.tab.setAttribute("aria-current", "page");
+    }
+    var cls = deselected ? deselected.cls : "selected";
+    doc.querySelectorAll(".gpt-tab").forEach(function (tab) {
+      tab.classList.remove(cls);
+      tab.removeAttribute("aria-current");
+    });
+    deselected = null;
+  }
+
   root.GPTGitHub = {
-    fetchText: fetchText,
-    diffUrls: diffUrls,
-    viewerUrl: viewerUrl,
+    id: "github",
+    name: "GitHub",
+    cli: "gh",
     parsePrUrl: parsePrUrl,
-    htmlBody: htmlBody,
-    extensionApi: extensionApi,
-    collectPosts: collectPosts,
-    fetchIssueComments: fetchIssueComments,
     fetchPr: fetchPr,
-    prData: prData,
-    liveContainer: liveContainer,
-    cloneTab: cloneTab,
-    setTabCount: setTabCount,
-    sampleTab: sampleTab,
+    fetchComments: fetchComments,
+    collectPosts: collectPosts,
+    fetchDiff: fetchDiff,
+    reviewComments: reviewComments,
+    reviewComment: reviewComment,
     findTabNav: findTabNav,
     contentMount: contentMount,
+    liveContainer: liveContainer,
+    liveCommentIds: liveCommentIds,
+    postIdOf: postIdOf,
+    addTab: addTab,
+    setTabCount: setTabCount,
+    select: select,
+    unselect: unselect,
+    filesHref: filesHref,
+    fileLink: fileLink,
+    rawUrl: rawUrl,
+    blobUrl: blobUrl,
+    isOwnHost: isOwnHost,
+    // For tests: the parts behind the interface.
+    prData: prData,
+    diffUrls: diffUrls,
     nativeTabs: nativeTabs,
     selectedClass: selectedClass,
-    fileAnchor: fileAnchor,
   };
+  Ext.registerPlatform(root.GPTGitHub);
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGitHub;
 })(typeof window !== "undefined" ? window : globalThis);

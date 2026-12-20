@@ -2,15 +2,17 @@
 /* Guided PR Tabs local agent: a native-messaging host the extension talks
    to (browser.runtime.connectNative("guided_pr_tabs_agent")). It
    regenerates a pull request's Guide with a local agent CLI and posts it
-   as a PR comment with the gh CLI. The PR's text and code are untrusted
-   input to the agent, so it runs read-only (see TOOLS, stripAgentConfig).
+   as a PR comment with the platform's CLI (platforms/: gh for GitHub). The
+   PR's text and code are untrusted input to the agent, so it runs
+   read-only (see TOOLS, stripAgentConfig).
 
    Messages in (one JSON object each, length-prefixed as the browser sends):
      { type: "detect" }
-     { type: "regenerate", repo: "owner/name", number: 12, tool: "claude", model: "haiku", effort: "medium", label? }
+     { type: "regenerate", platform?: "github", repo: "owner/name", number: 12, tool: "claude", model: "haiku", effort: "medium", label? }
+     { type: "review-comments" | "comment" | "reply", platform?, repo, number, … }
      { type: "cancel" }
    Messages out:
-     { type: "tools", tools: [{ id, label, available, note }], gh: bool }
+     { type: "tools", tools: [{ id, label, available, note }], clis: { gh: bool } }
      { type: "progress", step, message }
      { type: "done", commentUrl, warnings, blocks }
      { type: "error", message, detail?, workdir? }
@@ -29,7 +31,9 @@ const PROMPT_TEMPLATE = path.join(__dirname, "guide-prompt.md");
 // numbers the diff and finishes the links: one place for both.
 const SKILL_DIR = path.join(__dirname, "..", ".agents", "skills", "pr-review-guide");
 const SKILL_MD = path.join(SKILL_DIR, "SKILL.md");
-const { annotateDiff, diffFiles, extractGuide, unquotePath } = require(path.join(SKILL_DIR, "scripts", "guide.js"));
+const { annotateDiff, diffFiles, extractGuide } = require(path.join(SKILL_DIR, "scripts", "guide.js"));
+// Where pull requests live, by the messages' "platform".
+const PLATFORMS = { github: require("./platforms/github.js") };
 const AGENT_TIMEOUT_MS = 20 * 60 * 1000;
 const INLINE_DIFF_LIMIT = 120 * 1024;
 const SHORT_PROMPT = "Read .guided-pr/PROMPT.md and follow its instructions exactly. " +
@@ -136,14 +140,12 @@ function stripAgentConfig(dir) {
   return removed;
 }
 
-/* The latest Guide written by someone the extension trusts: the PR author
-   or a repository owner, member or collaborator. Others' text never
-   reaches the agent. */
-const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-function previousGuide(body, comments, author) {
-  const trusted = comments.filter((c) => c && (TRUSTED.has(String(c.author_association || "").toUpperCase()) ||
-    (author && c.user && c.user.login === author)));
-  const guides = [body || ""].concat(trusted.map((c) => c.body || "")).filter((b) => /^## Guide\s*$/m.test(b));
+/* The latest Guide in the description or in a comment the platform marks
+   trusted (the PR author's, or a repository owner's, member's or
+   collaborator's). Others' text never reaches the agent. */
+function previousGuide(body, comments) {
+  const trusted = comments.filter((c) => c.trusted).map((c) => c.body);
+  const guides = [body || ""].concat(trusted).filter((b) => /^## Guide\s*$/m.test(b));
   return guides.length ? guides[guides.length - 1] : "";
 }
 
@@ -258,57 +260,61 @@ function detect() {
     type: "tools",
     tools: TOOLS.map((t) => ({ id: t.id, label: t.label,
       available: !t.unsupported && !!which(t.bin), note: !which(t.bin) ? "not installed" : t.unsupported ? "not offered yet" : null })),
-    gh: !!which("gh"),
+    clis: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.cli, !!which(p.cli)])),
   });
 }
 
-
-
-async function regenerate(message) {
+/* The PR a message names: its platform, project and number, checked. */
+function prTarget(message) {
+  const platform = PLATFORMS[message.platform || "github"];
+  if (!platform) throw new Error("Unknown platform.");
   const repo = String(message.repo || "");
   const number = String(message.number || "");
-  const tool = TOOLS.find((t) => t.id === message.tool);
-  if (!REPO_RE.test(repo)) throw new Error("Invalid repository name.");
+  if (!platform.validProject(repo)) throw new Error("Invalid repository name.");
   if (!/^\d{1,9}$/.test(number)) throw new Error("Invalid pull request number.");
+  return { platform, repo, number };
+}
+
+function requireBin(bin, label) {
+  const found = which(bin);
+  if (!found) throw new Error((label || "The " + bin + " CLI") + " is not installed or not on PATH.");
+  return found;
+}
+
+async function regenerate(message) {
+  const { platform, repo, number } = prTarget(message);
+  const tool = TOOLS.find((t) => t.id === message.tool);
   if (!tool) throw new Error("Unknown agent CLI.");
   const model = String(message.model || "");
   const effort = String(message.effort || "");
   if (!MODEL_RE.test(model)) throw new Error("Invalid model name: " + model);
   if (!EFFORTS.includes(effort)) throw new Error("Invalid effort: " + effort);
   const choice = { model, effort };
-  const toolPath = which(tool.bin);
-  if (!toolPath) throw new Error(tool.label + " (" + tool.bin + ") is not installed or not on PATH.");
-  const gh = which("gh");
-  if (!gh) throw new Error("The gh CLI is not installed or not on PATH.");
+  const toolPath = requireBin(tool.bin, tool.label + " (" + tool.bin + ")");
+  const cli = requireBin(platform.cli);
+  const git = requireBin("git", "git");
 
   const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "guided-pr-"));
   job.workdir = workdir;
   const checkout = path.join(workdir, "repo");
   const progress = (step, text, extra) => send(Object.assign({ type: "progress", step, message: text }, extra));
 
-  // Over HTTPS with gh's own login, whatever protocol gh is set to: an SSH
-  // agent may need a confirmation nobody sees from a background helper.
-  const git = which("git");
-  if (!git) throw new Error("git is not installed or not on PATH.");
-  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!" + JSON.stringify(gh) + " auth git-credential"];
+  // The PR's data needs no checkout: read it while cloning.
+  const reading = platform.readPr(run, cli, repo, number);
+  reading.catch(() => {});
+  const auth = platform.cloneArgs(cli);
   progress("clone", "Cloning " + repo + "…");
-  await run(git, auth.concat(["clone", "--quiet", "--filter=blob:none", "--no-checkout", "https://github.com/" + repo + ".git", checkout]), { timeout: 10 * 60 * 1000 });
+  await run(git, auth.concat(["clone", "--quiet", "--filter=blob:none", "--no-checkout", platform.cloneUrl(repo), checkout]), { timeout: 10 * 60 * 1000 });
 
   progress("checkout", "Checking out pull request #" + number + "…");
-  // pull/N/head lives in the base repository, also for PRs from forks.
-  await run(git, auth.concat(["fetch", "--quiet", "origin", "pull/" + number + "/head"]), { cwd: checkout, timeout: 5 * 60 * 1000 });
+  await run(git, auth.concat(["fetch", "--quiet", "origin", platform.headRef(number)]), { cwd: checkout, timeout: 5 * 60 * 1000 });
   await run(git, ["checkout", "--quiet", "--detach", "FETCH_HEAD"], { cwd: checkout, timeout: 5 * 60 * 1000 });
 
   progress("read", "Reading the pull request…");
-  const [view, diff, commentPages] = await Promise.all([
-    run(gh, ["pr", "view", number, "--repo", repo, "--json", "title,body,url,headRefOid,author"], { cwd: checkout }),
-    run(gh, ["pr", "diff", number, "--repo", repo], { cwd: checkout, timeout: 5 * 60 * 1000 }),
-    run(gh, ["api", "--paginate", "--slurp", "repos/" + repo + "/issues/" + number + "/comments?per_page=100"], { cwd: checkout }),
-  ]);
-  const info = JSON.parse(view);
+  const info = await reading;
+  const diff = info.diff;
   if (!diff.trim()) throw new Error("The pull request has no changes.");
-  const comments = JSON.parse(commentPages).flat();
-  const previous = previousGuide(info.body, comments, info.author && info.author.login);
+  const previous = previousGuide(info.body, info.comments);
   stripAgentConfig(checkout);
 
   const dir = path.join(checkout, ".guided-pr");
@@ -316,10 +322,10 @@ async function regenerate(message) {
   fs.appendFileSync(path.join(checkout, ".git", "info", "exclude"), "\n.guided-pr/\n");
   const annotated = annotateDiff(diff);
   fs.writeFileSync(path.join(dir, "diff-annotated.txt"), annotated);
-  const filesUrl = "https://github.com/" + repo + "/pull/" + number + "/files";
+  const filesUrl = platform.filesUrl(repo, number);
   const inline = annotated.length <= INLINE_DIFF_LIMIT;
   const prompt = guidePrompt({
-    number, repo, title: info.title, url: info.url, headSha: info.headRefOid, filesUrl,
+    number, repo, title: info.title, url: info.url, headSha: info.headSha, filesUrl,
     body: (info.body || "(no description)").replace(/^ {0,3}<details\b[\s\S]*?<\/details>[^\n]*$/gim, "").trim(),
     diffNote: inline ? "It is also included below." : "It is too large to include here: read it from the file.",
     diffInline: inline ? "```diff\n" + annotated + "```" : "",
@@ -328,7 +334,7 @@ async function regenerate(message) {
 
   const running = "Running " + tool.label + " (" + (message.label || model) + ", " + effort + " effort)…";
   const files = diffFiles(diff);
-  const finish = (answer) => extractGuide(answer, info.headRefOid, files, tool.id, model + " (" + effort + ")", filesUrl);
+  const finish = (answer) => extractGuide(answer, info.headSha, files, tool.id, model + " (" + effort + ")", filesUrl);
   // The agent reads .guided-pr/PROMPT.md; each run gets a fresh last-message file.
   const ask = async (text, round, status) => {
     fs.writeFileSync(path.join(dir, "PROMPT.md"), text);
@@ -385,14 +391,11 @@ async function regenerate(message) {
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
-  progress("post", "Posting the Guide comment with gh…");
-  let posted;
-  try {
-    posted = JSON.parse(await run(gh, ["api", "repos/" + repo + "/issues/" + number + "/comments", "-F", "body=@" + guideFile], { cwd: checkout }));
-  } catch (e) { throw new Error(ghError(e)); }
+  progress("post", "Posting the Guide comment with " + platform.cli + "…");
+  const commentUrl = await platform.postComment(run, cli, repo, number, guideFile);
   // Lines in no block or in several: posted anyway, the Guide shows them.
   const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
-  send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
+  send({ type: "done", commentUrl, warnings, blocks: result.blocks,
     coverage: { covered: result.coverage.covered, total: result.coverage.total } });
 }
 
@@ -500,81 +503,28 @@ function fixPrompt(prompt, answer, list) {
     "else as it was. Answer with the Guide comment only, starting with the `## Guide` heading.\n";
 }
 
-/* The agent gets no GitHub credentials: it only reads the checkout. */
+/* The agent gets no platform credentials: it only reads the checkout. */
 function agentEnv() {
   const env = Object.assign({}, process.env);
   for (const name of Object.keys(env)) {
-    if (/^(GH|GITHUB)_.*TOKEN$|^GH_ENTERPRISE_TOKEN$|^GITHUB_TOKEN$/i.test(name)) delete env[name];
+    if (Object.values(PLATFORMS).some((p) => p.tokenEnv.test(name))) delete env[name];
   }
   return env;
 }
 
 /* ---------- review comments (Guide: comment on a line, reply) ---------- */
 
-const SHA_RE = /^[0-9a-f]{40}$/;
-const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const FULL_JSON = "Accept: application/vnd.github.full+json";
-
-/* Validates a review-comment request and returns the gh arguments for it.
-   gh runs without a shell; values go in as -f (raw string) fields. */
-function reviewArgs(message) {
-  const repo = String(message.repo || "");
-  const number = String(message.number || "");
-  if (!REPO_RE.test(repo)) throw new Error("Invalid repository name.");
-  if (!/^\d{1,9}$/.test(number)) throw new Error("Invalid pull request number.");
-  const base = "repos/" + repo + "/pulls/" + number + "/comments";
-  if (message.type === "review-comments") return ["api", "--paginate", "--slurp", base + "?per_page=100", "-H", FULL_JSON];
-  const body = String(message.body == null ? "" : message.body);
-  if (!body.trim()) throw new Error("The comment is empty.");
-  if (body.length > 65536) throw new Error("The comment is too long.");
-  if (message.type === "reply") {
-    const id = String(message.inReplyTo || "");
-    if (!/^\d{1,20}$/.test(id)) throw new Error("Invalid comment id.");
-    return ["api", "-X", "POST", base + "/" + id + "/replies", "-H", FULL_JSON, "-f", "body=" + body];
-  }
-  if (message.type === "comment") {
-    const file = String(message.path || "");
-    const line = Number(message.line);
-    const side = String(message.side || "");
-    const commit = String(message.commit || "");
-    if (!file || file.length > 4096 || /[\0\r\n]/.test(file) || file.startsWith("/")) throw new Error("Invalid file path.");
-    if (!Number.isInteger(line) || line < 1 || line > 10000000) throw new Error("Invalid line number.");
-    if (side !== "LEFT" && side !== "RIGHT") throw new Error("Invalid diff side.");
-    if (!SHA_RE.test(commit)) throw new Error("Invalid commit.");
-    return ["api", "-X", "POST", base, "-H", FULL_JSON,
-      "-f", "body=" + body, "-f", "commit_id=" + commit, "-f", "path=" + file, "-F", "line=" + line, "-f", "side=" + side];
-  }
-  throw new Error("Unknown request.");
-}
-
-/* gh's error as one readable line: GitHub's own reasons (JSON on stdout,
-   e.g. "line must be part of the diff") or gh's message without hints. */
-function ghError(error) {
-  try {
-    const body = JSON.parse(error.stdout || "");
-    const reasons = (body.errors || []).map((e) => (typeof e === "string" ? e : [String(e.field || "").split(".").pop(), e.message || e.code].filter(Boolean).join(" "))).filter(Boolean);
-    if (reasons.length) return (body.message ? body.message + ": " : "") + reasons.join("; ");
-    if (body.message) return body.message;
-  } catch (e) {}
-  const detail = String(error.detail || "").split("\n").filter((l) => l.trim() && !/^\s*(hint:|-\s)/.test(l)).join(" ").trim();
-  const api = detail.match(/gh: (.+?)(?: \(HTTP \d+\))?$/);
-  return api ? api[1] : detail || error.message;
-}
-
 async function reviewComments(message) {
-  const args = reviewArgs(message);
-  const gh = which("gh");
-  if (!gh) throw new Error("The gh CLI is not installed or not on PATH.");
+  const { platform } = prTarget(message);
+  const args = platform.reviewArgs(message);
+  const cli = requireBin(platform.cli);
   let out;
   try {
-    out = await run(gh, args, { timeout: 60 * 1000 });
+    out = await run(cli, args, { timeout: 60 * 1000 });
   } catch (error) {
-    throw new Error(ghError(error));
+    throw new Error(platform.error(error));
   }
-  // GitHub's JSON as it is: the extension picks the fields it shows.
-  const data = JSON.parse(out || "null");
-  if (message.type === "review-comments") return { type: "review-comments", comments: [].concat(...(Array.isArray(data) ? data : [])) };
-  return { type: message.type, comment: data || {} };
+  return platform.reviewResult(message, out);
 }
 
 async function handle(message) {
@@ -613,10 +563,10 @@ if (require.main === module) {
       console.log((ok ? "  \u2713 " : "  \u2717 ") + t.label + (t.label.includes("(" + t.bin + ")") ? "" : " (" + t.bin + ")") +
         (t.unsupported ? " \u2014 not supported: " + t.unsupported : ""));
     }
-    console.log((which("gh") ? "  \u2713 " : "  \u2717 ") + "gh CLI");
+    for (const p of Object.values(PLATFORMS)) console.log((which(p.cli) ? "  \u2713 " : "  \u2717 ") + p.cli + " CLI (" + p.label + ")");
   } else {
     serve(); // started by the browser
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, problemLines, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, previousGuide, stripAgentConfig, prTarget, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };

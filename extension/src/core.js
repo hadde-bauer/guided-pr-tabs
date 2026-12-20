@@ -11,10 +11,6 @@
     return TRUSTED_ASSOCIATIONS.indexOf(String(association).toUpperCase()) !== -1;
   }
 
-  function text(el) {
-    return (el && el.textContent ? el.textContent : "").replace(/\s+/g, " ").trim();
-  }
-
   function normalizeTitle(value) {
     return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
@@ -504,24 +500,44 @@
     return ignored;
   }
   /* The longest matching of equal items of a and b that keeps both orders
-     (a longest common subsequence), as [index in a, index in b] pairs. */
+     (a longest common subsequence), as [index in a, index in b] pairs.
+     Equal ends are matched directly (a re-indented file is one long run);
+     the table covers only the middle, and past MATCH_CELLS a greedy
+     in-order match stands in for it. */
+  var MATCH_CELLS = 4000000;
   function matchInOrder(a, b) {
-    if (!a.length || !b.length) return [];
-    var table = [];
-    for (var x = 0; x <= a.length; x++) { table.push([]); for (var y = 0; y <= b.length; y++) table[x].push(0); }
-    for (x = a.length - 1; x >= 0; x--) {
-      for (y = b.length - 1; y >= 0; y--) {
-        table[x][y] = a[x] === b[y] ? table[x + 1][y + 1] + 1 : Math.max(table[x + 1][y], table[x][y + 1]);
+    var pairs = [];
+    var lo = 0;
+    var hiA = a.length;
+    var hiB = b.length;
+    while (lo < hiA && lo < hiB && a[lo] === b[lo]) { pairs.push([lo, lo]); lo++; }
+    var tail = [];
+    while (hiA > lo && hiB > lo && a[hiA - 1] === b[hiB - 1]) { hiA--; hiB--; tail.unshift([hiA, hiB]); }
+    var n = hiA - lo;
+    var m = hiB - lo;
+    if (n && m) {
+      if ((n + 1) * (m + 1) > MATCH_CELLS) {
+        var y0 = lo;
+        for (var g = lo; g < hiA; g++) {
+          for (var h = y0; h < hiB; h++) { if (a[g] === b[h]) { pairs.push([g, h]); y0 = h + 1; break; } }
+        }
+      } else {
+        var table = [];
+        for (var x = 0; x <= n; x++) table.push(new Int32Array(m + 1));
+        for (x = n - 1; x >= 0; x--) {
+          for (var y = m - 1; y >= 0; y--) {
+            table[x][y] = a[lo + x] === b[lo + y] ? table[x + 1][y + 1] + 1 : Math.max(table[x + 1][y], table[x][y + 1]);
+          }
+        }
+        x = 0; y = 0;
+        while (x < n && y < m) {
+          if (a[lo + x] === b[lo + y]) { pairs.push([lo + x, lo + y]); x++; y++; }
+          else if (table[x + 1][y] >= table[x][y + 1]) x++;
+          else y++;
+        }
       }
     }
-    var pairs = [];
-    x = 0; y = 0;
-    while (x < a.length && y < b.length) {
-      if (a[x] === b[y]) { pairs.push([x, y]); x++; y++; }
-      else if (table[x + 1][y] >= table[x][y + 1]) x++;
-      else y++;
-    }
-    return pairs;
+    return pairs.concat(tail);
   }
   function lineSide(line) {
     return line.kind === "addition" ? "+" : line.kind === "deletion" ? "-" : " ";
@@ -591,39 +607,25 @@
   }
 
 
-  /* Group line indexes into display segments, padding changed lines with
-     `context` unchanged lines inside the same hunk. */
-  function segments(file, indexes, context) {
+  /* indexes plus up to `context` unchanged lines around each change in
+     them, within its hunk, sorted. Context is unchanged lines only, as in
+     Files changed: a change that is not in indexes (another block's) ends
+     it. */
+  function withContext(file, indexes, context) {
     var keep = {};
     indexes.forEach(function (i) { keep[i] = true; });
-    // Context is unchanged lines only, as in Files changed: a change that
-    // is not in indexes (another block's) ends it.
-    if (context) {
-      indexes.forEach(function (i) {
-        if (!isChange(file.lines[i])) return;
-        [-1, 1].forEach(function (step) {
-          for (var d = 1; d <= context; d++) {
-            var k = i + step * d;
-            var line = file.lines[k];
-            if (!line || line.hunk !== file.lines[i].hunk || (isChange(line) && !keep[k])) break;
-            keep[k] = true;
-          }
-        });
+    indexes.forEach(function (i) {
+      if (!isChange(file.lines[i])) return;
+      [-1, 1].forEach(function (step) {
+        for (var d = 1; d <= context; d++) {
+          var k = i + step * d;
+          var line = file.lines[k];
+          if (!line || line.hunk !== file.lines[i].hunk || (isChange(line) && !keep[k])) break;
+          keep[k] = true;
+        }
       });
-    }
-    var sorted = Object.keys(keep).map(Number).sort(function (a, b) { return a - b; });
-    var out = [];
-    var current = null;
-    sorted.forEach(function (i) {
-      var line = file.lines[i];
-      if (!current || i !== current.last + 1 || line.hunk !== file.lines[current.last].hunk) {
-        current = { hunk: line.hunk, lines: [], last: i };
-        out.push(current);
-      }
-      current.lines.push(line);
-      current.last = i;
     });
-    return out;
+    return Object.keys(keep).map(Number).sort(function (a, b) { return a - b; });
   }
 
   /* The unchanged stretches of a file that the diff leaves out, for
@@ -710,18 +712,15 @@
   }
 
   root.GPTCore = {
-    TRUSTED_ASSOCIATIONS: TRUSTED_ASSOCIATIONS,
     isTrusted: isTrusted,
     parseUnifiedDiff: parseUnifiedDiff,
     resolveRefFile: resolveRefFile,
     claimRange: claimRange,
-    segments: segments,
+    withContext: withContext,
     fileGaps: fileGaps,
     planGuide: planGuide,
     ignoredLines: ignoredLines,
     lineSide: lineSide,
-    inferAssetKind: inferAssetKind,
-    markdownBlocks: markdownBlocks,
     plain: plain,
     refFromLink: refFromLink,
     anchorFiles: anchorFiles,

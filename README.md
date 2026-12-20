@@ -3,6 +3,80 @@
 Browser extension that adds **Review Guide** and **Review Assets** tabs to pull requests,
 starting with GitHub and Firefox (Chrome and GitLab come later).
 
+## Features
+
+✅ works and is tested · ⚠️ implemented, not fully tested · ⬜ not yet
+
+GitHub is the reference; GitLab (merge requests, the `glab` CLI) follows
+feature by feature.
+
+### Tabs on the pull request
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ⬜ |
+| Every page layout (GitHub: logged out, React, Overview preview) | ✅ | ⬜ |
+| Links that open a tab (`#gpt-guide`, `#gpt-assets`), Back/Forward, reload | ✅ | ⬜ |
+| Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ⬜ |
+| Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ⬜ |
+| Only trusted authors count (author, owner, member, collaborator); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ⬜ |
+| Empty states with a way to get a post | ✅ | ⬜ |
+| Public PRs without signing in, private ones with the browser session | ✅ | ⬜ |
+
+### Review Guide tab
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Chapters and blocks with short descriptions (inline code, bold, links) | ✅ | ⬜ |
+| Diff excerpts per block, line-exact from the link anchors | ✅ | ⬜ |
+| Unified and Split layout | ✅ | ⬜ |
+| 3 context lines around changes; expand unchanged lines | ✅ | ⬜ |
+| Coverage count; Remaining changes section for lines in no block | ✅ | ⬜ |
+| Ignored changes section (blank lines, whitespace-only changes, imports) | ✅ | ⬜ |
+| Warning when the Guide is for an older commit | ✅ | ⬜ |
+| Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ⬜ |
+| Review threads under their lines | ✅ | ⬜ |
+| Comment on a line and reply to threads (through the local helper) | ✅ | ⬜ |
+
+### Review Assets tab
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Gallery by group with captions | ✅ | ⬜ |
+| Viewers: images, video, sandboxed HTML, Markdown, PDF/text, download card | ✅ | ⬜ |
+| External media only after a click | ✅ | ⬜ |
+
+### Generate Guide locally
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Native helper, installed once with `native/install.sh` (Firefox) | ✅ | ⬜ |
+| Generate / Regenerate Guide dialog: CLI › model › effort, saved per repository | ✅ | ⬜ |
+| Live steps, the agent's current action, errors | ✅ | ⬜ |
+| Clone the PR, number the diff, check the ranges, one retry for leftover lines | ✅ | ⬜ |
+| Post the Guide as your comment (`gh` / `glab`), the tab reloads in place | ✅ | ⬜ |
+| Claude CLI (sandboxed, read-only) | ✅ | ⬜ |
+| Antigravity CLI (agy) and Muse CLI: isolation checked, full run not verified | ⚠️ | ⬜ |
+| Codex, Grok, OpenCode: listed as untested, not offered | ⬜ | ⬜ |
+
+### Agent skills
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| `pr-review-guide`: write and post a Guide (`scripts/guide.js` numbers the diff, finishes and checks) | ✅ | ⬜ |
+| `pr-review-asset`: add, replace or remove Assets | ✅ | ⬜ |
+| Hooks that block posting a broken Guide or Assets | ✅ | ⬜ |
+
+### Browsers and testing
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Firefox | ✅ | ⬜ |
+| Chromium (load unpacked; the helper is registered for Firefox only) | ⚠️ | ⬜ |
+| Unit tests on captured pages (`npm test`) | ✅ | ⬜ |
+| End-to-end suite in a real Firefox (`npm run e2e`) | ✅ | ⬜ |
+| Dev Firefox an agent can drive (`npm run dev`) | ✅ | ⬜ |
+
 ## How it works
 
 Pull request authors (or their agents) describe a change in ordinary,
@@ -151,6 +225,31 @@ review threads) in each layout: `loggedout` (a fresh profile), `react`
 picks layouts, `GPT_ONLY=regex` picks scenarios, and `GPT_E2E_WRITE=1`
 also posts a review comment and a reply on PR #12 from the Guide and
 deletes them afterwards.
+
+### Structure
+
+Content scripts load in manifest order; each module is a global
+(`GPTCore`, `GPTExt`, …) without a build step.
+
+- `core.js`: posts, diffs and Guide plans; no DOM and no platform (also
+  runs in Node).
+- `ext.js`: what every module shares: the browser API, the local helper,
+  DOM helpers, fetching, and the **platform registry**, with the adapter
+  interface documented at its top.
+- `github.js`: the GitHub adapter: URLs, page_data JSON, the diff, nav
+  tabs and selection, Files changed links, review comments without the
+  helper. **A new platform** (GitLab) is one sibling file that
+  registers the same interface, plus its hosts in the manifest.
+- `tabs.js`: the **tab registry** and the views every tab shares (empty
+  state, message). `guide.js` and `assets.js` each register their tab
+  (label, icon, count, empty state, render). **A new tab** is one module
+  that registers here, plus its manifest line.
+- `comments.js` (review threads), `agent.js` (the Generate Guide dialog),
+  `main.js` (wiring: picks the platform, loops over the tabs; knows
+  neither).
+- `native/guided-pr-agent.js` runs the agents; `native/platforms/github.js`
+  does everything with `gh` (read the PR, clone, post, review comments).
+  A `glab` module beside it serves GitLab.
 
 Two agent skills in `.agents/skills/` maintain PR content:
 

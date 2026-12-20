@@ -1,11 +1,14 @@
 /* "Regenerate Guide" button and dialog. The work happens outside the
    browser: the background script relays to a native host
    (native/guided-pr-agent.js) that checks the PR out in a temp folder,
-   runs the chosen agent CLI read-only, and posts the new Guide with gh.
+   runs the chosen agent CLI read-only, and posts the new Guide with the
+   platform's CLI (gh).
    When it is posted, the dialog closes and the Guide reloads in place. */
 (function (root) {
   "use strict";
-  var api = root.GPTGitHub ? root.GPTGitHub.extensionApi() : null;
+  var Ext = root.GPTExt;
+  var api = Ext.api();
+  var el = Ext.el;
   var Icons = root.GPTIcons;
   // Saved choice ({ tool, model }): per repository, and the last one used
   // as the default for repositories without one. browser.storage.local
@@ -16,13 +19,6 @@
   // Jobs whose result this page has already acted on (the button and the
   // dialog both hear about it).
   var finished = {};
-
-  function el(doc, tag, cls, textValue) {
-    var node = doc.createElement(tag);
-    if (cls) node.className = cls;
-    if (textValue != null) node.textContent = textValue;
-    return node;
-  }
 
   function spinner(doc) {
     var ns = "http://www.w3.org/2000/svg";
@@ -143,7 +139,7 @@
     return api && api.storage && api.storage.local ? api.storage.local : null;
   }
   function repoKey(pr) {
-    return CHOICE_KEY + ":" + (pr.owner + "/" + pr.repo).toLowerCase();
+    return CHOICE_KEY + ":" + (pr.platform && pr.platform !== "github" ? pr.platform + ":" : "") + pr.project.toLowerCase();
   }
   function loadChoice(pr) {
     var area = storage();
@@ -162,10 +158,7 @@
     try { Promise.resolve(area.set(items)).catch(function () {}); } catch (e) {}
   }
 
-  function connect() {
-    if (!api || !api.runtime || !api.runtime.connect) return null;
-    try { return api.runtime.connect({ name: "gpt-agent" }); } catch (e) { return null; }
-  }
+  var connect = Ext.connectHelper;
 
   /* A job has posted its Guide: once per page, whoever hears it first
      (the dialog or the toolbar button) closes the dialog and reloads. */
@@ -693,6 +686,8 @@
   /* first: the PR has no Guide yet, so the dialog says "Generate". */
   function openDialog(doc, pr, onDone, first) {
     var action = first ? "Generate Guide" : "Regenerate Guide";
+    var platform = Ext.platformOf(pr);
+    var cli = platform ? platform.cli : "gh";
     if (doc.querySelector(".gpt-overlay")) return;
     var port = connect();
     var overlay = el(doc, "div", "gpt-overlay");
@@ -721,7 +716,7 @@
       "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and pull requests you trust."));
     body.appendChild(warning);
     body.appendChild(el(doc, "p", "gpt-dialog-text",
-      "The new Guide for pull request #" + pr.number + " is posted as your comment (via gh CLI), and the Guide tab updates."));
+      "The new Guide for pull request #" + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
 
     var field = el(doc, "div", "gpt-field");
     var fieldLabel = el(doc, "span", "gpt-field-label", "Agent");
@@ -844,10 +839,9 @@
       var choice = picker.value;
       if (!canStart()) return;
       saveChoice(pr, { tool: choice.tool, model: choice.model, effort: choice.effort });
-      port.postMessage({
-        type: "start", prKey: pr.key, repo: pr.owner + "/" + pr.repo, number: Number(pr.number),
-        tool: choice.tool, model: choice.model, effort: choice.effort,
-      });
+      port.postMessage(Object.assign({ type: "start", prKey: pr.key }, Ext.helperTarget(pr), {
+        number: Number(pr.number), tool: choice.tool, model: choice.model, effort: choice.effort,
+      }));
     });
 
     function detect() {
@@ -880,7 +874,7 @@
         detected = {};
         message.tools.forEach(function (t) { detected[t.id] = t; });
         updateTools();
-        if (!message.gh) render({ status: "error", type: "unavailable", message: "The gh CLI was not found. Install it and run gh auth login." });
+        if (!message.clis || !message.clis[cli]) render({ status: "error", type: "unavailable", message: "The " + cli + " CLI was not found. Install it and run " + cli + " auth login." });
         else if (!current || current.status !== "running") render(current && current.status !== "error" ? current : null);
       } else if (message.type === "unavailable") {
         render({ status: "error", type: "unavailable", message: message.message, detail: message.detail });
@@ -896,6 +890,6 @@
     picker.button.focus();
   }
 
-  root.GPTAgent = { buildButton: buildButton, openDialog: openDialog, Picker: Picker, menuTools: menuTools };
+  root.GPTAgent = { buildButton: buildButton, openDialog: openDialog, Picker: Picker };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTAgent;
 })(typeof window !== "undefined" ? window : globalThis);

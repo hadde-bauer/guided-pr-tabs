@@ -6,10 +6,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const helper = require("../native/guided-pr-agent.js");
+const github = require("../native/platforms/github.js");
+const { loadScripts } = require("./scripts.js");
 
 function win(html) {
   const dom = new JSDOM(html || "<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
-  for (const f of ["core.js", "icons.js", "github.js"]) dom.window.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
+  loadScripts(dom.window, ["main.js"]);
   return dom.window;
 }
 
@@ -59,10 +61,12 @@ test("helper: the previous Guide comes only from trusted authors", () => {
     { author_association: "MEMBER", user: { login: "m" }, body: guide("member") },
     { author_association: "NONE", user: { login: "drive-by" }, body: guide("injected") },
   ];
-  assert.match(helper.previousGuide("", comments, "author"), /member/);
+  // GitHub marks who is trusted; the helper keeps only their Guides.
+  const trusted = (items) => github.comments(items, "author");
+  assert.match(helper.previousGuide("", trusted(comments)), /member/);
   comments.push({ author_association: "CONTRIBUTOR", user: { login: "author" }, body: guide("pr author") });
-  assert.match(helper.previousGuide("", comments, "author"), /pr author/);
-  assert.equal(helper.previousGuide("", [comments[1]], "author"), "");
+  assert.match(helper.previousGuide("", trusted(comments)), /pr author/);
+  assert.equal(helper.previousGuide("", trusted([comments[1]])), "");
 });
 
 test("helper: agent configuration is removed from the checkout", () => {
@@ -105,7 +109,7 @@ test("a prose link above Changes does not take a block's file reference", () => 
 
 test("comment HTML loses javascript: links hidden with whitespace", () => {
   const w = win();
-  const box = w.GPTGitHub.htmlBody(w.document, '<a href="java&#9;script:alert(1)">a</a><a href="&#1;javascript:x">b</a><a href="https://ok.example/">c</a>', true);
+  const box = w.GPTExt.sanitizeHtml(w.document, '<a href="java&#9;script:alert(1)">a</a><a href="&#1;javascript:x">b</a><a href="https://ok.example/">c</a>');
   const hrefs = Array.from(box.querySelectorAll("a"), (a) => a.getAttribute("href"));
   assert.deepEqual(hrefs, [null, null, "https://ok.example/"]);
 });
