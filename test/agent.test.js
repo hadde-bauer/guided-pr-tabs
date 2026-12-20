@@ -251,6 +251,11 @@ test("writeGuide asks once more for leftover lines and keeps only a better answe
   assert.equal(result.rounds, 2);
   assert.equal(result.coverage.covered, 4);
 
+  // A second answer without its "## Guide" heading still counts.
+  ({ result } = await run([partial, complete.replace("## Guide\n\n", "")]));
+  assert.equal(result.rounds, 2);
+  assert.equal(result.coverage.covered, 4);
+
   // A second answer that is no better, or not a Guide: the first stays.
   for (const second of [partial, "Sorry, I can't."]) {
     ({ result } = await run([partial, second]));

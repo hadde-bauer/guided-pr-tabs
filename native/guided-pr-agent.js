@@ -371,7 +371,10 @@ async function writeGuide(prompt, ask, finish, checking, cancelled) {
   const left = problems(result);
   if (!left.length) return Object.assign(result, { rounds: 1 });
   try {
-    const retry = finish(await ask(fixPrompt(prompt, answer, left), 2));
+    // A second answer often drops the "## Guide" heading: restore it.
+    let second = String(await ask(fixPrompt(prompt, answer, left), 2) || "");
+    if (!/^## Guide\s*$/m.test(second) && /^### /m.test(second)) second = "## Guide\n\n" + second.slice(second.search(/^### /m));
+    const retry = finish(second);
     if (problems(retry).length < left.length) return Object.assign(retry, { rounds: 2 });
   } catch (e) {
     if (cancelled && cancelled()) throw e;
@@ -392,7 +395,7 @@ function fixPrompt(prompt, answer, list) {
     list.map((p) => "- " + p).join("\n") + "\n\n" +
     "Answer with the complete Guide again, with these lines fixed: add a line in no block to the block it belongs " +
     "to (widen a range or add a link), and end ranges that share lines where the next begins. Keep everything " +
-    "else as it was. Answer with the Guide comment only.\n";
+    "else as it was. Answer with the Guide comment only, starting with the `## Guide` heading.\n";
 }
 
 /* The agent gets no GitHub credentials: it only reads the checkout. */
