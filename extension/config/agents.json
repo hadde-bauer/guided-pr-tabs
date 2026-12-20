@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Agent CLIs and models offered by Regenerate Guide. Models by nickname: label is shown, target is the model id passed to the CLI. Efforts in menu order; effort is the default. isolation: what the CLI's isolation gives (chips: sandboxed, partly sandboxed, read-only), detail: its tooltip; tested: false marks a CLI as untested (not run by the helper yet). Users will be able to override this file (extension storage key agentsConfig).",
+  "about": "Agent CLIs and models offered by Regenerate Guide. Models by nickname: label is shown, target is the model id passed to the CLI. Efforts in menu order; effort is the default. isolation: what the CLI's isolation gives (chips: sandboxed, partly sandboxed, read-only), detail: its tooltip; tested: false marks a CLI as untested (not run by the helper yet). Users can replace this file on the settings page (extension storage key agentsConfig).",
   "efforts": {
     "low": "Low",
     "medium": "Medium",

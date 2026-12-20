@@ -1,7 +1,7 @@
 /* GitLab adapter: everything that knows GitLab (its URLs, REST API and
    merge request page markup) lives here. Same interface as github.js (see
-   ext.js). Works on gitlab.com and on self-hosted instances the manifest
-   lists (the local test instance on 127.0.0.1:8929).
+   ext.js). Works on gitlab.com and on the self-managed instances added on
+   the settings page (the local test instance on 127.0.0.1:8929).
 
    Data comes from the page's own origin with the browser session, so
    private projects work for a signed-in user and public ones signed out:
@@ -22,7 +22,7 @@
 
   /* /<group/sub/project>/-/merge_requests/<iid>[/diffs|/commits|/pipelines|/reports],
      on any host the content script runs on but github.com: GitLab is
-     self-hosted under many names (the manifest lists the ones served). */
+     self-hosted under many names (the settings page adds them). */
   function parsePrUrl(location) {
     var hostname = location.hostname || String(location.host || "").replace(/:\d+$/, "");
     if (/(^|\.)github\.com$/.test(hostname)) return null;

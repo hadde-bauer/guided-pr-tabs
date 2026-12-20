@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light dark;
+  font: message-box;
+  font-size: 15px;
+}
+
+body {
+  max-width: 44rem;
+  margin: 0;
+  padding: 0 4px 16px;
+  line-height: 1.45;
+}
+
+section + section {
+  margin-top: 28px;
+}
+
+h2 {
+  font-size: 1.2em;
+  margin: 16px 0 6px;
+}
+
+p {
+  margin: 6px 0;
+}
+
+code {
+  font-size: 0.92em;
+}
+
+form,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#host {
+  flex: 1;
+}
+
+input,
+textarea,
+button {
+  font: inherit;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: monospace;
+  font-size: 0.85em;
+  tab-size: 2;
+}
+
+#hosts {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+#hosts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+#hosts li span {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  opacity: 0.75;
+}
+
+.status:empty {
+  display: none;
+}
+
+.status.error {
+  color: #d70022;
+  white-space: pre-line;
+}
+
+@media (prefers-color-scheme: dark) {
+  .status.error {
+    color: #ff848b;
+  }
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Guided PR Tabs settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <section aria-labelledby="hosts-title">
+    <h2 id="hosts-title">GitLab hosts</h2>
+    <p>The tabs work on github.com and gitlab.com. Add a self-managed GitLab to get them there too: Firefox asks you to allow access to it.</p>
+    <form id="host-form">
+      <label for="host">Address</label>
+      <input id="host" type="text" placeholder="https://gitlab.example.com" autocomplete="off" spellcheck="false">
+      <button type="submit">Add</button>
+    </form>
+    <p id="host-status" class="status" role="status"></p>
+    <ul id="hosts"></ul>
+    <p id="hosts-empty" class="hint">No hosts added.</p>
+    <p class="hint">Access covers every port of the host. Reload pages that were open before. Regenerate Guide and comments also need a <code>glab</code> login for the host: <code>glab auth login --hostname gitlab.example.com</code>.</p>
+  </section>
+
+  <section aria-labelledby="agents-title">
+    <h2 id="agents-title">Agents</h2>
+    <p>The CLIs, models and efforts Regenerate Guide offers, as JSON. Models go by nickname: <code>label</code> is shown, <code>target</code> is the model id the CLI gets; <code>efforts</code> in menu order, <code>effort</code> the default. A saved config replaces the built-in one, also after updates, until you reset it.</p>
+    <p id="agents-source" class="hint"></p>
+    <textarea id="agents" rows="22" spellcheck="false" aria-labelledby="agents-title"></textarea>
+    <div class="actions">
+      <button id="agents-save" type="button">Save</button>
+      <button id="agents-reset" type="button">Reset to defaults</button>
+    </div>
+    <p id="agents-status" class="status" role="status"></p>
+  </section>
+
+  <script src="options.js"></script>
+</body>
+</html>

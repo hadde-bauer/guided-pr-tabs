@@ -23,6 +23,7 @@
   },
   "permissions": [
     "nativeMessaging",
+    "scripting",
     "storage"
   ],
   "host_permissions": [
@@ -34,11 +35,17 @@
     "https://user-images.githubusercontent.com/*",
     "https://gitlab.com/*"
   ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
   "background": {
     "scripts": [
       "src/background.js"
     ],
     "service_worker": "src/background.js"
+  },
+  "options_ui": {
+    "page": "options/options.html"
   },
   "web_accessible_resources": [
     {
@@ -49,8 +56,7 @@
         "icons/brands/*.svg"
       ],
       "matches": [
-        "https://github.com/*",
-        "https://gitlab.com/*"
+        "*://*/*"
       ]
     }
   ],

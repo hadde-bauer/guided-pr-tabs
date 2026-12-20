@@ -70,6 +70,14 @@ feature by feature.
 | `pr-review-asset`: add, replace or remove Assets | ✅ | ✅ |
 | Checked posting (`guide.js post`, `assets.js post`) | ✅ | ✅ |
 
+### Settings page
+
+| Feature | GitHub | GitLab |
+| --- | --- | --- |
+| Settings page (Add-ons Manager › Guided PR Tabs › Preferences) | ✅ | ✅ |
+| Self-managed hosts, added on the settings page (Firefox asks for access; removing one revokes it) | ⬜ | ✅ |
+| Agent config as JSON: checked on Save, Reset to the defaults | ✅ | ✅ |
+
 ### Browsers and testing
 
 | Feature | GitHub | GitLab |
@@ -122,8 +130,8 @@ newest. See
 [sample/comments](sample/comments) for copy-paste drafts and
 [sample](sample) for the test material this project develops against.
 
-On GitLab merge requests (gitlab.com and the instances the manifest
-lists, see below) the same Markdown works. A Guide link points into the
+On GitLab merge requests (gitlab.com and the self-managed instances
+added on the settings page, see below) the same Markdown works. A Guide link points into the
 Changes tab the way GitLab's own line links do,
 `…/-/merge_requests/N/diffs?file_path=<path>#line_<sha1 of the path,
 9 digits>_A<line>` (the older Changes view: `#<sha1 of the path>_<old>_<new>`):
@@ -161,13 +169,18 @@ Then open a pull request — PR #1 of this repository is the live demo.
 Chromium works too for development: “Load unpacked” with the
 `extension/` folder.
 
-GitLab: the manifest lists gitlab.com. For a self-hosted GitLab, add
-its origin to `host_permissions`, `content_scripts.matches` and
-`web_accessible_resources.matches` (match patterns take no port). The
-local test instance from [tools/gitlab-local](tools/gitlab-local/README.md)
-is not in the released manifest: `npm run dev` adds `http://127.0.0.1/*`
-to its copy of the extension (`GPR_DEV_HOSTS`, see
-`tools/dev-manifest.js`).
+GitLab: gitlab.com works as is. For a self-managed GitLab, open the
+add-on's settings (`about:addons` › Guided PR Tabs › Preferences), enter
+its address (`https://gitlab.example.com`) and click **Add**; Firefox
+asks for access to the host. Access covers every port of a host
+(Firefox's match patterns match nothing when they name a port), and the
+background script registers the content scripts for every host granted
+this way. **Remove** revokes the access again. Regenerate Guide and
+comments use `glab`, so sign in to the host there too
+(`glab auth login --hostname gitlab.example.com`). `npm run dev` and
+`npm run e2e:gitlab` add the local test instance from
+[tools/gitlab-local](tools/gitlab-local/README.md) on the settings page
+themselves (`GPR_DEV_HOSTS`, see `tools/dev-hosts.js`).
 
 ## Regenerate a Guide with a local agent
 
@@ -192,8 +205,9 @@ nickname (Claude: Haiku, Sonnet, Opus, Fable, which always mean the latest
 version; agy: Neon, Carbon, Helium; muse: Wonder, Ember, Spark), the model
 id each runs as, its efforts and default effort. muse only accepts
 versioned ids, so its entries need updating when muse ships new versions.
-A user's own version of the file in the add-on's storage (key
-`agentsConfig`) replaces it; an options page to edit it comes later. The
+Edit it on the add-on's settings page: the JSON is checked on Save, and
+a saved version (storage key `agentsConfig`) replaces the file, also after
+updates, until **Reset to defaults**. The
 choice is saved in the add-on's storage (`browser.storage.local`) per
 repository; the last one is the default elsewhere. Brand icons:
 [Dashboard Icons](https://dashboardicons.com) (Apache-2.0,
@@ -286,6 +300,8 @@ Content scripts load in manifest order; each module is a global
   tabs and selection, Files changed links, review comments without the
   helper. **A new platform** is one sibling file that registers the
   same interface, plus its hosts in the manifest.
+- `options/`: the settings page (hosts, agent config); `background.js`
+  registers the content scripts for the hosts added there.
 - `gitlab.js`: the GitLab adapter: the same interface for merge
   requests, its own anchor scheme for Guide links (core takes it from
   the adapter), the tabs in GitLab's tab bar and its sticky copy.

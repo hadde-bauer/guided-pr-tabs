@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /* End-to-end check in real Firefox against the local GitLab
    (tools/gitlab-local: up, seed), like tools/e2e.js for GitHub. The
-   extension is loaded as a temporary add-on, from a copy with the local
-   host added (tools/dev-manifest.js). Merge requests are found by their
-   source branch:
+   extension is loaded as a temporary add-on, and the local host is added
+   on its settings page (tools/dev-hosts.js). Merge requests are found by
+   their source branch:
 
      posts  test/inline-comments  (the seed's Guide, Assets and a review
                                    thread with a reply)
@@ -18,7 +18,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
-const { addDevHosts } = require("./dev-manifest.js");
+const { LAUNCH, addHosts } = require("./dev-hosts.js");
 const { loadEnv } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
@@ -213,12 +213,15 @@ async function runLayout(name, ext, mrs) {
     headless: !process.env.HEADFUL,
     userDataDir: profile,
     defaultViewport: { width: 1440, height: 1000 },
+    env: LAUNCH.env,
+    extraPrefsFirefox: LAUNCH.extraPrefsFirefox,
   });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
   let passed = 0;
   try {
     await browser.installExtension(ext);
+    await addHosts(browser, [BASE]);
     const page = await browser.newPage();
     if (name === "signedin") await signIn(page);
     else await page.goto(BASE + "/explore", { waitUntil: "load", timeout: 60000 });
@@ -266,20 +269,12 @@ async function main() {
   const wanted = process.env.GPR_LAYOUTS ? process.env.GPR_LAYOUTS.split(",") : ["loggedout", "signedin"];
   for (const name of wanted) if (!/^(loggedout|signedin)$/.test(name)) throw new Error("unknown layout " + name);
   const mrs = await mergeRequests();
-  // The local host is no host of the released manifest: a copy with it.
-  const ext = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-gitlab-ext-"));
-  fs.cpSync(SOURCE, ext, { recursive: true });
-  addDevHosts(ext, [new URL(BASE).protocol + "//" + new URL(BASE).hostname + "/*"]);
   let failed = 0;
   let passed = 0;
-  try {
-    for (const name of wanted) {
-      const result = await runLayout(name, ext, mrs);
-      failed += result.failed;
-      passed += result.passed;
-    }
-  } finally {
-    fs.rmSync(ext, { recursive: true, force: true });
+  for (const name of wanted) {
+    const result = await runLayout(name, SOURCE, mrs);
+    failed += result.failed;
+    passed += result.passed;
   }
   console.log(failed ? failed + " failed, " + passed + " passed" : "all " + passed + " passed");
   process.exit(failed ? 1 : 0);
