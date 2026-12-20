@@ -72,12 +72,11 @@ test("a job's steps: each ends when the next starts, the agent's action shows, a
   const native = natives[0];
   const last = () => received.filter((m) => m.type === "state").pop().state;
   native.reply({ type: "progress", step: "clone", message: "Cloning…" });
-  native.reply({ type: "progress", step: "agent", message: "Running…", estimate: 40 });
+  native.reply({ type: "progress", step: "agent", message: "Running…" });
   native.reply({ type: "progress", step: "agent", message: "Running…", activity: "Reading core.js" });
   let state = last();
   assert.deepEqual(state.steps.map((s) => [s.id, !!s.endedAt]), [["start", true], ["clone", true], ["agent", false]]);
   assert.equal(state.activity, "Reading core.js");
-  assert.equal(state.estimate, 40);
   native.reply({ type: "progress", step: "validate", message: "Checking…" });
   assert.equal(last().activity, null, "a new step starts without the old action");
   native.reply({ type: "error", message: "gh failed" });

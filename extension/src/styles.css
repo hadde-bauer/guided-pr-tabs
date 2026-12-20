@@ -320,7 +320,6 @@
 .gpt-step-running .gpt-step-label { font-weight: 500; }
 .gpt-step-time { font-variant-numeric: tabular-nums; color: var(--fgColor-muted, #59636e); }
 .gpt-step-activity { grid-column: 2 / 4; color: var(--fgColor-muted, #59636e); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gpt-estimate-late { color: var(--fgColor-attention, #9a6700); }
 .gpt-dialog-status a { display: inline-block; margin-top: 8px; color: var(--fgColor-accent, #0969da); }
 .gpt-status-detail {
   margin: 8px 0 0; max-height: 160px; overflow: auto; padding: 8px; font-size: 12px; white-space: pre-wrap;

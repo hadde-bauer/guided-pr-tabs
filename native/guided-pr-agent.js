@@ -284,7 +284,6 @@ async function regenerate(message) {
   job.workdir = workdir;
   const checkout = path.join(workdir, "repo");
   const progress = (step, text, extra) => send(Object.assign({ type: "progress", step, message: text }, extra));
-  const started = Date.now();
 
   // Over HTTPS with gh's own login, whatever protocol gh is set to: an SSH
   // agent may need a confirmation nobody sees from a background helper.
@@ -330,14 +329,11 @@ async function regenerate(message) {
   const files = diffFiles(diff);
   const finish = (answer) => extractGuide(answer, info.headRefOid, files, tool.id, model + " (" + effort + ")", filesUrl);
   // The agent reads .guided-pr/PROMPT.md; each run gets a fresh last-message file.
-  const lines = diff.split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).length;
-  const runKey = { tool: tool.id, model, effort, lines };
-  const expected = estimate(readHistory(), runKey);
   const ask = async (text, round, status) => {
     fs.writeFileSync(path.join(dir, "PROMPT.md"), text);
     const ctx = { lastMessageFile: path.join(dir, "last-message-" + round + ".md"), checkout };
     const step = round === 1 ? "agent" : "retry";
-    progress(step, status, { estimate: expected });
+    progress(step, status);
     // Live: the agent's current action (Claude), else a heartbeat.
     let pending = "";
     let shown = null;
@@ -369,7 +365,6 @@ async function regenerate(message) {
   const result = await writeGuide(prompt, (text, round) => ask(text, round, round === 1 ? running
     : "Asking " + tool.label + " to place the leftover lines…"), finish, () => progress("validate", "Checking the new Guide…"),
   () => job && job.cancelled);
-  saveRun(Object.assign({ seconds: Math.round((Date.now() - started) / 1000), rounds: result.rounds, at: new Date().toISOString() }, runKey));
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
@@ -421,29 +416,6 @@ function claudeAnswer(output) {
     }
   }
   return String(output);
-}
-
-/* Earlier runs, to estimate how long the next one takes: the last 50, in
-   the helper's cache folder. */
-const HISTORY_FILE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "guided-pr-tabs", "runs.json");
-function readHistory(file) {
-  try { const list = JSON.parse(fs.readFileSync(file || HISTORY_FILE, "utf8")); return Array.isArray(list) ? list : []; } catch (e) { return []; }
-}
-function saveRun(run, file) {
-  file = file || HISTORY_FILE;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(readHistory(file).concat([run]).slice(-50)));
-  } catch (e) { /* an estimate is a nicety */ }
-}
-/* Seconds a run will likely take, from earlier runs with the same CLI,
-   model and effort, scaled to the PR's size (time grows slower than the
-   diff: the agent reads, it doesn't go line by line). null: no history. */
-function estimate(history, run) {
-  const same = history.filter((h) => h.tool === run.tool && h.model === run.model && h.effort === run.effort && h.seconds > 0 && h.lines > 0);
-  if (!same.length) return null;
-  const guesses = same.slice(-10).map((h) => h.seconds * Math.sqrt(Math.max(run.lines, 1) / h.lines)).sort((a, b) => a - b);
-  return Math.round(guesses[Math.floor(guesses.length / 2)]);
 }
 
 /* The agent's Guide, finished: one round, and if lines are left in no
@@ -603,4 +575,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, estimate, readHistory, saveRun, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
