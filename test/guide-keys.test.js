@@ -12,12 +12,12 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   loadScripts(w, ["main.js"]);
   const body = "## Guide\n\n" + ["One", "Two", "Three"].map((t, i) =>
     `#### ${t}\n\nx\n\n- [a.ts · line ${i + 1}](https://github.com/o/r/pull/7/files)\n\n`).join("");
-  const parsed = w.GPTCore.parsePost(body);
-  const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, guide: parsed.guide, assets: parsed.assets }], "guide");
-  const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n-a\n+A\n-b\n+B\n-c\n+C\n");
-  const view = w.GPTGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-keys" + Date.now() });
+  const parsed = w.GuidedPRCore.parsePost(body);
+  const selection = w.GuidedPRCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, guide: parsed.guide, assets: parsed.assets }], "guide");
+  const files = w.GuidedPRCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n-a\n+A\n-b\n+B\n-c\n+C\n");
+  const view = w.GuidedPRGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-keys" + Date.now() });
   w.document.body.appendChild(view);
-  const sections = Array.from(view.querySelectorAll("section.gpt-block:not(.gpt-leftover)"));
+  const sections = Array.from(view.querySelectorAll("section.gpr-block:not(.gpr-leftover)"));
   assert.equal(sections.length, 3);
   // Fake layout: the window is scrolled so that block `at` is at the top.
   let at = 0;
@@ -35,8 +35,8 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   key("x");
   assert.equal(boxes[0].checked, true);
   assert.equal(at, 1, "moved on to the next block");
-  assert.match(view.querySelector(".gpt-reviewed-count").textContent, /^1 \/ 3/);
-  assert.ok(view.querySelectorAll(".gpt-outline-item")[1].classList.contains("gpt-outline-current"));
+  assert.match(view.querySelector(".gpr-reviewed-count").textContent, /^1 \/ 3/);
+  assert.ok(view.querySelectorAll(".gpr-outline-item")[1].classList.contains("gpr-outline-current"));
   // Typing in a text field is not a shortcut.
   const input = w.document.createElement("textarea");
   w.document.body.appendChild(input);
@@ -59,10 +59,10 @@ test("block descriptions: inline code, bold and http(s) links render; tags are d
   const w = dom.window;
   loadScripts(w, ["main.js"]);
   const md = "## Guide\n\n#### One\n\nUses `fees.json` and **tiers**, see [docs](https://example.com/d) or [x](javascript:alert(1)). <img src=x onerror=alert(1)>\n\n- [a.ts · line 1](https://github.com/o/r/pull/7/files)\n";
-  const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, ...w.GPTCore.parsePost(md) }], "guide");
-  const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+A\n");
-  const view = w.GPTGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-desc" + Date.now() });
-  const desc = view.querySelector(".gpt-block-desc");
+  const selection = w.GuidedPRCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, ...w.GuidedPRCore.parsePost(md) }], "guide");
+  const files = w.GuidedPRCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+A\n");
+  const view = w.GuidedPRGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-desc" + Date.now() });
+  const desc = view.querySelector(".gpr-block-desc");
   assert.equal(desc.querySelector("code").textContent, "fees.json");
   assert.equal(desc.querySelector("strong").textContent, "tiers");
   assert.deepEqual(Array.from(desc.querySelectorAll("a"), (a) => a.getAttribute("href")), ["https://example.com/d"]);

@@ -97,22 +97,22 @@ const label = (a) => {
   const textEl = a.querySelector('[data-component="text"]');
   return (textEl ? textEl.textContent : Array.from(a.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ")).trim();
 };
-const current = (doc) => Array.from(doc.querySelectorAll('a[aria-current="page"]')).map((a) => a.getAttribute("data-gpt") || label(a));
+const current = (doc) => Array.from(doc.querySelectorAll('a[aria-current="page"]')).map((a) => a.getAttribute("data-gpr") || label(a));
 
 for (const layout of Object.keys(LAYOUTS)) {
   test(layout + ": Guide and Assets tabs follow the native tabs and look like them", async () => {
     const { w, doc, L } = load(layout);
-    const tabs = await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab"));
-    const nav = w.GPTGitHub.findTabNav(doc);
-    const natives = w.GPTGitHub.nativeTabs(nav);
+    const tabs = await until(() => doc.querySelectorAll(".gpr-tab").length === 2 && doc.querySelectorAll(".gpr-tab"));
+    const nav = w.GuidedPRGitHub.findTabNav(doc);
+    const natives = w.GuidedPRGitHub.nativeTabs(nav);
     assert.equal(natives.length, 4);
-    assert.deepEqual(Array.from(tabs).map((t) => t.getAttribute("data-gpt")), ["guide", "assets"]);
+    assert.deepEqual(Array.from(tabs).map((t) => t.getAttribute("data-gpr")), ["guide", "assets"]);
     assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
-    assert.deepEqual(Array.from(tabs).map((t) => t.querySelector(".gpt-counter").textContent), ["1", "2"]);
+    assert.deepEqual(Array.from(tabs).map((t) => t.querySelector(".gpr-counter").textContent), ["1", "2"]);
     const last = natives[natives.length - 1];
     for (const tab of tabs) {
       assert.ok(last.compareDocumentPosition(tab) & w.Node.DOCUMENT_POSITION_FOLLOWING, "after the native tabs");
-      assert.ok(tab.querySelector("svg.gpt-icon"), "has an icon");
+      assert.ok(tab.querySelector("svg.gpr-icon"), "has an icon");
       assert.equal(tab.hasAttribute("data-telemetry-action"), false);
       assert.equal(tab.getAttribute("aria-current"), null);
       assert.equal(tab.querySelectorAll("[id]").length, 0, "no duplicated ids");
@@ -125,79 +125,88 @@ for (const layout of Object.keys(LAYOUTS)) {
       assert.equal(tabs[0].querySelector('[data-component="text"]').getAttribute("data-content"), "Review Guide");
       const hidden = tabs[0].querySelector('[class*="VisuallyHidden"]');
       if (hidden) assert.equal(hidden.textContent, "\u00a0(1)");
-      assert.equal(tabs[0].parentElement.classList.contains("gpt-tab-item"), true);
+      assert.equal(tabs[0].parentElement.classList.contains("gpr-tab-item"), true);
     }
     assert.deepEqual(current(doc), [L.conversationTab]);
   });
 
   test(layout + ": Guide and Assets open in place and close via the native tab", async () => {
     const { w, doc, L } = load(layout);
-    const guideTab = await until(() => doc.querySelector('[data-gpt="guide"]'));
+    const guideTab = await until(() => doc.querySelector('[data-gpr="guide"]'));
     guideTab.click();
-    const view = await until(() => doc.querySelector("#gpt-guide-panel .gpt-block"));
-    assert.equal(w.location.hash, "#gpt-guide");
+    const view = await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+    assert.equal(w.location.hash, "#gpr-guide");
     assert.deepEqual(current(doc), ["guide"]);
-    assert.ok(doc.querySelector(".gpt-view").closest('[class*="PageLayoutContent"], main'), "mounted in the content area");
-    assert.ok(view.querySelectorAll(".gpt-line").length > 0, "diff lines");
-    doc.querySelector('[data-gpt="assets"]').click();
-    await until(() => doc.querySelector("#gpt-assets-panel"));
-    assert.equal(doc.querySelectorAll(".gpt-view").length, 1);
+    assert.ok(doc.querySelector(".gpr-view").closest('[class*="PageLayoutContent"], main'), "mounted in the content area");
+    assert.ok(view.querySelectorAll(".gpr-line").length > 0, "diff lines");
+    doc.querySelector('[data-gpr="assets"]').click();
+    await until(() => doc.querySelector("#gpr-assets-panel"));
+    assert.equal(doc.querySelectorAll(".gpr-view").length, 1);
     assert.deepEqual(current(doc), ["assets"]);
-    assert.equal(doc.querySelectorAll(".gpt-rail-item").length, 2);
+    assert.equal(doc.querySelectorAll(".gpr-rail-item").length, 2);
     // The native tab of the page that is showing: close, stay, restore.
-    const native = Array.from(doc.querySelectorAll("a[href]:not(.gpt-tab)")).find((a) => label(a).startsWith(L.conversationTab));
+    const native = Array.from(doc.querySelectorAll("a[href]:not(.gpr-tab)")).find((a) => label(a).startsWith(L.conversationTab));
     native.click();
-    assert.equal(doc.querySelector(".gpt-view"), null);
+    assert.equal(doc.querySelector(".gpr-view"), null);
     assert.equal(w.location.hash, "");
     assert.deepEqual(current(doc), [L.conversationTab]);
-    assert.equal(doc.documentElement.classList.contains("gpt-view-open"), false);
+    assert.equal(doc.documentElement.classList.contains("gpr-view-open"), false);
   });
 
   test(layout + ": posts come from the comments data, the page only places them", async () => {
     const { w, doc, calls } = load(layout);
-    await until(() => doc.querySelectorAll(".gpt-tab").length === 2);
+    await until(() => doc.querySelectorAll(".gpr-tab").length === 2);
     assert.ok(calls.includes("/hadde-bauer/guided-pr-tabs/pull/9/page_data/issue_comments"));
     if (layout === "classic files") {
-      assert.equal(doc.querySelectorAll(".gpt-placeholder").length, 0, "no placeholders outside the conversation");
+      assert.equal(doc.querySelectorAll(".gpr-placeholder").length, 0, "no placeholders outside the conversation");
       return;
     }
-    const holder = await until(() => doc.querySelector(".gpt-placeholder"));
-    assert.equal(doc.querySelectorAll(".gpt-placeholder").length, 1);
-    assert.equal(holder.id, "gpt-ph-issuecomment-7876638099");
+    const holder = await until(() => doc.querySelector(".gpr-placeholder"));
+    assert.equal(doc.querySelectorAll(".gpr-placeholder").length, 1);
+    assert.equal(holder.id, "gpr-ph-issuecomment-7876638099");
     assert.match(holder.textContent, /hadde-bauer posted a Guide \(1 blocks\) and Assets \(2 files\)/);
     const source = holder.nextElementSibling;
     assert.equal(source.id, "issuecomment-7876638099");
-    assert.ok(source.classList.contains("gpt-source-hidden"));
+    assert.ok(source.classList.contains("gpr-source-hidden"));
     Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Show source").click();
-    assert.ok(!source.classList.contains("gpt-source-hidden"));
+    assert.ok(!source.classList.contains("gpr-source-hidden"));
     Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Open Review Guide").click();
-    await until(() => doc.querySelector("#gpt-guide-panel"));
-    assert.equal(w.location.hash, "#gpt-guide");
+    await until(() => doc.querySelector("#gpr-guide-panel"));
+    assert.equal(w.location.hash, "#gpr-guide");
   });
 }
 
-test("a #gpt-guide link opens the Guide on load, and Back closes it again", async () => {
+test("a link from before the rename (#gpt-guide) opens the Guide and becomes #gpr-guide", async () => {
   const { w, doc } = load("overview");
-  await until(() => doc.querySelector('[data-gpt="guide"]'));
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
   w.history.pushState(null, "", w.location.pathname + "#gpt-guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
-  await until(() => doc.querySelector("#gpt-guide-panel .gpt-block"));
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(w.location.hash, "#gpr-guide");
+});
+
+test("a #gpr-guide link opens the Guide on load, and Back closes it again", async () => {
+  const { w, doc } = load("overview");
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
+  w.history.pushState(null, "", w.location.pathname + "#gpr-guide");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   assert.deepEqual(current(doc), ["guide"]);
   w.history.pushState(null, "", w.location.pathname);
   w.dispatchEvent(new w.PopStateEvent("popstate"));
-  await until(() => !doc.querySelector(".gpt-view"));
+  await until(() => !doc.querySelector(".gpr-view"));
   assert.deepEqual(current(doc), ["Overview"]);
 });
 
 test("React re-rendering the nav brings the tabs back, once", async () => {
   const { w, doc } = load("overview");
-  await until(() => doc.querySelectorAll(".gpt-tab").length === 2);
-  const list = w.GPTGitHub.findTabNav(doc).querySelector("ul") || w.GPTGitHub.findTabNav(doc);
-  list.querySelectorAll(".gpt-tab-item").forEach((li) => li.remove());
-  await until(() => doc.querySelectorAll(".gpt-tab").length === 2);
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2);
+  const list = w.GuidedPRGitHub.findTabNav(doc).querySelector("ul") || w.GuidedPRGitHub.findTabNav(doc);
+  list.querySelectorAll(".gpr-tab-item").forEach((li) => li.remove());
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2);
   await new Promise((r) => setTimeout(r, 400));
-  assert.equal(doc.querySelectorAll(".gpt-tab").length, 2);
-  assert.equal(doc.querySelectorAll(".gpt-tab-item").length, 2);
+  assert.equal(doc.querySelectorAll(".gpr-tab").length, 2);
+  assert.equal(doc.querySelectorAll(".gpr-tab-item").length, 2);
 });
 
 test("comments data: hidden comments are skipped, the PR author is trusted", () => {
@@ -207,26 +216,26 @@ test("comments data: hidden comments are skipped, the PR author is trusted", () 
     Object.assign({}, COMMENTS[0], { id: "2", authorLogin: "stranger", authorAssociation: "NONE", createdAt: "2030-01-01T00:00:00Z" }),
     Object.assign({}, COMMENTS[0], { id: "3", authorLogin: "hadde-bauer", authorAssociation: "CONTRIBUTOR", createdAt: "2029-01-01T00:00:00Z" }),
   ]);
-  const posts = w.GPTGitHub.collectPosts(w.GPTGitHub.prData(HEADER, DESCRIPTION), items);
+  const posts = w.GuidedPRGitHub.collectPosts(w.GuidedPRGitHub.prData(HEADER, DESCRIPTION), items);
   assert.deepEqual(Array.from(posts, (p) => p.id), ["pr-description", "issuecomment-7876638099", "issuecomment-3", "issuecomment-2"]);
   assert.equal(posts[0].isDescription, true);
   assert.equal(posts[0].author, "hadde-bauer");
   assert.deepEqual(Array.from(posts, (p) => p.trusted), [true, true, true, false]);
   // A stranger's newer Guide does not replace the trusted one.
-  assert.equal(w.GPTCore.selectVersion(posts, "guide").active.id, "issuecomment-3");
-  assert.deepEqual(JSON.parse(JSON.stringify(w.GPTGitHub.prData(HEADER, DESCRIPTION).refs)), {
+  assert.equal(w.GuidedPRCore.selectVersion(posts, "guide").active.id, "issuecomment-3");
+  assert.deepEqual(JSON.parse(JSON.stringify(w.GuidedPRGitHub.prData(HEADER, DESCRIPTION).refs)), {
     baseBranch: "main", baseSha: "f9da306c4d72d55e78edecc2780971caf1c1a213", headSha: "36a68291b30551e91db6e5117c2070f6bdccffe5" });
-  assert.throws(() => w.GPTGitHub.prData({}, DESCRIPTION), /unexpected PR data/);
+  assert.throws(() => w.GuidedPRGitHub.prData({}, DESCRIPTION), /unexpected PR data/);
 });
 
 for (const layout of ["overview", "loggedout"]) {
   test(layout + ": a Guide in the PR description gets a tab and a placeholder at the description", async () => {
     const body = "## Guide\n\n#### Confirm button\n\nx\n\n- [checkout.css · lines 20–30](" + PR + "/files)\n";
     const { doc } = load(layout, { description: { body, editInformation: { lastEditedAt: null } }, comments: () => [] });
-    const tab = await until(() => doc.querySelector('[data-gpt="guide"]'));
-    assert.equal(tab.querySelector(".gpt-counter").textContent, "1");
+    const tab = await until(() => doc.querySelector('[data-gpr="guide"]'));
+    assert.equal(tab.querySelector(".gpr-counter").textContent, "1");
     if (layout === "loggedout") {
-      const holder = await until(() => doc.querySelector("#gpt-ph-pr-description"));
+      const holder = await until(() => doc.querySelector("#gpr-ph-pr-description"));
       assert.equal(holder.nextElementSibling.id, "pullrequest-5929629662");
     }
   });
@@ -237,30 +246,30 @@ test("a PR without posts: both tabs counting 0, empty states with a way to get o
   const port = { postMessage() {}, onMessage: { addListener: (fn) => listeners.push(fn) }, disconnect() {} };
   const broken = Object.assign({}, COMMENTS[0], { id: "5", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
   const { w, doc } = load("overview", { port, comments: () => [broken], description: { body: "Just a PR.", editInformation: {} } });
-  const tabs = await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab"));
+  const tabs = await until(() => doc.querySelectorAll(".gpr-tab").length === 2 && doc.querySelectorAll(".gpr-tab"));
   assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
-  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").textContent), ["0", "0"]);
-  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").hidden), [false, false]);
+  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpr-counter").textContent), ["0", "0"]);
+  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpr-counter").hidden), [false, false]);
   tabs[0].click();
-  const guide = await until(() => doc.querySelector("#gpt-guide-panel.gpt-view .gpt-empty-state"));
+  const guide = await until(() => doc.querySelector("#gpr-guide-panel.gpr-view .gpr-empty-state"));
   assert.match(guide.textContent, /No Review Guide yet/);
-  assert.match(guide.querySelector(".gpt-flash-warn").textContent, /latest Guide post by @hadde-bauer could not be used/);
-  assert.equal(guide.querySelector(".gpt-regenerate").textContent, "Generate Guide locally");
-  assert.equal(w.location.hash, "#gpt-guide");
+  assert.match(guide.querySelector(".gpr-flash-warn").textContent, /latest Guide post by @hadde-bauer could not be used/);
+  assert.equal(guide.querySelector(".gpr-regenerate").textContent, "Generate Guide locally");
+  assert.equal(w.location.hash, "#gpr-guide");
   tabs[1].click();
-  const assets = await until(() => doc.querySelector("#gpt-assets-panel .gpt-empty-state"));
+  const assets = await until(() => doc.querySelector("#gpr-assets-panel .gpr-empty-state"));
   assert.match(assets.textContent, /No Review Assets yet/);
   assert.equal(assets.querySelector("button"), null);
 });
 
 test("an empty branch compare (merged PR) falls through to the commit compare", async () => {
   const { doc, calls } = load("overview", { emptyBranchCompare: true });
-  (await until(() => doc.querySelector('[data-gpt="guide"]'))).click();
-  const view = await until(() => doc.querySelector("#gpt-guide-panel .gpt-block") && doc.querySelector("#gpt-guide-panel"));
-  assert.ok(view.querySelectorAll(".gpt-line").length > 0);
+  (await until(() => doc.querySelector('[data-gpr="guide"]'))).click();
+  const view = await until(() => doc.querySelector("#gpr-guide-panel .gpr-block") && doc.querySelector("#gpr-guide-panel"));
+  assert.ok(view.querySelectorAll(".gpr-line").length > 0);
   assert.ok(calls.some((p) => /compare\/main\.\.\./.test(p)));
   assert.ok(calls.some((p) => /compare\/f9da306c4d72d55e78edecc2780971caf1c1a213\.\.\./.test(p)));
-  assert.equal(view.querySelectorAll(".gpt-flash-warn").length, 0);
+  assert.equal(view.querySelectorAll(".gpr-flash-warn").length, 0);
 });
 
 test("while GitHub fails, its data is not fetched on every DOM change", async () => {
@@ -272,7 +281,7 @@ test("while GitHub fails, its data is not fetched on every DOM change", async ()
   }
   const pageLoads = calls.filter((p) => p.endsWith("/page_data/header")).length;
   assert.ok(pageLoads >= 1 && pageLoads <= 2, "page loads: " + pageLoads);
-  assert.equal(doc.querySelectorAll(".gpt-tab").length, 0);
+  assert.equal(doc.querySelectorAll(".gpr-tab").length, 0);
 });
 
 test("a regenerated Guide replaces the open one in place, also when GitHub's data lags", async () => {
@@ -286,19 +295,19 @@ test("a regenerated Guide replaces the open one in place, also when GitHub's dat
   let posted = false;
   let lag = 1; // the first answer after posting still lacks the comment
   const { w, doc, calls } = load("overview", { port, comments: () => (posted && lag-- <= 0 ? COMMENTS.concat([fresh]) : COMMENTS) });
-  await until(() => doc.querySelector('[data-gpt="guide"]'));
-  w.history.pushState(null, "", w.location.pathname + "#gpt-guide");
+  await until(() => doc.querySelector('[data-gpr="guide"]'));
+  w.history.pushState(null, "", w.location.pathname + "#gpr-guide");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
-  await until(() => doc.querySelector("#gpt-guide-panel .gpt-block"));
-  const before = Array.from(doc.querySelectorAll("#gpt-guide-panel .gpt-outline-item"), (n) => n.textContent.trim());
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  const before = Array.from(doc.querySelectorAll("#gpr-guide-panel .gpr-outline-item"), (n) => n.textContent.trim());
   assert.ok(!before.some((t) => /Regenerated block/.test(t)));
   await until(() => listeners.length);
 
   posted = true;
   const requests = calls.filter((p) => p.endsWith("/issue_comments")).length;
   listeners.forEach((fn) => fn({ type: "state", state: { status: "done", finishedAt: 1, commentUrl: fresh.url, warnings: [], blocks: 1 } }));
-  await until(() => /Regenerated block/.test((doc.querySelector("#gpt-guide-panel .gpt-outline") || {}).textContent || ""), 8000);
+  await until(() => /Regenerated block/.test((doc.querySelector("#gpr-guide-panel .gpr-outline") || {}).textContent || ""), 8000);
   assert.ok(calls.filter((p) => p.endsWith("/issue_comments")).length >= requests + 2, "asked again after the lagging answer");
-  assert.equal(w.location.hash, "#gpt-guide", "still on the Guide");
+  assert.equal(w.location.hash, "#gpr-guide", "still on the Guide");
   assert.deepEqual(current(doc), ["guide"]);
 });

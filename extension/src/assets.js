@@ -4,7 +4,7 @@
    only after a click. Registers the "assets" tab (tabs.js). */
 (function (root) {
   "use strict";
-  var Ext = root.GPTExt;
+  var Ext = root.GuidedPRExt;
   var el = Ext.el;
 
   function isExternal(src, platform) {
@@ -96,36 +96,36 @@
   }
 
   function viewerFor(doc, asset, confirmedExternal, platform) {
-    var viewer = el(doc, "div", "gpt-file gpt-viewer");
-    var bar = el(doc, "div", "gpt-file-header");
-    bar.appendChild(el(doc, "span", "gpt-file-path", asset.title));
-    bar.appendChild(el(doc, "span", "gpt-label", KIND_LABEL[asset.kind] || asset.kind));
+    var viewer = el(doc, "div", "gpr-file gpr-viewer");
+    var bar = el(doc, "div", "gpr-file-header");
+    bar.appendChild(el(doc, "span", "gpr-file-path", asset.title));
+    bar.appendChild(el(doc, "span", "gpr-label", KIND_LABEL[asset.kind] || asset.kind));
     if (asset.kind === "html") {
-      var noScripts = el(doc, "span", "gpt-muted", "Sandboxed · scripts disabled");
+      var noScripts = el(doc, "span", "gpr-muted", "Sandboxed · scripts disabled");
       noScripts.title = "HTML assets are shown in a sandbox. The browser's extension security policy keeps their scripts from running.";
       bar.appendChild(noScripts);
     }
-    var spacer = el(doc, "span", "gpt-spacer");
+    var spacer = el(doc, "span", "gpr-spacer");
     bar.appendChild(spacer);
-    var open = el(doc, "a", "gpt-button gpt-button-sm", "Open");
+    var open = el(doc, "a", "gpr-button gpr-button-sm", "Open");
     open.href = asset.src;
     open.target = "_blank";
     open.rel = "noreferrer";
     bar.appendChild(open);
-    var dl = el(doc, "button", "gpt-button gpt-button-sm", "Download");
+    var dl = el(doc, "button", "gpr-button gpr-button-sm", "Download");
     dl.type = "button";
     dl.addEventListener("click", function () { download(asset); });
     bar.appendChild(dl);
     viewer.appendChild(bar);
-    var stageBody = el(doc, "div", "gpt-viewer-body");
+    var stageBody = el(doc, "div", "gpr-viewer-body");
     viewer.appendChild(stageBody);
 
     if (isExternal(asset.src, platform) && !confirmedExternal[asset.src]) {
       var host = new URL(asset.src, location.href).hostname;
-      var gate = el(doc, "div", "gpt-blankslate");
+      var gate = el(doc, "div", "gpr-blankslate");
       gate.appendChild(el(doc, "p", null,
         "This file is hosted on " + host + ", outside " + (platform ? platform.name : "this site") + ". It has not been loaded yet."));
-      var load = el(doc, "button", "gpt-button", "Load from " + host);
+      var load = el(doc, "button", "gpr-button", "Load from " + host);
       load.type = "button";
       load.addEventListener("click", function () {
         confirmedExternal[asset.src] = true;
@@ -134,7 +134,7 @@
       });
       gate.appendChild(load);
       stageBody.appendChild(gate);
-      if (asset.caption) stageBody.appendChild(el(doc, "p", "gpt-caption", asset.caption));
+      if (asset.caption) stageBody.appendChild(el(doc, "p", "gpr-caption", asset.caption));
       return viewer;
     }
 
@@ -142,9 +142,9 @@
       var img = doc.createElement("img");
       img.src = asset.src;
       img.alt = asset.title;
-      img.className = "gpt-img-fit";
+      img.className = "gpr-img-fit";
       img.addEventListener("click", function () {
-        img.classList.toggle("gpt-img-fit");
+        img.classList.toggle("gpr-img-fit");
       });
       stageBody.appendChild(img);
     } else if (asset.kind === "video") {
@@ -158,7 +158,7 @@
       // GitHub's CSP blocks framing these hosts, so they open in the
       // extension's viewer page (see viewer/frame.js), which sandboxes HTML.
       var frame = doc.createElement("iframe");
-      frame.className = "gpt-frame";
+      frame.className = "gpr-frame";
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.title = asset.title;
       var viewerSrc = Ext.viewerUrl(asset.src, asset.kind);
@@ -170,12 +170,12 @@
       }
       stageBody.appendChild(frame);
     } else if (asset.kind === "markdown" || asset.kind === "text") {
-      var pre = el(doc, "div", "gpt-text", "Loading\u2026");
+      var pre = el(doc, "div", "gpr-text", "Loading\u2026");
       stageBody.appendChild(pre);
       var load = Ext.fetchText(asset.src);
       load.then(function (content) {
           if (asset.kind === "markdown") {
-            pre.className = "gpt-text gpt-markdown";
+            pre.className = "gpr-text gpr-markdown";
             pre.innerHTML = renderMarkdown(content);
           } else {
             var pretty = content;
@@ -191,12 +191,12 @@
           pre.textContent = "Could not load this file here. Use Open or Download instead.";
         });
     } else {
-      var card = el(doc, "div", "gpt-blankslate");
+      var card = el(doc, "div", "gpr-blankslate");
       card.appendChild(el(doc, "p", null, "No built-in viewer for this file type."));
-      card.appendChild(el(doc, "p", "gpt-src", asset.src));
+      card.appendChild(el(doc, "p", "gpr-src", asset.src));
       stageBody.appendChild(card);
     }
-    if (asset.caption) stageBody.appendChild(el(doc, "p", "gpt-caption", asset.caption));
+    if (asset.caption) stageBody.appendChild(el(doc, "p", "gpr-caption", asset.caption));
     return viewer;
   }
 
@@ -213,24 +213,24 @@
   function buildAssetsPanel(doc, selection, platform) {
     platform = platform || Ext.platformOf(null);
     var assets = selection.active.assets.assets;
-    var view = root.GPTTabs.panel(doc, "assets");
-    var toolbar = el(doc, "div", "gpt-toolbar");
-    var title = el(doc, "div", "gpt-toolbar-title");
+    var view = root.GuidedPRTabs.panel(doc, "assets");
+    var toolbar = el(doc, "div", "gpr-toolbar");
+    var title = el(doc, "div", "gpr-toolbar-title");
     title.appendChild(el(doc, "strong", null, "Review Assets"));
-    title.appendChild(el(doc, "span", "gpt-muted",
+    title.appendChild(el(doc, "span", "gpr-muted",
       assets.length + (assets.length === 1 ? " file" : " files") +
       " \u00B7 by @" + (selection.active.author || "unknown")));
     toolbar.appendChild(title);
     view.appendChild(toolbar);
     if (selection.warning) {
-      view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
+      view.appendChild(el(doc, "div", "gpr-flash gpr-flash-warn",
         "A newer Assets post by @" + (selection.warning.author || "unknown") +
         " could not be read, so the last valid version is shown."));
     }
-    var layout = el(doc, "div", "gpt-assets-layout");
-    var rail = el(doc, "nav", "gpt-outline gpt-rail");
+    var layout = el(doc, "div", "gpr-assets-layout");
+    var rail = el(doc, "nav", "gpr-outline gpr-rail");
     rail.setAttribute("aria-label", "Assets");
-    var stage = el(doc, "div", "gpt-stage");
+    var stage = el(doc, "div", "gpr-stage");
     layout.appendChild(rail);
     layout.appendChild(stage);
     view.appendChild(layout);
@@ -238,7 +238,7 @@
     var buttons = [];
     function show(index) {
       buttons.forEach(function (b, i) {
-        b.classList.toggle("gpt-selected", i === index);
+        b.classList.toggle("gpr-selected", i === index);
         if (i === index) b.setAttribute("aria-current", "true");
         else b.removeAttribute("aria-current");
       });
@@ -247,21 +247,21 @@
     var lastGroup = null;
     assets.forEach(function (asset, index) {
       if (asset.group && asset.group !== lastGroup) {
-        rail.appendChild(el(doc, "div", "gpt-outline-chapter", asset.group));
+        rail.appendChild(el(doc, "div", "gpr-outline-chapter", asset.group));
         lastGroup = asset.group;
       }
-      var button = el(doc, "button", "gpt-outline-item gpt-rail-item");
+      var button = el(doc, "button", "gpr-outline-item gpr-rail-item");
       button.type = "button";
       if (asset.kind === "image" && !isExternal(asset.src, platform)) {
         var thumb = doc.createElement("img");
         thumb.src = asset.src;
         thumb.alt = "";
-        thumb.className = "gpt-thumb";
+        thumb.className = "gpr-thumb";
         button.appendChild(thumb);
       } else {
-        button.appendChild(el(doc, "span", "gpt-thumb gpt-thumb-kind", KIND_SHORT[asset.kind] || "FILE"));
+        button.appendChild(el(doc, "span", "gpr-thumb gpr-thumb-kind", KIND_SHORT[asset.kind] || "FILE"));
       }
-      button.appendChild(el(doc, "span", "gpt-outline-label", asset.title));
+      button.appendChild(el(doc, "span", "gpr-outline-label", asset.title));
       button.addEventListener("click", function () { show(index); });
       buttons.push(button);
       rail.appendChild(button);
@@ -270,7 +270,7 @@
     return view;
   }
 
-  root.GPTTabs.register({
+  root.GuidedPRTabs.register({
     id: "assets",
     label: "Review Assets",
     icon: "image",
@@ -290,6 +290,6 @@
     render: function (ctx) { return buildAssetsPanel(ctx.doc, ctx.sel, ctx.platform); },
   });
 
-  root.GPTAssets = { buildAssetsPanel: buildAssetsPanel, renderMarkdown: renderMarkdown };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTAssets;
+  root.GuidedPRAssets = { buildAssetsPanel: buildAssetsPanel, renderMarkdown: renderMarkdown };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRAssets;
 })(typeof window !== "undefined" ? window : globalThis);

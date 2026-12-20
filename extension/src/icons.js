@@ -32,13 +32,13 @@
     svg.setAttribute("aria-hidden", "true");
     svg.removeAttribute("id");
     var cls = (svg.getAttribute("class") || "octicon").replace(/\bocticon-[\w-]+/g, "").trim();
-    svg.setAttribute("class", cls + " octicon-" + name + " gpt-icon");
+    svg.setAttribute("class", cls + " octicon-" + name + " gpr-icon");
     var path = doc.createElementNS(NS, "path");
     path.setAttribute("d", PATHS[name] || "");
     svg.appendChild(path);
     return svg;
   }
 
-  root.GPTIcons = { icon: icon, PATHS: PATHS };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTIcons;
+  root.GuidedPRIcons = { icon: icon, PATHS: PATHS };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRIcons;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -61,17 +61,32 @@ test("tab nav is the PR navigation, never the comment editor tabs", () => {
   </div></tab-container>
   </body></html>`;
   const w = makeWindow(html, "https://github.com/o/r/pull/7");
-  const nav = w.GPTGitHub.findTabNav(w.document);
+  const nav = w.GuidedPRGitHub.findTabNav(w.document);
   assert.ok(nav);
   assert.match(nav.innerHTML, /navigation\.files/);
   assert.ok(!nav.innerHTML.includes("Write"));
-  assert.equal(w.GPTGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/changes")).page, "files");
-  assert.equal(w.GPTGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/files")).page, "files");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/changes")).page, "files");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7/files")).page, "files");
+});
+
+test("the GitHub adapter claims github.com PRs only", () => {
+  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://github.com/o/r/pull/7")).project, "o/r");
+  assert.equal(w.GuidedPRGitHub.parsePrUrl(new URL("https://git.example.com/o/r/pull/7")), null);
+  assert.equal(w.GuidedPRExt.platformFor(new URL("https://git.example.com/o/r/pull/7")), null);
+});
+
+test("a layout saved before the rename (gpt:diff-layout) still counts", () => {
+  const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
+  w.localStorage.setItem("gpt:diff-layout", "split");
+  const view = twoHunkView(w, [{ file: "src/a.ts", start: 3, end: 5 }]);
+  assert.ok(view.classList.contains("gpr-layout-split"));
+  w.localStorage.removeItem("gpt:diff-layout");
 });
 
 test("parses a unified diff with line numbers, hunks and file status", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const files = w.GPTCore.parseUnifiedDiff(DIFF);
+  const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);
   assert.equal(files.length, 2);
   assert.equal(files[0].path, "app/pricing.ts");
   assert.equal(files[0].additions, 2);
@@ -85,16 +100,16 @@ test("parses a unified diff with line numbers, hunks and file status", () => {
 
 test("a range claims the replaced line's deletion and nothing outside it", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const [file] = w.GPTCore.parseUnifiedDiff(DIFF);
-  const texts = Array.from(w.GPTCore.claimRange(file, 2, 2), (i) => file.lines[i].text);
+  const [file] = w.GuidedPRCore.parseUnifiedDiff(DIFF);
+  const texts = Array.from(w.GuidedPRCore.claimRange(file, 2, 2), (i) => file.lines[i].text);
   assert.deepEqual(texts, ["const fee = 500;", "const fee = 550;"]);
-  const tail = Array.from(w.GPTCore.claimRange(file, 5, 5), (i) => file.lines[i].text);
+  const tail = Array.from(w.GuidedPRCore.claimRange(file, 5, 5), (i) => file.lines[i].text);
   assert.deepEqual(tail, ["const extra = 9;"]);
 });
 
 test("guide view renders blocks from the diff, coverage and remaining changes", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const files = w.GPTCore.parseUnifiedDiff(DIFF);
+  const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);
   const post = {
     author: "octocat",
     guide: {
@@ -102,39 +117,39 @@ test("guide view renders blocks from the diff, coverage and remaining changes", 
       blocks: [{ title: "Fee amount", chapter: "Fees", description: "Fee rises.", refs: [{ file: "pricing.ts", start: 1, end: 3 }] }],
     },
   };
-  const view = w.GPTGuide.buildGuideView(
+  const view = w.GuidedPRGuide.buildGuideView(
     w.document, { active: post, warning: null }, files,
     { headSha: post.guide.commit, prKey: "o/r/7", filesHref: "/o/r/pull/7/changes" }
   );
   assert.match(view.textContent, /Fee amount/);
   assert.match(view.textContent, /Remaining changes/);
   // 2 of 5 changed lines are claimed: the fee deletion and addition.
-  assert.match(view.querySelector(".gpt-coverage").textContent, /40%.*\(2\/5\)/);
-  const blockRows = view.querySelectorAll("#" + view.querySelector(".gpt-block").id + " .gpt-line");
+  assert.match(view.querySelector(".gpr-coverage").textContent, /40%.*\(2\/5\)/);
+  const blockRows = view.querySelectorAll("#" + view.querySelector(".gpr-block").id + " .gpr-line");
   // a, -fee, +fee, b, then c as context (unchanged lines around a change,
   // as in Files changed) up to the next change, which is not this block's.
-  assert.deepEqual(Array.from(blockRows, (r) => r.querySelector(".gpt-code").textContent.trim()),
+  assert.deepEqual(Array.from(blockRows, (r) => r.querySelector(".gpr-code").textContent.trim()),
     ["const a = 1;", "-const fee = 500;", "+const fee = 550;", "const b = 2;", "const c = 3;"]);
-  assert.equal(view.querySelectorAll(".gpt-remaining .gpt-file").length, 2);
-  assert.equal(view.querySelectorAll(".gpt-outline-item").length, 2);
+  assert.equal(view.querySelectorAll(".gpr-remaining .gpr-file").length, 2);
+  assert.equal(view.querySelectorAll(".gpr-outline-item").length, 2);
 });
 
 test("a stale Guide commit shows a warning", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const files = w.GPTCore.parseUnifiedDiff(DIFF);
+  const files = w.GuidedPRCore.parseUnifiedDiff(DIFF);
   const post = { author: "a", guide: { commit: "abc1234", blocks: [{ title: "T", chapter: "", description: "", refs: [{ file: "app/pricing.ts", start: 1, end: 9 }] }] } };
-  const view = w.GPTGuide.buildGuideView(w.document, { active: post, warning: null }, files, { headSha: "ffffffffffffffffffffffffffffffffffffffff", prKey: "k" });
+  const view = w.GuidedPRGuide.buildGuideView(w.document, { active: post, warning: null }, files, { headSha: "ffffffffffffffffffffffffffffffffffffffff", prKey: "k" });
   assert.match(view.textContent, /written for commit abc1234/);
 });
 
 test("views mount in the React content area, below the PR header", () => {
   const w = makeWindow(CONVERSATION_REACT, "https://github.com/o/r/pull/7");
-  const nav = w.GPTGitHub.findTabNav(w.document);
-  const spot = w.GPTGitHub.contentMount(nav);
+  const nav = w.GuidedPRGitHub.findTabNav(w.document);
+  const spot = w.GuidedPRGitHub.contentMount(nav);
   assert.match(spot.parent.className, /PageLayoutContent/);
   assert.equal(spot.before.id, "timeline");
-  assert.equal(w.GPTGitHub.selectedClass(nav), "selected__abc");
-  assert.equal(w.GPTGitHub.nativeTabs(nav).length, 2);
+  assert.equal(w.GuidedPRGitHub.selectedClass(nav), "selected__abc");
+  assert.equal(w.GuidedPRGitHub.nativeTabs(nav).length, 2);
 });
 
 test("assets viewer sandboxes HTML and gates external media", () => {
@@ -146,20 +161,20 @@ test("assets viewer sandboxes HTML and gates external media", () => {
       { src: "https://raw.githubusercontent.com/o/r/main/x.png", title: "Shot", kind: "image", caption: "", group: "", loop: false },
     ] },
   };
-  const panel = w.GPTAssets.buildAssetsPanel(w.document, { active: post, warning: null });
+  const panel = w.GuidedPRAssets.buildAssetsPanel(w.document, { active: post, warning: null });
   assert.match(panel.textContent, /cdn\.example\.org/);
   assert.match(panel.textContent, /has not been loaded/);
-  const markdown = w.GPTAssets.renderMarkdown("# Hi\n\n<script>alert(1)</script>");
+  const markdown = w.GuidedPRAssets.renderMarkdown("# Hi\n\n<script>alert(1)</script>");
   assert.ok(!markdown.includes("<script>"));
 });
 
 test("diff comes from the same-origin compare endpoint, built from the PR's data", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const { refs } = w.GPTGitHub.prData({ pullRequest: { baseBranch: "release/1.x",
+  const { refs } = w.GuidedPRGitHub.prData({ pullRequest: { baseBranch: "release/1.x",
     baseSha: "1111111111111111111111111111111111111111", headSha: "2222222222222222222222222222222222222222" } },
   { body: "" });
-  const pr = w.GPTGitHub.parsePrUrl(w.location);
-  assert.deepEqual(Array.from(w.GPTGitHub.diffUrls(pr, refs)), [
+  const pr = w.GuidedPRGitHub.parsePrUrl(w.location);
+  assert.deepEqual(Array.from(w.GuidedPRGitHub.diffUrls(pr, refs)), [
     "/o/r/compare/release/1.x...2222222222222222222222222222222222222222.diff",
     "/o/r/compare/1111111111111111111111111111111111111111...2222222222222222222222222222222222222222.diff",
   ]);
@@ -187,33 +202,33 @@ const DIFF_TWO_HUNKS = [
 ].join("\n");
 
 function twoHunkView(w, refs, extra) {
-  const files = w.GPTCore.parseUnifiedDiff(DIFF_TWO_HUNKS);
+  const files = w.GuidedPRCore.parseUnifiedDiff(DIFF_TWO_HUNKS);
   const post = { author: "a", guide: { commit: "h".repeat(40), blocks: [{ title: "Both", chapter: "", description: "", refs }] } };
-  return w.GPTGuide.buildGuideView(w.document, { active: post, warning: null }, files,
-    Object.assign({ headSha: "h".repeat(40), baseSha: "b".repeat(40), pr: w.GPTGitHub.parsePrUrl(w.location), platform: w.GPTGitHub, prKey: "k" }, extra || {}));
+  return w.GuidedPRGuide.buildGuideView(w.document, { active: post, warning: null }, files,
+    Object.assign({ headSha: "h".repeat(40), baseSha: "b".repeat(40), pr: w.GuidedPRGitHub.parsePrUrl(w.location), platform: w.GuidedPRGitHub, prKey: "k" }, extra || {}));
 }
 
 test("fileGaps finds the unchanged stretches around and between hunks", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const [file, image] = w.GPTCore.parseUnifiedDiff(DIFF_TWO_HUNKS);
-  const gaps = Array.from(w.GPTCore.fileGaps(file), (g) => [g.before, g.newStart, g.oldStart, g.count]);
+  const [file, image] = w.GuidedPRCore.parseUnifiedDiff(DIFF_TWO_HUNKS);
+  const gaps = Array.from(w.GuidedPRCore.fileGaps(file), (g) => [g.before, g.newStart, g.oldStart, g.count]);
   assert.deepEqual(gaps, [[0, 1, 1, 2], [4, 6, 6, 34], [null, 43, 42, null]]);
-  assert.equal(w.GPTCore.fileGaps(image).length, 0);
+  assert.equal(w.GuidedPRCore.fileGaps(image).length, 0);
 });
 
 test("one block naming a file twice shows one card with an expand row between", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
   const view = twoHunkView(w, [{ file: "src/a.ts", start: 4, end: 4 }, { file: "src/a.ts", start: 41, end: 41 }]);
-  const block = view.querySelector(".gpt-block");
-  assert.equal(block.querySelectorAll(".gpt-file").length, 1);
-  assert.equal(block.querySelector(".gpt-range").textContent, "Line 4, 41");
+  const block = view.querySelector(".gpr-block");
+  assert.equal(block.querySelectorAll(".gpr-file").length, 1);
+  assert.equal(block.querySelector(".gpr-range").textContent, "Line 4, 41");
   // top (expand up), between the hunks (down + up), bottom (expand down)
-  const expanders = block.querySelectorAll(".gpt-expander");
+  const expanders = block.querySelectorAll(".gpr-expander");
   assert.equal(expanders.length, 3);
-  assert.deepEqual(Array.from(expanders[1].querySelectorAll(".gpt-expand"), (b) => b.title.split(" (")[0]), ["Expand down", "Expand up"]);
-  assert.equal(expanders[1].querySelector(".gpt-expander-text").textContent, "@@ -40,2 +40,3 @@ function tail()");
+  assert.deepEqual(Array.from(expanders[1].querySelectorAll(".gpr-expand"), (b) => b.title.split(" (")[0]), ["Expand down", "Expand up"]);
+  assert.equal(expanders[1].querySelector(".gpr-expander-text").textContent, "@@ -40,2 +40,3 @@ function tail()");
   // the binary image is named by no block: it shows under Remaining with Before/After previews
-  const images = view.querySelectorAll(".gpt-remaining .gpt-binary img");
+  const images = view.querySelectorAll(".gpr-remaining .gpr-binary img");
   assert.deepEqual(Array.from(images, (i) => i.src), [
     "https://github.com/o/r/raw/" + "b".repeat(40) + "/img/logo.png",
     "https://github.com/o/r/raw/" + "h".repeat(40) + "/img/logo.png",
@@ -226,32 +241,32 @@ test("expanding loads unchanged lines from the file with both line numbers", asy
   let fetched = null;
   w.fetch = (url) => { fetched = url; return Promise.resolve({ ok: true, text: () => Promise.resolve(lines.join("\n") + "\n") }); };
   const view = twoHunkView(w, [{ file: "src/a.ts", start: 4, end: 4 }]);
-  const card = view.querySelector(".gpt-block .gpt-file");
-  card.querySelector(".gpt-expand").click(); // top of the card: expand up (whole gap is small)
+  const card = view.querySelector(".gpr-block .gpr-file");
+  card.querySelector(".gpr-expand").click(); // top of the card: expand up (whole gap is small)
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(fetched, "https://github.com/o/r/raw/" + "h".repeat(40) + "/src/a.ts");
-  const expanded = Array.from(card.querySelectorAll(".gpt-line.gpt-expanded"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
+  const expanded = Array.from(card.querySelectorAll(".gpr-line.gpr-expanded"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
   assert.deepEqual(expanded.slice(0, 2), [["1", "1", "line 1"], ["2", "2", "line 2"]]);
 });
 
 test("split layout pairs deletions with additions side by side", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  w.localStorage.setItem("gpt:diff-layout", "split");
+  w.localStorage.setItem("gpr:diff-layout", "split");
   const view = twoHunkView(w, [{ file: "src/a.ts", start: 3, end: 5 }]);
-  assert.ok(view.classList.contains("gpt-layout-split"));
-  const rows = Array.from(view.querySelectorAll(".gpt-block:not(.gpt-leftover) .gpt-diff-split .gpt-line"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
+  assert.ok(view.classList.contains("gpr-layout-split"));
+  const rows = Array.from(view.querySelectorAll(".gpr-block:not(.gpr-leftover) .gpr-diff-split .gpr-line"), (tr) => Array.from(tr.children, (td) => td.textContent.trim()));
   assert.deepEqual(rows, [
     ["3", "three", "3", "three"],
     ["4", "-four", "4", "+FOUR"],
     ["5", "five", "5", "five"],
   ]);
-  w.localStorage.removeItem("gpt:diff-layout");
+  w.localStorage.removeItem("gpr:diff-layout");
 });
 
 test("ignored changes in no block get their own section and don't count", () => {
   const w = makeWindow("<!doctype html><html><body></body></html>", "https://github.com/o/r/pull/7");
-  const files = w.GPTCore.parseUnifiedDiff([
+  const files = w.GuidedPRCore.parseUnifiedDiff([
     "diff --git a/app/a.ts b/app/a.ts",
     "--- a/app/a.ts",
     "+++ b/app/a.ts",
@@ -267,15 +282,15 @@ test("ignored changes in no block get their own section and don't count", () => 
   ].join("\n") + "\n");
   const post = { author: "octocat", guide: { commit: "0123456789abcdef0123456789abcdef01234567",
     blocks: [{ title: "Fee", chapter: "Fees", description: "Uses fee().", refs: [{ file: "a.ts", start: 3, end: 3 }] }] } };
-  const view = w.GPTGuide.buildGuideView(w.document, { active: post, warning: null }, files,
+  const view = w.GuidedPRGuide.buildGuideView(w.document, { active: post, warning: null }, files,
     { headSha: post.guide.commit, prKey: "o/r/7", filesHref: "/o/r/pull/7/changes" });
   // Only -b/+b count, and both are in the block.
-  assert.match(view.querySelector(".gpt-coverage").textContent, /100%.*\(2\/2\)/);
-  assert.equal(view.querySelector("#gpt-remaining"), null);
-  const ignored = view.querySelector("#gpt-ignored");
+  assert.match(view.querySelector(".gpr-coverage").textContent, /100%.*\(2\/2\)/);
+  assert.equal(view.querySelector("#gpr-remaining"), null);
+  const ignored = view.querySelector("#gpr-ignored");
   assert.match(ignored.textContent, /Ignored changes/);
   assert.match(ignored.textContent, /4 changed lines in no block/);
-  const changed = Array.from(ignored.querySelectorAll(".gpt-addition .gpt-code, .gpt-deletion .gpt-code"), (td) => td.textContent.trim());
+  const changed = Array.from(ignored.querySelectorAll(".gpr-addition .gpr-code, .gpr-deletion .gpr-code"), (td) => td.textContent.trim());
   assert.deepEqual(changed, ["+import { fee } from \"./fee\";", "+", "-  return a;", "+    return a;"]);
-  assert.match(view.querySelector(".gpt-outline").textContent, /4 ignored lines/);
+  assert.match(view.querySelector(".gpr-outline").textContent, /4 ignored lines/);
 });
