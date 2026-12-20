@@ -13,7 +13,7 @@
       "id": "claude",
       "label": "Claude CLI",
       "brand": "anthropic",
-      "model": "sonnet",
+      "model": "haiku",
       "isolation": ["sandboxed", "read-only"],
       "detail": "--restricted: file tools reach only the checkout; only Read, Grep and Glob; no shell, web or MCP.",
       "models": [
