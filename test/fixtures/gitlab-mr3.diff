@@ -1,0 +1,26 @@
+diff --git a/sample/app/history.ts b/sample/app/history.ts
+index 7e45742294f4f95a8a4fdd1d3630c6105448f542..242663532c9030fda3f313906c8e7ad87b0fcecb 100644
+--- a/sample/app/history.ts
++++ b/sample/app/history.ts
+@@ -21,7 +21,7 @@ export function sampleTrips(count: number): Trip[] {
+       id: `trp_${i.toString(36)}`,
+       rider: pick(riders, i),
+       status,
+-      fareCents: 1200 + ((i * 137) % 900),
++      fareCents: 1400 + ((i * 137) % 900),
+     });
+   }
+   return trips;
+diff --git a/sample/app/pricing.ts b/sample/app/pricing.ts
+index eceaf94e7dd7fef03f8ada2bdc8dce9a161540ca..d0f7a4eb8ad16e3de74193f9f2a1a2d740015040 100644
+--- a/sample/app/pricing.ts
++++ b/sample/app/pricing.ts
+@@ -10,7 +10,7 @@ export interface Cancellation {
+ }
+ 
+ const FREE_WINDOW_MINUTES = 2;
+-const STANDARD_FEE_CENTS = 550;
++const STANDARD_FEE_CENTS = 625;
+ 
+ export function subtotalCents(quote: Quote): number {
+   return quote.baseFareCents + quote.distanceCents + quote.timeCents;

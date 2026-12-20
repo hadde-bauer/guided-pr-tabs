@@ -1,0 +1,22 @@
+{
+ "id": 3,
+ "iid": 3,
+ "project_id": 1,
+ "title": "[TEST] Inline review comments and replies in Guide excerpts",
+ "description": "Small merge request (two files) for inline comment tests.",
+ "author": {
+  "id": 2,
+  "username": "reviewer",
+  "name": "Test Reviewer"
+ },
+ "target_branch": "main",
+ "source_branch": "test/inline-comments",
+ "sha": "97fedae290de42efc34d8bb026e33b6b975f48a7",
+ "diff_refs": {
+  "base_sha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
+  "head_sha": "97fedae290de42efc34d8bb026e33b6b975f48a7",
+  "start_sha": "16c3765421ae7dd7bdd6b92118e42d4d918a1183"
+ },
+ "created_at": "2026-12-20T12:20:03.806Z",
+ "web_url": "http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3"
+}

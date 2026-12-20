@@ -1,0 +1,72 @@
+[
+ {
+  "id": 2,
+  "type": null,
+  "body": "## Guide\n\n<sub>Guide for commit 97fedae290de42efc34d8bb026e33b6b975f48a7</sub>\n\n### Pricing\n\n#### Standard cancellation fee goes up\n\nThe fee after the free window rises from **5.50** to **6.25**.\n\n- [pricing.ts · lines 10–16](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fpricing.ts#line_c9d40aed6_A13)\n\n### Sample data\n\n#### Sample trips cost a bit more\n\nFares in `sampleTrips` start at 14.00 instead of 12.00.\n\n- [history.ts · lines 21–27](http://127.0.0.1:8929/root/guided-pr-tabs/-/merge_requests/3/diffs?file_path=sample%2Fapp%2Fhistory.ts#line_d77554fca_A24)",
+  "author": {
+   "id": 2,
+   "username": "reviewer",
+   "name": "Test Reviewer"
+  },
+  "created_at": "2026-12-20T13:31:50.527Z",
+  "system": false
+ },
+ {
+  "id": 3,
+  "type": null,
+  "body": "## Assets\n\n### Screenshots\n\n![Review Guide empty state](/uploads/6eac4cb9962b1aefde4e0cc5f64611bf/g1.png)\n\nThe empty Guide tab on a merge request.",
+  "author": {
+   "id": 2,
+   "username": "reviewer",
+   "name": "Test Reviewer"
+  },
+  "created_at": "2026-12-20T13:31:50.877Z",
+  "system": false
+ },
+ {
+  "id": 4,
+  "type": "DiffNote",
+  "body": "Is 6.25 agreed with finance?",
+  "author": {
+   "id": 2,
+   "username": "reviewer",
+   "name": "Test Reviewer"
+  },
+  "created_at": "2026-12-20T13:36:59.681Z",
+  "system": false,
+  "position": {
+   "base_sha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
+   "start_sha": "16c3765421ae7dd7bdd6b92118e42d4d918a1183",
+   "head_sha": "97fedae290de42efc34d8bb026e33b6b975f48a7",
+   "old_path": "sample/app/pricing.ts",
+   "new_path": "sample/app/pricing.ts",
+   "position_type": "text",
+   "old_line": null,
+   "new_line": 13,
+   "line_range": null
+  }
+ },
+ {
+  "id": 5,
+  "type": "DiffNote",
+  "body": "Yes, see the pricing sheet.",
+  "author": {
+   "id": 2,
+   "username": "reviewer",
+   "name": "Test Reviewer"
+  },
+  "created_at": "2026-12-20T13:37:00.012Z",
+  "system": false,
+  "position": {
+   "base_sha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
+   "start_sha": "16c3765421ae7dd7bdd6b92118e42d4d918a1183",
+   "head_sha": "97fedae290de42efc34d8bb026e33b6b975f48a7",
+   "old_path": "sample/app/pricing.ts",
+   "new_path": "sample/app/pricing.ts",
+   "position_type": "text",
+   "old_line": null,
+   "new_line": 13,
+   "line_range": null
+  }
+ }
+]

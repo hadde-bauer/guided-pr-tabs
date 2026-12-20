@@ -1,0 +1,12 @@
+[
+ {
+  "id": 1,
+  "username": "root",
+  "access_level": 50
+ },
+ {
+  "id": 2,
+  "username": "reviewer",
+  "access_level": 40
+ }
+]
