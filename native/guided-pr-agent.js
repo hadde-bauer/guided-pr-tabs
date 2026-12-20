@@ -4,7 +4,7 @@
    regenerates a pull request's Guide with a local agent CLI and posts it
    as a PR comment with the platform's CLI (platforms/: gh for GitHub,
    glab for GitLab). The
-   PR's text and code are untrusted input to the agent, so it runs
+   PR's title and code (all it gets, with the diff) are untrusted input to the agent, so it runs
    read-only (see TOOLS, stripAgentConfig).
 
    Messages in (one JSON object each, length-prefixed as the browser sends):

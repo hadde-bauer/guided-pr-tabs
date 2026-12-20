@@ -231,7 +231,7 @@ function suite(L) {
     // fixture posts have placeholders.)
     { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#guide"),
       check: (s) => s.view === "gpr-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
-        /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 },
+        /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 && s.rows > 100 },
     { name: "PR 12: Split layout", do: [["click", ".gpr-toolbar-progress .gpr-menu-wrap > button"], ["button", "Split"]],
       check: (s) => s.split && s.splitRows > 0 },
     { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpr-guide-panel" && s.split && s.splitRows > 0 },
