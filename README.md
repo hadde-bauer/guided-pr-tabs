@@ -1,6 +1,6 @@
 # guided-pr-tabs
 
-Browser extension that adds **Guide** and **Assets** tabs to pull requests,
+Browser extension that adds **Review Guide** and **Review Assets** tabs to pull requests,
 starting with GitHub and Firefox (Chrome and GitLab come later).
 
 ## How it works
@@ -19,8 +19,23 @@ Markdown-first PR descriptions or comments:
   download card for everything else.
 
 Without the extension both comments still read as normal, useful
-Markdown. A `<details>` block at the bottom carries the machine
-metadata (exact line ranges, head commit, asset types). Only posts
+Markdown, and the Markdown is all there is: no hidden metadata.
+
+- Guide: `## Guide`, `### Chapter`, `#### Block`, a few sentences, then
+  the block's changes as links to Files changed. A link's anchor
+  (`#diff-<sha256 of the path>R8-R20`, what GitHub's own line links use)
+  names the file and range exactly; without one, the link text
+  (`pricing.ts · lines 8–20`) does. A line `<sub>Guide for commit
+  <sha></sub>` lets the tab warn when the PR has moved on.
+- Assets: `## Assets`, `### Group`, then images, uploads (`<img>` tags,
+  bare upload URLs for videos) and links to files, each captioned by
+  the paragraph after it. The kind follows from the file extension.
+
+Posts are read from their Markdown source in GitHub's comment JSON,
+never from the rendered page. Both tabs are on every pull request: until
+there is a post, Review Guide offers **Generate Guide locally** (see below)
+and Review Assets shows how to post one; if the newest post is broken, the
+tab says why. Only posts
 whose GitHub badge is Author, Owner, Member, or Collaborator count,
 and the newest valid post wins per tab. See
 [sample/comments](sample/comments) for copy-paste drafts and

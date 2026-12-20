@@ -44,8 +44,7 @@ final block you describe honestly. The same file may be split across
 blocks when different parts serve different purposes.
 
 Output exactly this Markdown format and nothing else (no preamble, no
-closing remarks, no code fence around the whole answer). All blocks come
-first; then ONE metadata section at the very end lists every block:
+closing remarks, no code fence around the whole answer):
 
 ~~~
 ## Guide
@@ -59,7 +58,7 @@ reviewer.>
 
 Changes:
 
-- [<file name> · lines <start>–<end>]({{filesUrl}})
+- [<full/path/from/repo/root> · lines <start>–<end>]({{filesUrl}})
 
 #### <Next block title>
 
@@ -67,35 +66,20 @@ Changes:
 
 Changes:
 
-- [<file name> · lines <start>–<end>]({{filesUrl}})
+- [<full/path/from/repo/root> · lines <start>–<end>]({{filesUrl}})
 
 ### <Next chapter>
 
 …more blocks…
-
-<details>
-<summary>Plugin metadata — Guide</summary>
-
-```xml
-<semantic-analysis version="1" commit="{{headSha}}">
-  <block title="<Block title>">
-    <diff file="<full/path/from/repo/root>" start="<start>" end="<end>"/>
-  </block>
-  <block title="<Next block title>">
-    <diff file="<full/path/from/repo/root>" start="<start>" end="<end>"/>
-  </block>
-</semantic-analysis>
-```
-
-</details>
 ~~~
 
 Rules:
 
-- `##` Guide, `###` chapters, `####` blocks. Block titles in the
-  metadata must match the `####` headings exactly.
-- Exactly one `<details>` metadata section, after the last block.
-- Ranges are new-file line numbers (`R<n>`) on the head commit, and
-  `file` is the full path as it appears in the diff header.
-- For a deleted file use its old line numbers.
-- The visible part must read well as a normal GitHub comment.
+- `##` Guide, `###` chapters, `####` blocks.
+- Every block lists its changes as links like the ones above: the file's
+  full path as it appears in the diff header, then `·`, then
+  `lines <start>–<end>` (or `line <n>`). The links are completed for you.
+- Ranges are new-file line numbers (`R<n>`) on the head commit. For a
+  deleted file use its old line numbers (`L<n>`).
+- No metadata, HTML or `<details>` sections: the Markdown is all.
+- It must read well as a normal GitHub comment.

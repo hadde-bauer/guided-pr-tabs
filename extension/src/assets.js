@@ -221,7 +221,7 @@
     view.id = "gpt-assets-panel";
     var toolbar = el(doc, "div", "gpt-toolbar");
     var title = el(doc, "div", "gpt-toolbar-title");
-    title.appendChild(el(doc, "strong", null, "Assets"));
+    title.appendChild(el(doc, "strong", null, "Review Assets"));
     title.appendChild(el(doc, "span", "gpt-muted",
       assets.length + (assets.length === 1 ? " file" : " files") +
       " \u00B7 by @" + (selection.active.author || "unknown")));

@@ -9,12 +9,10 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
   const w = dom.window;
   for (const f of ["core.js", "icons.js", "github.js", "guide.js"]) w.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
-  const body = w.document.createElement("div");
-  body.innerHTML = ["One", "Two", "Three"].map((t, i) =>
-    `<h4>${t}</h4><p>x</p><ul><li><a href="https://github.com/o/r/pull/7/files">a.ts · line ${i + 1}</a></li></ul>`).join("");
-  body.innerHTML = "<h2>Guide</h2>" + body.innerHTML;
+  const body = "## Guide\n\n" + ["One", "Two", "Three"].map((t, i) =>
+    `#### ${t}\n\nx\n\n- [a.ts · line ${i + 1}](https://github.com/o/r/pull/7/files)\n\n`).join("");
   const parsed = w.GPTCore.parsePost(body);
-  const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, body, guide: parsed.guide, assets: parsed.assets }], "guide");
+  const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, guide: parsed.guide, assets: parsed.assets }], "guide");
   const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n-a\n+A\n-b\n+B\n-c\n+C\n");
   const view = w.GPTGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-keys" + Date.now() });
   w.document.body.appendChild(view);
@@ -53,4 +51,20 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   key("x");
   assert.equal(boxes[1].checked, false);
   w.close();
+});
+
+test("block descriptions: inline code, bold and http(s) links render; tags are dropped", () => {
+  const dom = new JSDOM("<!doctype html><body></body>", { url: "https://github.com/o/r/pull/7", runScripts: "outside-only" });
+  const w = dom.window;
+  for (const f of ["core.js", "icons.js", "github.js", "guide.js"]) w.eval(fs.readFileSync(path.join(__dirname, "..", "extension", "src", f), "utf8"));
+  const md = "## Guide\n\n#### One\n\nUses `fees.json` and **tiers**, see [docs](https://example.com/d) or [x](javascript:alert(1)). <img src=x onerror=alert(1)>\n\n- [a.ts · line 1](https://github.com/o/r/pull/7/files)\n";
+  const selection = w.GPTCore.selectVersion([{ id: "p", order: 0, author: "o", trusted: true, ...w.GPTCore.parsePost(md) }], "guide");
+  const files = w.GPTCore.parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+A\n");
+  const view = w.GPTGuide.buildGuideView(w.document, selection, files, { prKey: "o/r/7-desc" + Date.now() });
+  const desc = view.querySelector(".gpt-block-desc");
+  assert.equal(desc.querySelector("code").textContent, "fees.json");
+  assert.equal(desc.querySelector("strong").textContent, "tiers");
+  assert.deepEqual(Array.from(desc.querySelectorAll("a"), (a) => a.getAttribute("href")), ["https://example.com/d"]);
+  assert.equal(desc.querySelector("img"), null);
+  assert.match(desc.textContent, /^Uses fees\.json and tiers, see docs or x/);
 });

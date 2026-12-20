@@ -135,11 +135,14 @@
     if (onDone) onDone(state);
   }
 
-  /* Toolbar button. Shows a spinner while a job for this PR is running. */
-  function buildButton(doc, pr, onDone) {
+  /* Toolbar button. Shows a spinner while a job for this PR is running.
+     first: the PR has no Guide yet ("Generate" instead of "Regenerate"). */
+  function buildButton(doc, pr, onDone, first) {
     var button = el(doc, "button", "gpt-button gpt-button-sm gpt-button-primary gpt-regenerate");
     button.type = "button";
-    var label = el(doc, "span", null, "Regenerate Guide locally");
+    var idle = first ? "Generate Guide locally" : "Regenerate Guide locally";
+    var busy = first ? "Generating Guide\u2026" : "Regenerating Guide\u2026";
+    var label = el(doc, "span", null, idle);
     button.appendChild(label);
     var port = connect();
     function show(state) {
@@ -148,7 +151,7 @@
       var spin = button.querySelector(".gpt-spinner");
       if (running && !spin) button.insertBefore(spinner(doc), label);
       if (!running && spin) spin.remove();
-      label.textContent = running ? "Regenerating Guide\u2026" : "Regenerate Guide locally";
+      label.textContent = running ? busy : idle;
     }
     if (port) {
       port.onMessage.addListener(function (message) {

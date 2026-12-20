@@ -109,7 +109,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     const natives = w.GPTGitHub.nativeTabs(nav);
     assert.equal(natives.length, 4);
     assert.deepEqual(Array.from(tabs).map((t) => t.getAttribute("data-gpt")), ["guide", "assets"]);
-    assert.deepEqual(Array.from(tabs).map(label), ["Guide", "Assets"]);
+    assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
     assert.deepEqual(Array.from(tabs).map((t) => t.querySelector(".gpt-counter").textContent), ["1", "2"]);
     const last = natives[natives.length - 1];
     for (const tab of tabs) {
@@ -124,7 +124,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     if (L.listItems) {
       // Overview: the label lives in data-content too (it sizes the bold
       // selected text), and the screen-reader count follows the counter.
-      assert.equal(tabs[0].querySelector('[data-component="text"]').getAttribute("data-content"), "Guide");
+      assert.equal(tabs[0].querySelector('[data-component="text"]').getAttribute("data-content"), "Review Guide");
       const hidden = tabs[0].querySelector('[class*="VisuallyHidden"]');
       if (hidden) assert.equal(hidden.textContent, "\u00a0(1)");
       assert.equal(tabs[0].parentElement.classList.contains("gpt-tab-item"), true);
@@ -172,7 +172,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     assert.ok(source.classList.contains("gpt-source-hidden"));
     Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Show source").click();
     assert.ok(!source.classList.contains("gpt-source-hidden"));
-    Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Open Guide").click();
+    Array.from(holder.querySelectorAll("button")).find((b) => b.textContent === "Open Review Guide").click();
     await until(() => doc.querySelector("#gpt-guide-panel"));
     assert.equal(w.location.hash, "#gpt-guide");
   });
@@ -209,7 +209,7 @@ test("comments data: hidden comments are skipped, the PR author is trusted", () 
     Object.assign({}, COMMENTS[0], { id: "2", authorLogin: "stranger", authorAssociation: "NONE", createdAt: "2030-01-01T00:00:00Z" }),
     Object.assign({}, COMMENTS[0], { id: "3", authorLogin: "hadde-bauer", authorAssociation: "CONTRIBUTOR", createdAt: "2029-01-01T00:00:00Z" }),
   ]);
-  const posts = w.GPTGitHub.collectPosts(doc, w.GPTGitHub.prData(HEADER, DESCRIPTION), items);
+  const posts = w.GPTGitHub.collectPosts(w.GPTGitHub.prData(HEADER, DESCRIPTION), items);
   assert.deepEqual(Array.from(posts, (p) => p.id), ["pr-description", "issuecomment-7876638099", "issuecomment-3", "issuecomment-2"]);
   assert.equal(posts[0].isDescription, true);
   assert.equal(posts[0].author, "hadde-bauer");
@@ -223,8 +223,8 @@ test("comments data: hidden comments are skipped, the PR author is trusted", () 
 
 for (const layout of ["overview", "loggedout"]) {
   test(layout + ": a Guide in the PR description gets a tab and a placeholder at the description", async () => {
-    const bodyHtml = "<h2>Guide</h2><h4>Confirm button</h4><p>x</p><ul><li><a href=\"" + PR + "/files\">checkout.css · lines 20–30</a></li></ul>";
-    const { doc } = load(layout, { description: { bodyHtml, editInformation: { lastEditedAt: null } }, comments: () => [] });
+    const body = "## Guide\n\n#### Confirm button\n\nx\n\n- [checkout.css · lines 20–30](" + PR + "/files)\n";
+    const { doc } = load(layout, { description: { body, editInformation: { lastEditedAt: null } }, comments: () => [] });
     const tab = await until(() => doc.querySelector('[data-gpt="guide"]'));
     assert.equal(tab.querySelector(".gpt-counter").textContent, "1");
     if (layout === "loggedout") {
@@ -233,6 +233,26 @@ for (const layout of ["overview", "loggedout"]) {
     }
   });
 }
+
+test("a PR without posts: both tabs, no counters, empty states with a way to get one", async () => {
+  const listeners = [];
+  const port = { postMessage() {}, onMessage: { addListener: (fn) => listeners.push(fn) }, disconnect() {} };
+  const broken = Object.assign({}, COMMENTS[0], { id: "5", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
+  const { w, doc } = load("overview", { port, comments: () => [broken], description: { body: "Just a PR.", editInformation: {} } });
+  const tabs = await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab"));
+  assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
+  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").hidden), [true, true]);
+  tabs[0].click();
+  const guide = await until(() => doc.querySelector("#gpt-guide-panel.gpt-view .gpt-empty-state"));
+  assert.match(guide.textContent, /No Review Guide yet/);
+  assert.match(guide.querySelector(".gpt-flash-warn").textContent, /latest Guide post by @hadde-bauer could not be used/);
+  assert.equal(guide.querySelector(".gpt-regenerate").textContent, "Generate Guide locally");
+  assert.equal(w.location.hash, "#gpt-guide");
+  tabs[1].click();
+  const assets = await until(() => doc.querySelector("#gpt-assets-panel .gpt-empty-state"));
+  assert.match(assets.textContent, /No Review Assets yet/);
+  assert.equal(assets.querySelector("button"), null);
+});
 
 test("an empty branch compare (merged PR) falls through to the commit compare", async () => {
   const { doc, calls } = load("overview", { emptyBranchCompare: true });
@@ -262,8 +282,7 @@ test("a regenerated Guide replaces the open one in place, also when GitHub's dat
   const fresh = {
     id: "7999999999", authorAssociation: "OWNER", authorLogin: "hadde-bauer", isHidden: false, createdAt: "2026-12-21T09:00:00+01:00",
     url: PR + "#issuecomment-7999999999",
-    bodyHtml: '<h2 dir="auto">Guide</h2><h4 dir="auto">Regenerated block</h4><p>New text.</p><p>Changes:</p>' +
-      '<ul><li><a href="' + PR + '/files">sample/app/checkout.css \u00b7 lines 20\u201330</a></li></ul>',
+    body: "## Guide\n\n#### Regenerated block\n\nNew text.\n\nChanges:\n\n- [sample/app/checkout.css \u00b7 lines 20\u201330](" + PR + "/files)\n",
   };
   let posted = false;
   let lag = 1; // the first answer after posting still lacks the comment

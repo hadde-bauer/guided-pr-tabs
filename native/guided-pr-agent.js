@@ -22,6 +22,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
 
 const PROMPT_TEMPLATE = path.join(__dirname, "guide-prompt.md");
@@ -278,47 +279,60 @@ function diffFiles(diff) {
    against the diff. Agents sometimes repeat the metadata after every block
    or add closing remarks: all <block> entries are merged into one metadata
    section at the end, and anything after the last one is dropped. */
-function extractGuide(output, headSha, files, toolId, model) {
+/* The file of the diff a link names: full path, path suffix, or a file
+   name only one file has. */
+function resolvePath(files, name) {
+  const want = String(name || "").trim().replace(/^`|`$/g, "").replace(/^\.?\//, "");
+  if (files[want]) return want;
+  const paths = Object.keys(files);
+  const suffix = paths.filter((p) => ("/" + p).endsWith("/" + want));
+  if (suffix.length === 1) return suffix[0];
+  return null;
+}
+
+/* The agent's answer as the posted Guide: from "## Guide" on, with every
+   "Changes:" link rewritten to GitHub's own Files changed link for its
+   file and range (#diff-<sha256 of the path>R<start>-R<end>, the anchor the
+   extension reads), and a "Guide for commit" line. Ranges are checked
+   against the diff; a Guide without one usable range is refused. */
+function extractGuide(output, headSha, files, toolId, model, filesUrl) {
   let text = String(output || "").replace(/\r\n?/g, "\n");
   const start = text.search(/^## Guide\s*$/m);
   if (start === -1) throw new Error("The agent's answer has no \"## Guide\" heading.");
-  text = text.slice(start);
-
-  const metaRe = /(?:<details>\s*(?:<summary>[\s\S]*?<\/summary>)?\s*)?(?:```(?:xml)?\s*)?<semantic-analysis\b[^>]*>([\s\S]*?)<\/semantic-analysis>\s*(?:```\s*)?(?:<\/details>)?/g;
-  const blocks = [];
-  let lastEnd = -1;
-  let m;
-  while ((m = metaRe.exec(text))) {
-    (m[1].match(/<block\b[\s\S]*?<\/block>/g) || []).forEach((b) => blocks.push(b.trim()));
-    lastEnd = m.index + m[0].length;
-  }
-  if (lastEnd === -1) throw new Error("The agent's answer has no <semantic-analysis> metadata block.");
-  const visible = text.slice(0, lastEnd).replace(metaRe, "").replace(/\n{3,}/g, "\n\n").trim();
-  const guide = visible + "\n\n<details>\n<summary>Plugin metadata — Guide</summary>\n\n```xml\n" +
-    '<semantic-analysis version="1" commit="' + headSha + '" generator="' + toolId + '"' +
-    (model ? ' model="' + model + '"' : "") + '>\n' +
-    blocks.map((b) => "  " + b.replace(/\n\s*/g, "\n    ").replace(/\n    <\/block>$/, "\n  </block>")).join("\n") +
-    "\n</semantic-analysis>\n```\n\n</details>\n";
-
+  text = text.slice(start)
+    // Old-style metadata sections and earlier commit lines are not kept.
+    .replace(/<details>[\s\S]*?<\/details>/g, "")
+    .replace(/^.*\bGuide (?:for|written for) commit\b.*$/gim, "");
+  const base = filesUrl || "";
   const warnings = [];
   let valid = 0;
-  const diffRe = /<diff\s+file="([^"]+)"\s+start="(\d+)"\s+end="(\d+)"\s*\/>/g;
-  while ((m = diffRe.exec(guide))) {
-    const file = files[m[1]];
-    const s = +m[2];
-    const e = +m[3];
-    if (!file) { warnings.push(m[1] + " is not part of the diff"); continue; }
-    const max = file.removed ? file.maxOld : file.maxNew;
-    if (s < 1 || e < s) { warnings.push(m[1] + " has an invalid range " + s + "–" + e); continue; }
-    if (s > max) { warnings.push(m[1] + " range " + s + "–" + e + " starts after the last changed line"); continue; }
+  text = text.replace(/^(\s*[-*+]\s+)\[([^\]\n]+)\]\(([^)\s]*)\)/gm, (all, bullet, label) => {
+    const name = label.split("\u00B7")[0].trim();
+    const file = resolvePath(files, name);
+    if (!file) { warnings.push(name + " is not part of the diff"); return all; }
+    const anchor = base + "#diff-" + crypto.createHash("sha256").update(file).digest("hex");
+    const range = /\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i.exec(label);
+    if (!range) { valid++; return bullet + "[" + file + "](" + anchor + ")"; }
+    const s = +range[1];
+    const e = range[2] ? +range[2] : s;
+    const info = files[file];
+    const max = info.removed ? info.maxOld : info.maxNew;
+    if (s < 1 || e < s) { warnings.push(file + " has an invalid range " + s + "\u2013" + e); return all; }
+    if (s > max) { warnings.push(file + " range " + s + "\u2013" + e + " starts after the last changed line"); return all; }
     valid++;
-  }
-  if (!blocks.length || !valid) {
+    const side = info.removed ? "L" : "R";
+    return bullet + "[" + file + " \u00B7 " + (s === e ? "line " + s : "lines " + s + "\u2013" + e) + "](" +
+      anchor + side + s + (e !== s ? "-" + side + e : "") + ")";
+  });
+  const blocks = (text.match(/^#### /gm) || []).length;
+  if (!blocks || !valid) {
     const error = new Error("The agent's Guide has no block with a usable line range.");
     error.detail = warnings.join("\n");
     throw error;
   }
-  return { guide, warnings, blocks: blocks.length };
+  const guide = text.replace(/\n{3,}/g, "\n\n").trim() + "\n\n<sub>Guide for commit " + headSha +
+    " \u00B7 " + toolId + (model ? ", " + model : "") + "</sub>\n";
+  return { guide, warnings, blocks };
 }
 
 function fill(template, values) {
@@ -416,7 +430,7 @@ async function regenerate(message) {
   fs.writeFileSync(path.join(dir, "agent-output.md"), answer);
 
   progress("validate", "Checking the new Guide…");
-  const result = extractGuide(answer, info.headRefOid, diffFiles(diff), tool.id, model + " (" + effort + ")");
+  const result = extractGuide(answer, info.headRefOid, diffFiles(diff), tool.id, model + " (" + effort + ")", filesUrl);
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 

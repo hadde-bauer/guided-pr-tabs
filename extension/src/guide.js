@@ -13,6 +13,32 @@
     return node;
   }
 
+  /* A description paragraph (inline Markdown) as nodes: `code`, **bold**
+     and links (http(s) only); everything else as plain text. Never HTML. */
+  var INLINE_RE = /(`+)([\s\S]*?)\1|\[((?:\\.|[^[\]\\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*/g;
+  function inlineMarkdown(doc, parent, markdown) {
+    var Core = root.GPTCore;
+    var textOf = function (value) { return Core.plain(value, true); };
+    var last = 0;
+    var m;
+    var re = new RegExp(INLINE_RE.source, "g");
+    while ((m = re.exec(markdown))) {
+      if (m.index > last) parent.appendChild(doc.createTextNode(textOf(markdown.slice(last, m.index))));
+      if (m[1]) parent.appendChild(el(doc, "code", null, m[2].trim()));
+      else if (m[5]) parent.appendChild(el(doc, "strong", null, textOf(m[5])));
+      else if (/^https?:\/\//i.test(m[4])) {
+        var link = el(doc, "a", null, textOf(m[3]));
+        link.href = m[4];
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        parent.appendChild(link);
+      } else parent.appendChild(doc.createTextNode(textOf(m[3])));
+      last = re.lastIndex;
+    }
+    if (last < markdown.length) parent.appendChild(doc.createTextNode(textOf(markdown.slice(last))));
+    return parent;
+  }
+
   function slug(value) {
     return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   }
@@ -816,7 +842,7 @@
     // Toolbar, like the Files changed toolbar: what this is and progress.
     var toolbar = el(doc, "div", "gpt-toolbar");
     var title = el(doc, "div", "gpt-toolbar-title");
-    title.appendChild(el(doc, "strong", null, "Guide"));
+    title.appendChild(el(doc, "strong", null, "Review Guide"));
     title.appendChild(el(doc, "span", "gpt-muted",
       plan.blocks.length + (plan.blocks.length === 1 ? " block" : " blocks") +
       " \u00B7 by @" + (selection.active.author || "unknown")));
@@ -902,7 +928,7 @@
       var noteInner = el(doc, "div", "gpt-block-note-inner");
       noteInner.appendChild(el(doc, "h4", "gpt-block-title", block.title));
       (block.description || "").split(/\n\n+/).forEach(function (para) {
-        if (para) noteInner.appendChild(el(doc, "p", "gpt-block-desc", para));
+        if (para) noteInner.appendChild(inlineMarkdown(doc, el(doc, "p", "gpt-block-desc"), para));
       });
       var toggle = el(doc, "label", "gpt-viewed");
       var checkbox = doc.createElement("input");
@@ -1006,6 +1032,32 @@
     return view;
   }
 
-  root.GPTGuide = { buildGuideView: buildGuideView, buildGuideMessage: buildGuideMessage, mergeRefs: mergeRefs };
+  /* The Review Guide or Assets tab of a PR without one: what it is, how
+     to get one (options.action: a button), and why the latest post did
+     not count (options.problem). */
+  function buildEmptyState(doc, type, options) {
+    var view = el(doc, "div", "gpt-view " + (type === "guide" ? "gpt-guide-view" : "gpt-assets-view"));
+    view.id = type === "guide" ? "gpt-guide-panel" : "gpt-assets-panel";
+    var box = el(doc, "div", "gpt-blankslate gpt-empty-state");
+    if (root.GPTIcons) {
+      var icon = root.GPTIcons.icon(doc, type === "guide" ? "book" : "image");
+      icon.classList.add("gpt-empty-icon");
+      box.appendChild(icon);
+    }
+    box.appendChild(el(doc, "h3", "gpt-empty-title", options.title));
+    box.appendChild(el(doc, "p", "gpt-empty-text", options.text));
+    if (options.problem) box.appendChild(el(doc, "p", "gpt-flash gpt-flash-warn", options.problem));
+    if (options.action) {
+      var actions = el(doc, "div", "gpt-empty-actions");
+      actions.appendChild(options.action);
+      box.appendChild(actions);
+    }
+    if (options.hint) box.appendChild(el(doc, "p", "gpt-empty-hint", options.hint));
+    view.appendChild(box);
+    view.gptDispose = function () { if (options.action && options.action.gptDispose) options.action.gptDispose(); };
+    return view;
+  }
+
+  root.GPTGuide = { buildGuideView: buildGuideView, buildGuideMessage: buildGuideMessage, buildEmptyState: buildEmptyState, mergeRefs: mergeRefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGuide;
 })(typeof window !== "undefined" ? window : globalThis);

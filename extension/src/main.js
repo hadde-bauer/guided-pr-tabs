@@ -53,7 +53,7 @@
     if (!state.prPromise) state.prPromise = GitHub.fetchPr(pr);
     if (!state.commentsPromise) state.commentsPromise = GitHub.fetchIssueComments(pr);
     var attempt = Promise.all([state.prPromise, state.commentsPromise]).then(function (results) {
-      return { posts: GitHub.collectPosts(document, results[0], results[1]), refs: results[0].refs };
+      return { posts: GitHub.collectPosts(results[0], results[1]), refs: results[0].refs };
     });
     state.metaPromise = attempt;
     attempt.then(function () { state.metaDelay = 0; }, function () {
@@ -98,7 +98,8 @@
             if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
             var files = Core.parseUnifiedDiff(textValue);
             files.source = attempts[i].source;
-            return files;
+            // Anchors let Guide links name their file exactly.
+            return Core.anchorFiles(files);
           }).catch(function (error) {
             errors.push(attempts[i].source + ": " + error.message);
             return next(i + 1);
@@ -220,9 +221,37 @@
     return true;
   }
 
+  /* Why the newest post of a type did not count (no valid one exists). */
+  function problemOf(sel, type) {
+    var post = sel.warning;
+    if (!post || !post[type]) return null;
+    return "The latest " + (type === "guide" ? "Guide" : "Assets") + " post" + (post.author ? " by @" + post.author : "") +
+      " could not be used: " + (post[type].errors || []).join("; ") + ".";
+  }
+
   function buildView(type) {
     var ctx = state.ctx;
+    if (type === "assets" && !ctx.assetsSel.active) {
+      return Guide.buildEmptyState(document, "assets", {
+        title: "No Review Assets yet",
+        text: "Review Assets collect the screenshots, recordings, reports and other files that help review this pull request, " +
+          "in a gallery with a viewer for each file type.",
+        problem: problemOf(ctx.assetsSel, "assets"),
+        hint: "Post a comment that starts with \u201C## Assets\u201D and add images, videos or links to files below it, " +
+          "each with a short caption underneath.",
+      });
+    }
     if (type === "assets") return Assets.buildAssetsPanel(document, ctx.assetsSel);
+    if (!ctx.guideSel.active) {
+      return Guide.buildEmptyState(document, "guide", {
+        title: "No Review Guide yet",
+        text: "A Review Guide walks through this pull request\u2019s changes in meaningful blocks, each explained and shown " +
+          "with its part of the diff. Generate one with an agent CLI on your computer.",
+        problem: problemOf(ctx.guideSel, "guide"),
+        action: root.GPTAgent ? root.GPTAgent.buildButton(document, ctx.pr, refresh, true) : null,
+        hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in Files changed.",
+      });
+    }
     var navEl = nav();
     var loading = Guide.buildGuideMessage(document, "Loading the pull request diff\u2026");
     var token = {};
@@ -265,10 +294,7 @@
   }
 
   function activate(type, pushHash) {
-    var ctx = state.ctx;
-    if (!ctx) return;
-    var sel = type === "guide" ? ctx.guideSel : ctx.assetsSel;
-    if (!sel || !sel.active) return;
+    if (!state.ctx) return;
     if (state.active && state.active !== type) deactivate(false);
     state.active = type;
     if (!mount(buildView(type))) { state.active = null; return; }
@@ -342,7 +368,7 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "gpt-button gpt-button-sm";
-      button.textContent = kind.type === "guide" ? "Open Guide" : "Open Assets";
+      button.textContent = kind.type === "guide" ? "Open Review Guide" : "Open Review Assets";
       button.addEventListener("click", function () { activate(kind.type, true); });
       holder.appendChild(button);
     });
@@ -417,9 +443,9 @@
 
     var navEl = nav();
     if (!navEl) return;
-    if (guideSel.active) ensureTab(navEl, "guide", "Guide", guideSel.active.guide.blocks.length);
-    if (assetsSel.active) ensureTab(navEl, "assets", "Assets", assetsSel.active.assets.assets.length);
-    if (!guideSel.active && !assetsSel.active) removeTabs();
+    // Both tabs on every PR: without a post they show how to get one.
+    ensureTab(navEl, "guide", "Review Guide", guideSel.active ? guideSel.active.guide.blocks.length : null);
+    ensureTab(navEl, "assets", "Review Assets", assetsSel.active ? assetsSel.active.assets.assets.length : null);
 
     if (pr.page === "conversation") {
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });

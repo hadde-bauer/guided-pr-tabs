@@ -81,7 +81,7 @@ async function capture() {
       "<html><body>" + node.outerHTML + "</body></html>\n",
     header: pr && { pullRequest: { number: pr.number, author: pr.author && { login: pr.author.login, authorAssociation: pr.author.authorAssociation },
       baseBranch: pr.baseBranch, baseSha: pr.baseSha, headSha: pr.headSha } },
-    description: description && { bodyHtml: description.bodyHtml, editInformation: { lastEditedAt: (description.editInformation || {}).lastEditedAt || null } },
+    description: description && { body: description.body, editInformation: { lastEditedAt: (description.editInformation || {}).lastEditedAt || null } },
     comments: await data("issue_comments"),
   };
 }
