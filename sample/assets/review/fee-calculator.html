@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fee calculator — review asset</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 32px; color: #17202a; }
+      label { display: block; margin: 12px 0 4px; font-weight: 600; }
+      input { width: 120px; padding: 6px; }
+      output { display: block; margin-top: 20px; font-size: 22px; font-weight: 700; }
+      table { border-collapse: collapse; margin-top: 24px; }
+      td, th { border: 1px solid #d1d5db; padding: 6px 12px; text-align: left; }
+    </style>
+  </head>
+  <body>
+    <h1>Cancellation fee calculator</h1>
+    <p>Interactive check of the new fee rules. The tiers below are static, so
+       the page is still useful when scripts are disabled.</p>
+    <label for="minutes">Minutes since request</label>
+    <input id="minutes" type="number" value="10" min="0" />
+    <label for="eta">Pickup ETA (minutes)</label>
+    <input id="eta" type="number" value="4" min="0" />
+    <label><input id="assigned" type="checkbox" checked /> Driver assigned</label>
+    <output id="fee">Fee: (enable scripts to calculate)</output>
+    <table>
+      <tr><th>Minutes since request</th><th>Fee</th></tr>
+      <tr><td>0–3</td><td>Free</td></tr>
+      <tr><td>4–5</td><td>$3.00</td></tr>
+      <tr><td>6–15</td><td>$5.50</td></tr>
+      <tr><td>16+</td><td>$8.00</td></tr>
+    </table>
+    <script>
+      function fee() {
+        var m = +document.getElementById("minutes").value;
+        var eta = +document.getElementById("eta").value;
+        var assigned = document.getElementById("assigned").checked;
+        var cents = m <= 3 || !assigned || eta > 8 ? 0 : m <= 5 ? 300 : m <= 15 ? 550 : 800;
+        document.getElementById("fee").textContent = "Fee: $" + (cents / 100).toFixed(2);
+      }
+      document.querySelectorAll("input").forEach(function (i) { i.addEventListener("input", fee); });
+      fee();
+    </script>
+  </body>
+</html>

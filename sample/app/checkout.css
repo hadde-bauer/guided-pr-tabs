@@ -1,14 +1,45 @@
+:root {
+  --ink: #17202a;
+  --muted: #5b6573;
+  --accent: #7c2d12;
+  --surface: #ffffff;
+  --notice: #fff7ed;
+  --border: #e5e7eb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e6edf3;
+    --muted: #9198a1;
+    --accent: #f0883e;
+    --surface: #0d1117;
+    --notice: #2b1d0e;
+    --border: #30363d;
+  }
+}
+
+body {
+  background: var(--surface);
+}
+
 .sheet {
   max-width: 420px;
   margin: 48px auto;
+  padding: 0 16px;
   font-family: system-ui, sans-serif;
-  color: #17202a;
+  color: var(--ink);
 }
 
 .rows div {
   display: flex;
   justify-content: space-between;
   padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rows .surge dt,
+.rows .tax dt {
+  color: var(--muted);
 }
 
 .total {
@@ -16,13 +47,29 @@
   text-align: right;
 }
 
+.notice {
+  display: block;
+  margin: 16px 0;
+  padding: 12px;
+  background: var(--notice);
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.notice strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
 .confirm {
   width: 100%;
   padding: 12px;
-  background: #14532d;
+  background: var(--accent);
   color: #fff;
   border: 0;
   border-radius: 6px;
+  font-weight: 600;
 }
 
 .cancel {
@@ -30,6 +77,7 @@
   padding: 12px;
   margin-top: 8px;
   background: transparent;
-  border: 1px solid #6b7280;
+  color: var(--ink);
+  border: 1px solid var(--muted);
   border-radius: 6px;
 }

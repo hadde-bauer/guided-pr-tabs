@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Checkout — sample</title>
     <link rel="stylesheet" href="checkout.css" />
   </head>
@@ -12,9 +13,17 @@
         <div><dt>Base fare</dt><dd>$4.00</dd></div>
         <div><dt>Distance</dt><dd>$6.50</dd></div>
         <div><dt>Time</dt><dd>$2.25</dd></div>
+        <div class="surge"><dt>Busy-time pricing ×1.2</dt><dd>$2.55</dd></div>
+        <div class="tax"><dt>Tax</dt><dd>$1.26</dd></div>
       </dl>
-      <p class="total">Total $12.75</p>
-      <button class="confirm" type="button">Confirm booking — fee included</button>
+      <p class="total">Total $16.56</p>
+      <aside class="notice" role="note">
+        <strong>Cancellation policy</strong>
+        Free for 3 minutes, or until a driver is assigned. After that a fee of
+        $3.00–$8.00 applies, waived if your car is more than 8 minutes late.
+        <a href="receipt.html#refunds">How refunds work</a>
+      </aside>
+      <button class="confirm" type="button">Confirm booking</button>
       <button class="cancel" type="button">Cancel trip</button>
     </main>
   </body>
