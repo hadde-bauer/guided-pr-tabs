@@ -321,24 +321,31 @@ async function regenerate(message) {
     diffInline: inline ? "```diff\n" + annotated + "```" : "",
     previousGuide: previous ? "~~~\n" + previous.trim() + "\n~~~" : "There is no previous Guide.",
   });
-  fs.writeFileSync(path.join(dir, "PROMPT.md"), prompt);
 
   const running = "Running " + tool.label + " (" + (message.label || model) + ", " + effort + " effort)…";
-  progress("agent", running + " this can take a few minutes.");
-  const ctx = { lastMessageFile: path.join(dir, "last-message.md"), checkout };
-  let lastBeat = 0;
-  const output = await run(toolPath, tool.args(choice, ctx), {
-    cwd: checkout, timeout: AGENT_TIMEOUT_MS, env: agentEnv(),
-    onOutput: () => {
-      const now = Date.now();
-      if (now - lastBeat > 5000) { lastBeat = now; progress("agent", running + " (working)"); }
-    },
-  });
-  const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8") : output;
-  fs.writeFileSync(path.join(dir, "agent-output.md"), answer);
+  const files = diffFiles(diff);
+  const finish = (answer) => extractGuide(answer, info.headRefOid, files, tool.id, model + " (" + effort + ")", filesUrl);
+  // The agent reads .guided-pr/PROMPT.md; each run gets a fresh last-message file.
+  const ask = async (text, round, status) => {
+    fs.writeFileSync(path.join(dir, "PROMPT.md"), text);
+    const ctx = { lastMessageFile: path.join(dir, "last-message-" + round + ".md"), checkout };
+    progress("agent", status + " this can take a few minutes.");
+    let lastBeat = 0;
+    const output = await run(toolPath, tool.args(choice, ctx), {
+      cwd: checkout, timeout: AGENT_TIMEOUT_MS, env: agentEnv(),
+      onOutput: () => {
+        const now = Date.now();
+        if (now - lastBeat > 5000) { lastBeat = now; progress("agent", status + " (working)"); }
+      },
+    });
+    const answer = fs.existsSync(ctx.lastMessageFile) ? fs.readFileSync(ctx.lastMessageFile, "utf8") : output;
+    fs.writeFileSync(path.join(dir, "agent-output-" + round + ".md"), answer);
+    return answer;
+  };
 
-  progress("validate", "Checking the new Guide…");
-  const result = extractGuide(answer, info.headRefOid, diffFiles(diff), tool.id, model + " (" + effort + ")", filesUrl);
+  const result = await writeGuide(prompt, (text, round) => ask(text, round, round === 1 ? running
+    : "Asking " + tool.label + " to place the leftover lines…"), finish, () => progress("validate", "Checking the new Guide…"),
+  () => job && job.cancelled);
   const guideFile = path.join(dir, "guide.md");
   fs.writeFileSync(guideFile, result.guide);
 
@@ -351,6 +358,44 @@ async function regenerate(message) {
   const warnings = result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
   send({ type: "done", commentUrl: posted.html_url, warnings, blocks: result.blocks,
     coverage: { covered: result.coverage.covered, total: result.coverage.total } });
+}
+
+/* The agent's Guide, finished: one round, and if lines are left in no
+   block or in several, one more round with the exact list. The second
+   answer is kept only if it is valid and leaves fewer problems.
+   ask(text, round) -> answer; finish(answer) -> extractGuide result. */
+async function writeGuide(prompt, ask, finish, checking, cancelled) {
+  const answer = await ask(prompt, 1);
+  if (checking) checking();
+  const result = finish(answer);
+  const left = problems(result);
+  if (!left.length) return Object.assign(result, { rounds: 1 });
+  try {
+    // A second answer often drops the "## Guide" heading: restore it.
+    let second = String(await ask(fixPrompt(prompt, answer, left), 2) || "");
+    if (!/^## Guide\s*$/m.test(second) && /^### /m.test(second)) second = "## Guide\n\n" + second.slice(second.search(/^### /m));
+    const retry = finish(second);
+    if (problems(retry).length < left.length) return Object.assign(retry, { rounds: 2 });
+  } catch (e) {
+    if (cancelled && cancelled()) throw e;
+  }
+  return Object.assign(result, { rounds: 2 });
+}
+
+/* What keeps a Guide from covering every changed line exactly once. */
+function problems(result) {
+  return result.coverage.unassigned.concat(result.coverage.overlaps);
+}
+
+/* The second round: the same task, the agent's own answer, and the exact
+   lines to fix. The agent answers with the whole Guide again. */
+function fixPrompt(prompt, answer, list) {
+  return prompt.trimEnd() + "\n\n## Your previous answer\n\n~~~markdown\n" + String(answer).trim() + "\n~~~\n\n" +
+    "## Fix it\n\nThat answer does not put every changed line in exactly one block:\n\n" +
+    list.map((p) => "- " + p).join("\n") + "\n\n" +
+    "Answer with the complete Guide again, with these lines fixed: add a line in no block to the block it belongs " +
+    "to (widen a range or add a link), and end ranges that share lines where the next begins. Keep everything " +
+    "else as it was. Answer with the Guide comment only, starting with the `## Guide` heading.\n";
 }
 
 /* The agent gets no GitHub credentials: it only reads the checkout. */
@@ -472,4 +517,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { annotateDiff, diffFiles, extractGuide, unquotePath, guidePrompt, fixPrompt, problems, writeGuide, markdownSection, previousGuide, stripAgentConfig, reviewArgs, agentEnv, agySettings, readDenyOutside, TOOLS, MODEL_RE, EFFORTS };

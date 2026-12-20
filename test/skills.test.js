@@ -179,3 +179,66 @@ test("the hooks find what a gh command posts, and block only bad posts", () => {
   // The Guide hook leaves Assets posts alone (no gh call needed).
   assert.equal(run(guideHook, "gh pr comment --body-file good.md"), null);
 });
+
+test("blank lines, whitespace-only changes and imports need no block, in the skill and the extension alike", () => {
+  const guide = require(GUIDE_JS);
+  const vm = require("vm");
+  const sandbox = {};
+  sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "extension", "src", "core.js"), "utf8"), sandbox);
+  const Core = sandbox.GPTCore;
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -1,12 +1,17 @@",
+    "-import { a } from \"./a\";",
+    "+import { a, b } from \"./a\";",
+    "+import {",
+    "+  c,",
+    "+  d,",
+    "+} from \"./c\";",
+    "+const fs = require(\"fs\");",
+    " ",
+    " function f() {",
+    "-  return 1;",
+    "+    return 1;",
+    "+",
+    "+  const important = 2;",
+    " }",
+    "-// import x from \"y\" is only a comment",
+    "+// import x from \"y\" is only a comment, still",
+    " const s = `",
+    "+import x from \"not really\";",
+    " `;",
+    "-old();",
+    "+renamed();",
+    "diff --git a/app.py b/app.py",
+    "--- a/app.py",
+    "+++ b/app.py",
+    "@@ -1,2 +1,5 @@",
+    "+from os import (",
+    "+    path,",
+    "+)",
+    "+import sys",
+    " x = 1",
+    "-y = 2",
+    "+y = 3",
+  ].join("\n") + "\n";
+  const keptBySkill = Object.values(guide.diffFiles(diff)).map((file) => {
+    const ignored = guide.ignoredLines(file.lines, (l) => l.type);
+    return file.lines.filter((l, i) => l.type !== " " && !ignored[i]).map((l) => l.type + l.text.trim());
+  });
+  const keptByExtension = Core.parseUnifiedDiff(diff).map((file) => {
+    const ignored = Core.ignoredLines(file.lines, Core.lineSide);
+    return file.lines.filter((l, i) => Core.lineSide(l) !== " " && !ignored[i]).map((l) => Core.lineSide(l) + l.text.trim());
+  });
+  // The rules read lines, not code: an import-like line inside a string
+  // is ignored too (an accepted edge).
+  assert.deepEqual(keptBySkill, [
+    ["+const important = 2;", "-// import x from \"y\" is only a comment", "+// import x from \"y\" is only a comment, still",
+      "-old();", "+renamed();"],
+    ["-y = 2", "+y = 3"],
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(keptByExtension)), keptBySkill);
+});

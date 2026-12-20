@@ -133,6 +133,8 @@ to exactly one block.
 
 - No line left out: lines that fit no block go into a final block that
   describes them honestly.
+- Blank lines, whitespace-only changes and imports do not count: a range
+  may include them or skip them. Don't make a block for them alone.
 - No line in two blocks: when ranges would meet, end one block's range
   where the next begins.
 - Split one file across blocks when its parts serve different purposes.
@@ -165,8 +167,8 @@ Use exactly this structure:
 
 #### <Block title>
 
-<Two to four plain sentences: what changed and why it matters to a
-reviewer.>
+<One or two plain sentences, at most 35 words: what changed and why it
+matters to a reviewer.>
 
 Changes:
 
@@ -190,6 +192,9 @@ Changes:
   (`#diff-<sha256 of the path>R<start>-R<end>`) and the
   `Guide for commit <sha>` line are added when the Guide is finished:
   do not write them yourself.
+- Keep descriptions short: say what the reviewer can't see in the
+  diff (the purpose, a risk, what to check), not a line-by-line retelling.
+  A block that needs more words is two blocks.
 - Descriptions may use `code`, **bold** and links. No HTML, no
   `<details>`, no XML or other metadata sections.
 - It must read well as a normal GitHub comment.
