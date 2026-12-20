@@ -161,25 +161,6 @@ test("assets.js check: groups, captions, hosted URLs, known types", () => {
   assert.match(checkAssets("## Guide\n").problems[0], /no "## Assets" heading/);
 });
 
-test("the hooks find what a gh command posts, and block only bad posts", () => {
-  const guideHook = require(path.join(SKILLS, "pr-review-guide", "scripts", "hook.js"));
-  const assetHook = require(path.join(SKILLS, "pr-review-asset", "scripts", "hook.js"));
-  assert.deepEqual(guideHook.words(`gh pr comment 14 --body 'a "b"' && echo "x \\"y\\""`), ["gh", "pr", "comment", "14", "--body", 'a "b"', "&", "&", "echo", 'x "y"']);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
-  fs.writeFileSync(path.join(dir, "bad.md"), "## Assets\n\n![Shot](shot.png)\n");
-  fs.writeFileSync(path.join(dir, "good.md"), "## Assets\n\n### G\n\n![Shot](https://github.com/user-attachments/assets/1)\n\nA shot.\n");
-  const run = (hook, command) => hook.decide({ cwd: dir, tool_input: { command } });
-  assert.deepEqual(guideHook.posts("gh pr comment 14 --body-file good.md --repo o/r", dir).map((p) => [p.target, p.repo, !!p.body]), [["14", "o/r", true]]);
-  assert.deepEqual(guideHook.posts("gh api repos/o/r/issues/9/comments -F body=@good.md", dir).map((p) => p.target), ["https://github.com/o/r/pull/9"]);
-  assert.match(run(assetHook, "gh pr comment --body-file bad.md"), /not ready to post[\s\S]*not a hosted https URL/);
-  assert.equal(run(assetHook, "gh pr comment --body-file good.md"), null);
-  assert.equal(run(assetHook, "git status && ls"), null);
-  assert.match(run(assetHook, "gh api -X PATCH repos/o/r/issues/comments/5 -F body=@good.md"), /new PR comment/);
-  assert.match(run(assetHook, 'gh pr comment --body-file - <<EOF\n## Assets\nEOF'), /--body-file/);
-  // The Guide hook leaves Assets posts alone (no gh call needed).
-  assert.equal(run(guideHook, "gh pr comment --body-file good.md"), null);
-});
-
 test("blank lines, whitespace-only changes and imports need no block, in the skill and the extension alike", () => {
   const guide = require(GUIDE_JS);
   const vm = require("vm");
@@ -263,72 +244,6 @@ test("blank lines, whitespace-only changes and imports need no block, in the ski
   assert.deepEqual(JSON.parse(JSON.stringify(keptByExtension)), keptBySkill);
 });
 
-test("GitLab: the hooks find what a glab command posts", () => {
-  const guideHook = require(path.join(SKILLS, "pr-review-guide", "scripts", "hook.js"));
-  const assetHook = require(path.join(SKILLS, "pr-review-asset", "scripts", "hook.js"));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
-  fs.writeFileSync(path.join(dir, "guide.md"), "## Guide\n\n#### A\n\nText.\n\nChanges:\n\n- [a.ts · line 1](x)\n");
-  fs.writeFileSync(path.join(dir, "bad.md"), "## Assets\n\n![Shot](shot.png)\n");
-  fs.writeFileSync(path.join(dir, "good.md"), "## Assets\n\n### G\n\n![Shot](/uploads/0123abcd9/shot.png)\n\nA shot.\n");
-  const posts = (command) => guideHook.posts(command, dir).map((p) => [p.platform, p.target, p.body && p.body.slice(0, 8)]);
-  assert.deepEqual(posts('glab api -X POST "projects/:id/merge_requests/7/notes" -F body=@guide.md'),
-    [["gitlab", { project: ":id", mr: "7", repo: null }, "## Guide"]]);
-  assert.deepEqual(posts("glab api projects/group%2Fapp/merge_requests/7/notes --raw-field=body=hi"),
-    [["gitlab", { project: "group/app", mr: "7", repo: null }, "hi"]]);
-  assert.deepEqual(posts('glab mr note 7 -R group/app -m "$(cat guide.md)"'), [["gitlab", { project: null, mr: "7", repo: "group/app" }, "## Guide"]]);
-  assert.deepEqual(posts("glab mr note create --message=hello"), [["gitlab", { project: null, mr: null, repo: null }, "hello"]]);
-  assert.deepEqual(posts("glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md").map((p) => p[1]), ["unknown"]);
-  assert.deepEqual(posts("glab mr note update 7 9 -m x").map((p) => p[1]), ["unknown"]);
-  // Reads, line notes and replies are no posts.
-  assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes"), []);
-  assert.deepEqual(posts("glab mr note 7 --file a.ts --line 3 -m x"), []);
-  assert.deepEqual(posts("glab mr note list 7"), []);
-  // Discussions start a note too; bodies from --input files and from
-  // substitutions, quoted or not.
-  fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify({ body: "## Guide\n" }));
-  fs.writeFileSync(path.join(dir, "line.json"), JSON.stringify({ body: "## Guide\n", position: { new_line: 3 } }));
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=@guide.md"),
-    [["gitlab", { project: ":id", mr: "5", repo: null }, "## Guide"]]);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/notes --input note.json").map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions --input line.json"), []);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions -F body=x -F position[new_line]=3"), []);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/5/discussions/abc/notes -F body=@guide.md").map((p) => p[1]), ["unknown"]);
-  assert.deepEqual(posts("glab api -X PUT projects/:id/merge_requests/5/discussions/abc -F resolved=true"), []);
-  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(cat guide.md)"').map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts("glab mr note 5 -m $(cat guide.md)").map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts('glab api -X POST projects/:id/merge_requests/5/notes -f "body=$(./make-guide)"').map((p) => p[2]), [null]);
-
-  const run = (hook, command) => hook.decide({ cwd: dir, tool_input: { command } });
-  assert.match(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@guide.md"), /new merge request note/);
-  assert.match(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@bad.md"), /not ready to post[\s\S]*not a GitLab upload/);
-  assert.equal(run(assetHook, "glab api -X POST projects/:id/merge_requests/7/notes -F body=@good.md"), null);
-  assert.match(run(assetHook, "glab mr note 7 -m \"$(cat <<'EOF'\n## Assets\n\n### G\nEOF\n)\""), /post it with glab api -X POST .* -F body=@<file>/);
-  assert.equal(run(guideHook, "glab mr list && glab api projects/:id/merge_requests/7/notes"), null);
-  // Notes whose text cannot be read are not posted unchecked; drafts and
-  // replies are posts too.
-  for (const command of ["glab mr note create 7 < guide.md", "cat guide.md | glab mr note 7", "glab mr note 7",
-    "glab api -X POST projects/:id/merge_requests/7/notes -F body=@-", "glab api -X POST projects/:id/merge_requests/7/notes --input -",
-    "glab mr note draft create 7", "glab mr note 7 --reply abcdef12"]) {
-    assert.match(run(guideHook, command) || "", /-F body=@<file>, so it can be checked/, command);
-    assert.match(run(assetHook, command) || "", /-F body=@<file>, so it can be checked/, command);
-  }
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes --form body=@guide.md").map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts("glab api projects/:id/merge_requests/7/notes --form=body=@guide.md").map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts("glab mr note draft create 7 -m \"$(cat guide.md)\"").map((p) => [p[1].mr, p[2]]), [["7", "## Guide"]]);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes -F note=@guide.md").map((p) => p[2]), ["## Guide"]);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/draft_notes/bulk_publish"), []);
-  assert.deepEqual(posts("glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\"").map((p) => p[1]), ["unknown"]);
-  assert.match(run(guideHook, "glab mr note 7 --reply abcdef12 -m \"$(cat guide.md)\""), /replying in a thread/);
-  assert.equal(run(guideHook, "glab mr note 7 --reply abcdef12 -m LGTM"), null);
-  assert.equal(run(guideHook, "glab mr note draft list 7"), null);
-  // Writes on notes that carry no text are no posts; -f sends "@file" as text.
-  assert.equal(run(guideHook, "glab api -X POST projects/:id/merge_requests/7/notes/9/award_emoji -f name=thumbsup"), null);
-  assert.equal(run(guideHook, "glab api -X PUT projects/:id/merge_requests/7/discussions/abc/notes/9 -f resolved=true"), null);
-  assert.deepEqual(posts("glab api -X POST projects/:id/merge_requests/7/notes -f body=@guide.md").map((p) => p[2]), ["@guide.m"]); // (posts() keeps 8 characters)
-  assert.deepEqual(posts('glab mr note -m "$(cat guide.md)" 2>/dev/null').map((p) => p[1].mr), [null]);
-  assert.deepEqual(posts('glab mr note 7 -m "$(cat guide.md)" 2> err.log').map((p) => p[1].mr), ["7"]);
-});
-
 test("GitLab: platform, Changes links and the assets check", () => {
   const guide = require(GUIDE_JS);
   const { checkAssets, originBase } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
@@ -348,8 +263,6 @@ test("GitLab: platform, Changes links and the assets check", () => {
     assert.equal(platform("http://127.0.0.1:8929/root/a.git", (h) => h === "127.0.0.1:8929"), "gitlab");
     assert.equal(platform("", none), "github");
   }
-  for (const [url, host] of [["https://gitlab.com/g/a.git", "gitlab.com"], ["git@gitlab.example.com:g/a.git", "gitlab.example.com"],
-    ["ssh://git@host.x:2222/g/a.git", "host.x"], ["http://127.0.0.1:8929/root/a.git", "127.0.0.1"]]) assert.equal(guide.remoteHost(url), host);
   assert.deepEqual(guide.gitlabTarget("http://127.0.0.1:8929/root/a/-/merge_requests/3"), { args: ["3", "-R", "http://127.0.0.1:8929/root/a"], env: { GITLAB_HOST: "127.0.0.1:8929" } });
   assert.deepEqual(guide.gitlabTarget("!4").args, ["4"]);
   assert.deepEqual(guide.gitlabTarget("feat/x").args, ["feat/x"]);
@@ -373,4 +286,226 @@ test("GitLab: platform, Changes links and the assets check", () => {
   assert.deepEqual(checkAssets(post("https://gitlab.example.com/g/a/-/raw/main/s.png"), gl).notes, []);
   assert.match(checkAssets(post("https://example.com/s.png"), gl).notes[0], /outside this GitLab/);
   assert.match(checkAssets(post("/uploads/0123abcd9/s.png")).problems[0], /not a hosted https URL/);
+});
+
+const ASSETS_JS = path.join(SKILLS, "pr-review-asset", "scripts", "assets.js");
+const HOOKS = ["pr-review-guide", "pr-review-asset"].map((dir) => path.join(SKILLS, dir, "scripts", "hook.js"));
+
+test("guide.js and assets.js share one copy of the GitHub and GitLab code; the hooks differ only in their script", () => {
+  const shared = (file) => {
+    const text = fs.readFileSync(file, "utf8");
+    const m = /\/\* -{10} GitHub and GitLab: the same in guide\.js and assets\.js -{10}[\s\S]*?-{10} end of the part shared by guide\.js and assets\.js -{10} \*\//.exec(text);
+    assert.ok(m, file + " has the shared part");
+    return m[0];
+  };
+  const part = shared(GUIDE_JS);
+  for (const name of ["parseArgs", "originUrl", "platformOf", "originPlatform", "glabKnows", "gitlabTarget", "previousPost", "postComment"]) {
+    assert.match(part, new RegExp("^function " + name + "\\(", "m"), name + " is in the shared part");
+  }
+  assert.equal(shared(ASSETS_JS), part);
+  const [guideHook, assetHook] = HOOKS.map((f) => fs.readFileSync(f, "utf8"));
+  assert.equal(assetHook, guideHook.replace('path.join(__dirname, "guide.js")', 'path.join(__dirname, "assets.js")'));
+});
+
+/* Runs a skill script with fake gh and glab first on PATH: each prints
+   the reply whose key starts its command line, and logs the call. No real
+   gh or glab runs. */
+function withFakeCli(replies, script, args) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-cli-"));
+  const log = path.join(dir, "calls.jsonl");
+  fs.writeFileSync(path.join(dir, "replies.json"), JSON.stringify(replies));
+  const fake = "#!" + process.execPath + "\n" +
+    "const fs = require(\"fs\"), path = require(\"path\");\n" +
+    "const call = [path.basename(process.argv[1]), ...process.argv.slice(2)];\n" +
+    "fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(call) + \"\\n\");\n" +
+    "const replies = JSON.parse(fs.readFileSync(process.env.FAKE_REPLIES, \"utf8\"));\n" +
+    "const key = Object.keys(replies).find((k) => call.join(\" \").startsWith(k));\n" +
+    "if (key === undefined) { process.stderr.write(\"unexpected: \" + call.join(\" \")); process.exit(1); }\n" +
+    "process.stdout.write(replies[key]);\n";
+  for (const name of ["gh", "glab"]) fs.writeFileSync(path.join(dir, name), fake, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", cwd: dir,
+    env: Object.assign({}, process.env, { PATH: dir + path.delimiter + process.env.PATH, FAKE_LOG: log, FAKE_REPLIES: path.join(dir, "replies.json") }) });
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  return { code: r.status, out: r.stdout, err: r.stderr, calls };
+}
+
+const GH_PR = "https://github.com/o/r/pull/1";
+const GL_MR = "https://gitlab.example.com/g/a/-/merge_requests/7";
+const GH_REPLIES = {
+  ["gh pr view " + GH_PR + " --json url,headRefOid"]: JSON.stringify({ url: GH_PR, headRefOid: SHA }),
+  "gh pr diff": DIFF,
+  "gh pr comment": GH_PR + "#issuecomment-5\n",
+};
+const GL_REPLIES = {
+  "glab mr view 7 -R https://gitlab.example.com/g/a -F json": JSON.stringify({ iid: 7, project_id: 42, web_url: GL_MR, sha: SHA, diff_refs: { head_sha: SHA },
+    author: { username: "ann" }, description: "## Assets\n\nFrom the description." }),
+  "glab mr diff": DIFF,
+  "glab api -X POST": JSON.stringify({ id: 99 }),
+};
+const commentCalls = (calls) => calls.filter((c) => c.includes("comment") || c.includes("POST"));
+
+test("guide.js post refuses a Guide that does not check and posts one that does, with gh or glab", () => {
+  const { extractGuide, diffFiles } = require(GUIDE_JS);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "post-"));
+  const draft = "## Guide\n\n### Setup\n\n#### Constants\n\nTwo more.\n\nChanges:\n\n- [src/app.js · lines 2–3](x)\n";
+  const write = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
+  const unfinished = write("draft.md", draft);
+  const github = write("github.md", extractGuide(draft, SHA, diffFiles(DIFF), "", "", GH_PR + "/files").guide);
+  const gitlab = write("gitlab.md", extractGuide(draft, SHA, diffFiles(DIFF), "", "", GL_MR + "/diffs").guide);
+
+  let r = withFakeCli(GH_REPLIES, GUIDE_JS, ["post", unfinished, GH_PR]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /NOT POSTED[\s\S]*no "Guide for commit" line/);
+  assert.deepEqual(commentCalls(r.calls), [], "nothing posted");
+  // Finished for the MR's Changes, not for this PR's Files changed.
+  r = withFakeCli(GH_REPLIES, GUIDE_JS, ["post", gitlab, GH_PR]);
+  assert.match(r.err, /NOT POSTED[\s\S]*links are not finished/);
+  assert.deepEqual(commentCalls(r.calls), []);
+  r = withFakeCli(GH_REPLIES, GUIDE_JS, ["post", github, GH_PR, "--diff", unfinished, "--head", SHA]);
+  assert.match(r.err, /post reads the PR itself/);
+  assert.deepEqual(r.calls, []);
+
+  r = withFakeCli(GH_REPLIES, GUIDE_JS, ["post", github, GH_PR]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, GH_PR + "#issuecomment-5\n");
+  assert.deepEqual(commentCalls(r.calls), [["gh", "pr", "comment", GH_PR, "--body-file", github]]);
+
+  r = withFakeCli(GL_REPLIES, GUIDE_JS, ["post", gitlab, GL_MR]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, GL_MR + "#note_99\n");
+  assert.deepEqual(commentCalls(r.calls), [["glab", "api", "-X", "POST", "projects/42/merge_requests/7/notes", "-F", "body=@" + gitlab]]);
+});
+
+test("assets.js post refuses Assets that do not check and posts ones that do, with gh or glab", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "post-"));
+  const write = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
+  const bad = write("bad.md", "## Assets\n\n![Shot](shot.png)\n");
+  const github = write("github.md", "## Assets\n\n### G\n\n![Shot](https://github.com/user-attachments/assets/1)\n\nA shot.\n");
+  const gitlab = write("gitlab.md", "## Assets\n\n### G\n\n![Shot](/uploads/0123abcd9/shot.png)\n\nA shot.\n");
+
+  let r = withFakeCli(GH_REPLIES, ASSETS_JS, ["post", bad, GH_PR]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /NOT POSTED[\s\S]*not a hosted https URL/);
+  assert.deepEqual(commentCalls(r.calls), []);
+  r = withFakeCli(GH_REPLIES, ASSETS_JS, ["post", gitlab, GH_PR]);
+  assert.match(r.err, /NOT POSTED[\s\S]*not a hosted https URL/, "GitLab uploads are no GitHub assets");
+
+  r = withFakeCli(GH_REPLIES, ASSETS_JS, ["post", github, GH_PR]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, GH_PR + "#issuecomment-5\n");
+  assert.deepEqual(commentCalls(r.calls), [["gh", "pr", "comment", GH_PR, "--body-file", github]]);
+
+  r = withFakeCli(GL_REPLIES, ASSETS_JS, ["post", gitlab, GL_MR]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, GL_MR + "#note_99\n");
+  assert.deepEqual(commentCalls(r.calls), [["glab", "api", "-X", "POST", "projects/42/merge_requests/7/notes", "-F", "body=@" + gitlab]]);
+});
+
+test("previous: the newest trusted Guide or Assets, on GitHub and GitLab", () => {
+  const github = Object.assign({}, GH_REPLIES, {
+    ["gh pr view " + GH_PR + " --json author,body,comments"]: JSON.stringify({ author: { login: "ann" }, body: "## Assets\n\nFrom the description.", comments: [
+      { author: { login: "bob" }, authorAssociation: "MEMBER", createdAt: "t1", body: "## Guide\n\nbob's" },
+      { author: { login: "eve" }, authorAssociation: "NONE", createdAt: "t2", body: "## Guide\n\neve's" },
+      { author: { login: "ann" }, authorAssociation: "NONE", createdAt: "t3", body: "Not a post. ## Guide" },
+    ] }),
+  });
+  const ndjson = (items) => items.map((x) => JSON.stringify(x)).join("\n") + "\n";
+  const gitlab = Object.assign({
+    "glab api --paginate --output ndjson projects/42/merge_requests/7/notes": ndjson([
+      { author: { username: "bob" }, created_at: "t1", body: "## Guide\n\nbob's" },
+      { author: { username: "eve" }, created_at: "t2", body: "## Guide\n\neve's" },
+      { author: { username: "ann" }, created_at: "t3", body: "## Guide\n\non a line", type: "DiffNote" },
+      { author: { username: "ann" }, created_at: "t4", body: "## Guide\n\nchanged the title", system: true },
+    ]),
+    "glab api --paginate --output ndjson projects/42/members/all": ndjson([{ username: "bob", access_level: 30 }, { username: "eve", access_level: 20 }]),
+  }, GL_REPLIES);
+  for (const [replies, pr] of [[github, GH_PR], [gitlab, GL_MR]]) {
+    const guide = withFakeCli(replies, GUIDE_JS, ["previous", pr]);
+    assert.equal(guide.code, 0, guide.err);
+    assert.equal(guide.out, "Newest Guide: bob, t1\n\n## Guide\n\nbob's\n", pr);
+    const assets = withFakeCli(replies, ASSETS_JS, ["previous", pr]);
+    assert.equal(assets.out, "Newest Assets: ann, description\n\n## Assets\n\nFrom the description.\n", pr);
+    assert.deepEqual(commentCalls(guide.calls.concat(assets.calls)), [], "previous only reads");
+  }
+  const none = withFakeCli({ ["gh pr view " + GH_PR + " --json author,body,comments"]: JSON.stringify({ author: { login: "ann" }, body: "", comments: [] }) },
+    GUIDE_JS, ["previous", GH_PR]);
+  assert.equal(none.out, "No earlier Guide.\n");
+});
+
+test("the hooks block every gh and glab write of a comment, note, review or description, and nothing else", () => {
+  const WRITES = [
+    "gh pr comment 14 --body-file d.md",
+    "cat d.md | gh pr comment --body-file -",
+    'gh pr comment --body "$(cat d.md)"',
+    "gh pr comment 14 --body-file ~/d.md",
+    "gh pr edit --body-file d.md",
+    "gh pr create --fill",
+    "gh pr review 14 --comment -b looks-good",
+    "gh pr --repo o/r comment 14 -b x",
+    "gh issue comment 14 -b x",
+    "gh api repos/o/r/issues/14/comments --input d.json",
+    "gh api repos/o/r/issues/14/comments -F body=@d.md",
+    "gh api -X PATCH repos/o/r/issues/comments/5 -F body=@d.md",
+    "gh api --method=PATCH repos/o/r/pulls/14 -f body=x",
+    "gh api repos/o/r/pulls/14/reviews -f event=COMMENT",
+    "gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'",
+    "glab mr note 7 -m hi",
+    "glab mr note create 7 < d.md",
+    "glab mr note draft create 7",
+    "glab mr note 7 --reply abcdef12 -m hi",
+    "glab mr -R g/a note 7 -m hi",
+    'glab mr update 7 --description "$(cat d.md)"',
+    "glab mr create --fill",
+    'glab api -X POST "projects/:id/merge_requests/7/notes" -F body=@d.md',
+    "glab api projects/group%2Fapp/merge_requests/7/notes --raw-field=body=hi",
+    "glab api -X PUT projects/:id/merge_requests/7/notes/9 -F body=@d.md",
+    "glab api -X POST projects/:id/merge_requests/7/discussions --input d.json",
+    "glab api projects/:id/merge_requests/7/draft_notes -F note=@d.md",
+    "glab api -X PUT projects/:id/merge_requests/7 -f description=x",
+    // Wherever the command sits.
+    "git push && /usr/bin/gh pr comment 14 -F d.md",
+    'echo "$(gh pr comment 14 -F d.md)"',
+    "echo `glab mr note 7 -m hi`",
+    "bash -c 'gh pr comment 14 -F d.md'",
+    "bash <<'EOF'\ngh pr comment 14 -F d.md\nEOF",
+    "cat > d.md <<'EOF'\nit's done\nEOF\ngh pr comment 14 -F d.md",
+    'glab api -f "body=a;b" projects/:id/merge_requests/7/notes',
+  ];
+  const READS = [
+    "gh pr view --json number,url,headRefOid,baseRefName",
+    "gh pr view --json author,body,comments --jq .comments",
+    "gh pr diff 14",
+    "gh pr list --search review",
+    "gh api repos/o/r/issues/14/comments | grep -F Guide",
+    "gh api -X GET repos/o/r/issues/14/comments -f per_page=100",
+    "gh api graphql -f query='query { viewer { login } }'",
+    "glab mr view -F json",
+    'glab api --paginate "projects/:id/merge_requests/7/notes?sort=asc&per_page=100"',
+    "glab mr note list 7",
+    "glab api -X POST projects/:id/uploads --form file=@shot.png",
+  ];
+  const OTHER = [
+    "git status && ls",
+    'git commit -m "post it with gh pr comment"',
+    "node .agents/skills/pr-review-guide/scripts/guide.js post /tmp/w/guide.md",
+    "cat > d.md <<'EOF'\nthen gh pr comment 14 -F d.md\nEOF",
+    "# gh pr comment 14\nls",
+  ];
+  for (const file of HOOKS) {
+    const hook = require(file);
+    const blocks = (command) => hook.commands(command).some(hook.writes);
+    for (const command of WRITES) assert.equal(blocks(command), true, "blocks " + command);
+    for (const command of READS.concat(OTHER)) assert.equal(blocks(command), false, "lets through " + command);
+  }
+  // As Claude Code runs it: exit 2 and the post command; exit 0 for the rest;
+  // blocked when it cannot read what looks like a write.
+  const run = (file, input) => spawnSync(process.execPath, [file], { input, encoding: "utf8" });
+  for (const [file, script] of [[HOOKS[0], "guide.js"], [HOOKS[1], "assets.js"]]) {
+    const blocked = run(file, JSON.stringify({ tool_input: { command: "gh pr comment --body-file d.md" } }));
+    assert.equal(blocked.status, 2);
+    assert.match(blocked.stderr, new RegExp("node \\S+/scripts/" + script.replace(".", "\\.") + " post <file>"));
+    assert.equal(run(file, JSON.stringify({ tool_input: { command: "gh pr view" } })).status, 0);
+    assert.equal(run(file, "{not json gh pr comment").status, 2);
+    assert.equal(run(file, "{not json").status, 0);
+  }
 });
