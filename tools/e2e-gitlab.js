@@ -5,9 +5,10 @@
    in its settings (tools/dev-hosts.js). Merge requests are found by
    their source branch:
 
-     posts  test/inline-comments  (the seed's Guide, Assets and a review
-                                   thread with a reply)
-     empty  feat/markdown-guides  (no posts)
+     posts     test/inline-comments  (the seed's Guide, Assets and a review
+                                      thread with a reply)
+     versions  test/full-review      (three Guide versions, a plain comment)
+     empty     feat/markdown-guides  (no posts)
 
    Layouts: loggedout (a fresh profile), signedin (the seed's test user
    from tools/gitlab-local/.env; a local test account). GPR_LAYOUTS picks
@@ -71,6 +72,10 @@ function snapshot() {
     threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
     threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
     fileLink: fileLink ? fileLink.getAttribute("href") : null,
+    // Versions of a post: the menu button and the notice above the view.
+    version: ((document.querySelector(".gpr-view .gpr-version-button") || {}).textContent || "").trim(),
+    versionNotice: ((document.querySelector(".gpr-view .gpr-version-notice") || {}).textContent || "").trim(),
+    versionItems: Array.from(document.querySelectorAll(".gpr-view .gpr-version-item")).map((i) => i.getAttribute("data-gpr-version")),
   };
 }
 
@@ -114,6 +119,8 @@ function suite(mrs) {
   const u = (iid, page, hash) => BASE + "/" + PROJECT + "/-/merge_requests/" + iid + (page ? "/" + page : "") + (hash || "");
   const P = mrs.posts;
   const E = mrs.empty;
+  const V = mrs.versions;
+  const [v1, v2, v3] = V.guides;
   return [
     // --- overview: tabs, placeholders, switching ---
     { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
@@ -155,6 +162,38 @@ function suite(mrs) {
     { name: "Changes: the native tab closes the Guide", do: [["native", "Changes"]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Changes" && ok(s, "guide", "assets") },
 
+    // --- one post per URL (#guide-<note>), the version menu ---
+    { name: "versions: the latest Guide is version 3 of 3", go: u(V.iid, "", "#guide"),
+      check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 3 && s.versionNotice === "" &&
+        s.version === "Version 3 of 3 (latest)" && s.versionItems.join() === [v3, v2, v1].join() && s.counts.join() === "3,0" },
+    { name: "versions: #guide-<note> opens an older Guide with a notice", go: u(V.iid, "", "#guide-" + v1),
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === "Version 1 of 3" && s.blocks === 1 &&
+        /viewing an older Guide post \(version 1 of 3, by @/.test(s.versionNotice) },
+    { name: "versions: the menu goes back to the latest", do: [["click", ".gpr-version-button"], ["eval", () => {
+        const latest = document.querySelector(".gpr-version-item .gpr-version-latest");
+        if (latest) latest.closest(".gpr-version-item").click();
+        return !!latest;
+      }]],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && /\(latest\)$/.test(s.version) },
+    { name: "versions: Back returns to the older one", do: [["back"]],
+      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" },
+    { name: "versions: the menu opens an older version", do: [["click", ".gpr-version-button"], ["click", '.gpr-version-item[data-gpr-version="' + v2 + '"]']],
+      check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === "Version 2 of 3" && /version 2 of 3/.test(s.versionNotice) },
+    { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(V.iid, "", "#guide-" + V.comment),
+      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
+        new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
+    { name: "versions: each placeholder opens its own post", go: u(V.iid), wait: 4000,
+      do: [["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
+      check: (s) => s.hash === "#guide-" + v2 && s.view === "gpr-guide-panel" && s.blocks === 2 && /older Guide post/.test(s.versionNotice) },
+    { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
+      check: (s) => s.hash === "#guide" && s.blocks === 3 && s.versionNotice === "" && s.selected.join() === "guide" },
+    { name: "versions: reload keeps the older version", go: u(V.iid, "", "#guide-" + v1), do: [["wait", 2000], ["reload"]],
+      check: (s) => s.hash === "#guide-" + v1 && s.blocks === 1 && s.version === "Version 1 of 3" },
+    { name: "versions: #guide-<note> on Changes", go: u(V.iid, "diffs", "#guide-" + v2),
+      check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.blocks === 2 && s.version === "Version 2 of 3" },
+
     // --- a merge request without posts ---
     { name: "MR without posts: both tabs counting 0, no placeholders", go: u(E), wait: 4000,
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
@@ -177,6 +216,7 @@ async function act(page, step) {
   if (verb === "native") return page.evaluate(clickNative, arg);
   if (verb === "button") return page.evaluate(clickButton, arg);
   if (verb === "href") return page.evaluate(clickHref, arg);
+  if (verb === "eval") return page.evaluate(arg);
   if (verb === "wait") { await sleep(arg); return true; }
   if (verb === "back") { await page.goBack({ timeout: 30000 }).catch(() => {}); return true; }
   if (verb === "forward") { await page.goForward({ timeout: 30000 }).catch(() => {}); return true; }
@@ -184,17 +224,26 @@ async function act(page, step) {
   throw new Error("unknown step " + verb);
 }
 
-/* The merge requests the suite uses, by source branch. */
+/* The merge requests the suite uses, by source branch, and the versions
+   MR's notes: its Guides, oldest first, and the comment that is none. */
 async function mergeRequests() {
-  const find = async (branch) => {
-    const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + "/merge_requests?state=opened&source_branch=" + encodeURIComponent(branch),
-      { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
+  const get = async (route) => {
+    const res = await fetch(BASE + "/api/v4/projects/" + encodeURIComponent(PROJECT) + route, { headers: { "PRIVATE-TOKEN": env.GITLAB_TEST_TOKEN } });
     if (!res.ok) throw new Error("GitLab: HTTP " + res.status + " (is it up and seeded? tools/gitlab-local/gitlab.sh up && … seed)");
-    const list = await res.json();
+    return res.json();
+  };
+  const find = async (branch) => {
+    const list = await get("/merge_requests?state=opened&source_branch=" + encodeURIComponent(branch));
     if (!list.length) throw new Error("no open merge request from " + branch + ": run tools/gitlab-local/gitlab.sh seed");
     return list[0].iid;
   };
-  return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides") };
+  const iid = await find("test/full-review");
+  const notes = (await get("/merge_requests/" + iid + "/notes?per_page=100&sort=asc&order_by=created_at")).filter((n) => !n.system);
+  const guides = notes.filter((n) => /^## Guide\s*$/m.test(n.body)).map((n) => String(n.id));
+  const comment = notes.find((n) => !/^## /m.test(n.body));
+  if (guides.length !== 3 || !comment) throw new Error("!" + iid + " needs the seed's three Guides and a plain comment: run tools/gitlab-local/gitlab.sh seed");
+  return { posts: await find("test/inline-comments"), empty: await find("feat/markdown-guides"),
+    versions: { iid, guides, comment: String(comment.id) } };
 }
 
 async function signIn(page) {

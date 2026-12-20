@@ -21,6 +21,8 @@ const MERGE_REQUESTS = [
     source: 'test/full-review',
     title: 'Draft: Sample PR for testing',
     description: 'Medium sample merge request used to exercise a full review.',
+    // Three versions of a Guide and a comment that is none, for tools/e2e-gitlab.js.
+    versions: true,
   },
   {
     source: 'test/inline-comments',
@@ -141,6 +143,7 @@ async function main() {
     });
     console.log(`MR !${found.iid}: ${found.web_url}`);
     if (mr.posts) await seedPosts(api, project, found);
+    if (mr.versions) await seedVersions(api, project, found);
   }
 }
 
@@ -165,6 +168,50 @@ Changes:
 - [sample/app/history.ts · line 24](x)
 `;
 
+/* A new MR's diff is computed in the background: wait for it. */
+async function readyDiff(api, route) {
+  const headers = { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN };
+  for (let i = 0; ; i++) {
+    const info = await api('GET', route);
+    const res = info.diff_refs && info.diff_refs.head_sha ? await fetch(`${BASE}/api/v4${route}/raw_diffs`, { headers }) : null;
+    const diff = res && res.ok ? await res.text() : '';
+    if (/^diff --git /.test(diff)) return { info, diff };
+    if (i >= 60) throw new Error(`${route}: its diff is not ready after two minutes`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+/* A Guide draft finished by the skill's guide.js, as an agent would post it. */
+function finishGuide(draft, info, diff) {
+  const { diffFiles, extractGuide } = require(path.join(repoRoot, '.agents', 'skills', 'pr-review-guide', 'scripts', 'guide.js'));
+  return extractGuide(draft, info.diff_refs.head_sha, diffFiles(diff), 'seed', null, info.web_url + '/diffs').guide;
+}
+
+/* Versions of a Guide, oldest first, each one block more than the last. */
+const VERSION_BLOCKS = [
+  ['Fee tiers', 'Cancellation fees now depend on how long after the request a rider cancels.', 'sample/app/pricing.ts · lines 15–29'],
+  ['Refunds', 'Refunds are computed from the fee tier that applied when the trip was cancelled.', 'sample/app/refunds.ts · lines 1–46'],
+  ['Receipt', 'The receipt lists the fee and the refund on separate lines.', 'sample/app/receipt.ts · lines 1–42'],
+];
+const versionDraft = (n) => '## Guide\n\n### Cancellation fees\n\n' + VERSION_BLOCKS.slice(0, n)
+  .map(([title, text, link]) => `#### ${title}\n\n${text}\n\nChanges:\n\n- [${link}](x)\n`).join('\n');
+
+/* Three Guides (one, two and three blocks) with a comment that is no
+   Guide after the first, once: only when the MR has no Guide yet. */
+async function seedVersions(api, project, mr) {
+  const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
+  const notes = await api('GET', `${route}/notes?per_page=100`);
+  if (notes.some((n) => !n.system && /^## Guide\s*$/m.test(n.body || ''))) return;
+  const { info, diff } = await readyDiff(api, route);
+  for (const n of [1, 2, 3]) {
+    await api('POST', `${route}/notes`, { body: finishGuide(versionDraft(n), info, diff) });
+    if (n === 1) await api('POST', `${route}/notes`, { body: 'Starting with the fee tiers.' });
+    // Distinct creation times, so the order is certain.
+    await new Promise((r) => setTimeout(r, 1100));
+  }
+  console.log(`  posted three Guide versions on !${mr.iid}`);
+}
+
 /* The e2e fixture posts on a merge request, each once: a Guide (finished
    by the skill's guide.js, as an agent would post it), Assets (an uploaded
    image and a log) and a review thread with a reply. */
@@ -173,21 +220,9 @@ async function seedPosts(api, project, mr) {
   const has = (re) => notes.some((n) => !n.system && re.test(n.body || ''));
   const route = `/projects/${project.id}/merge_requests/${mr.iid}`;
   const headers = { 'PRIVATE-TOKEN': env.GITLAB_TEST_TOKEN };
-  // A new MR's diff is computed in the background: wait for it.
-  let info;
-  let diff;
-  for (let i = 0; ; i++) {
-    info = await api('GET', route);
-    const res = info.diff_refs && info.diff_refs.head_sha ? await fetch(`${BASE}/api/v4${route}/raw_diffs`, { headers }) : null;
-    diff = res && res.ok ? await res.text() : '';
-    if (/^diff --git /.test(diff)) break;
-    if (i >= 60) throw new Error(`!${mr.iid}: its diff is not ready after two minutes`);
-    await new Promise((r) => setTimeout(r, 2000));
-  }
+  const { info, diff } = await readyDiff(api, route);
   if (!has(/^## Guide\s*$/m)) {
-    const { diffFiles, extractGuide } = require(path.join(repoRoot, '.agents', 'skills', 'pr-review-guide', 'scripts', 'guide.js'));
-    const { guide } = extractGuide(GUIDE_DRAFT, info.diff_refs.head_sha, diffFiles(diff), 'seed', null, info.web_url + '/diffs');
-    await api('POST', `${route}/notes`, { body: guide });
+    await api('POST', `${route}/notes`, { body: finishGuide(GUIDE_DRAFT, info, diff) });
     console.log(`  posted a Guide on !${mr.iid}`);
   }
   if (!has(/^## Assets\s*$/m)) {
