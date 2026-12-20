@@ -1,6 +1,12 @@
 ---
 name: pr-review-asset
 description: Adds, replaces or removes screenshots, recordings, reports and other files in the Review Assets comment of the current branch's GitHub pull request by reposting the complete asset set. Use when asked to attach, update or remove PR review assets, screenshots, videos or reports for the Guided PR Tabs Review Assets tab.
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: 'node "$CLAUDE_PROJECT_DIR/.agents/skills/pr-review-asset/scripts/hook.js"'
 ---
 
 # PR Review Asset
@@ -8,9 +14,9 @@ description: Adds, replaces or removes screenshots, recordings, reports and othe
 Posts the complete Review Assets set as a new comment on the current
 branch's pull request. The post follows [Format](#format) below.
 
-In the commands, `<work>` is a scratch directory outside the repository
-(create one with `mktemp -d`). Run them from the repository root. Needs
-`gh` (signed in).
+In the commands, `<skill-dir>` is this skill's directory and `<work>` a
+scratch directory outside the repository (create one with `mktemp -d`).
+Run them from the repository root. Needs `gh` (signed in) and Node 18+.
 
 ## Flow
 
@@ -90,17 +96,20 @@ after a reviewer clicks.
 
 **5. Write the post** to `<work>/assets.md` in the [Format](#format).
 
-**6. Check it.** Fix and check again until all hold:
+**6. Check it.** Lists what to fix: missing groups or captions, local
+paths, duplicate URLs, URLs without a known file type. It also notes
+files hosted outside GitHub (tell the user). Fix the post and run it
+again until it prints `OK`; then compare with step 2 that nothing was
+removed by accident.
 
-- the post starts with `## Assets`, and every asset is in a `###` group
-  with a caption under it;
-- every URL has a file extension from the table in the Format, or is
-  an image (`![…](…)`) or a bare user-attachments video URL;
-- no local paths, no duplicate URLs, nothing removed by accident
-  (compare with step 2).
+```sh
+node <skill-dir>/scripts/assets.js check <work>/assets.md
+```
 
 **7. Post** as a new comment. Do not edit earlier Assets comments; the
-new one supersedes them. The command prints the comment URL.
+new one supersedes them. The command prints the comment URL. In Claude
+Code, this skill's hook runs the same check first and blocks the post
+if it fails.
 
 ```sh
 gh pr comment --body-file <work>/assets.md

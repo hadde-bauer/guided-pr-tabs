@@ -175,3 +175,17 @@ Notes — [Test notes](https://example.com/notes.md).
   assert.equal(parsed.assets.assets[0].title, "Checkout after");
   assert.equal(parsed.assets.assets[0].group, "");
 });
+
+test("<details> and comments mentioned in text or code are text, not sections", () => {
+  // PR 14's generated Guide: a description mentioning `<details>` hid
+  // every block after it.
+  const md = "## Guide\n\n### A\n\n#### First\n\nIt skips fenced code, HTML comments and `<details>` sections, and `<!--` too.\n\nChanges:\n\n" +
+    "- [a.ts · line 1](" + PR + "#diff-" + anchor("a.ts") + "R1)\n\n#### Second\n\nMore.\n\nChanges:\n\n" +
+    "- [b.ts · line 2](" + PR + "#diff-" + anchor("b.ts") + "R2)\n\n" +
+    "<details>\n<summary>Extra</summary>\n\n#### Hidden\n\n</details>\n\n<!--\n#### Also hidden\n-->\n\n<sub>Guide for commit abcdef1</sub>\n";
+  const guide = core.parsePost(md).guide;
+  assert.deepEqual(guide.blocks.map((b) => b.title), ["First", "Second"]);
+  assert.match(guide.blocks[0].description, /`<details>` sections/);
+  assert.equal(guide.blocks[1].refs.length, 1);
+  assert.equal(guide.commit, "abcdef1");
+});

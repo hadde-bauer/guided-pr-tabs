@@ -316,7 +316,7 @@ async function regenerate(message) {
   const inline = annotated.length <= INLINE_DIFF_LIMIT;
   const prompt = guidePrompt({
     number, repo, title: info.title, url: info.url, headSha: info.headRefOid, filesUrl,
-    body: (info.body || "(no description)").replace(/<details>[\s\S]*?<\/details>/g, "").trim(),
+    body: (info.body || "(no description)").replace(/^ {0,3}<details\b[\s\S]*?<\/details>[^\n]*$/gim, "").trim(),
     diffNote: inline ? "It is also included below." : "It is too large to include here: read it from the file.",
     diffInline: inline ? "```diff\n" + annotated + "```" : "",
     previousGuide: previous ? "~~~\n" + previous.trim() + "\n~~~" : "There is no previous Guide.",

@@ -1,6 +1,12 @@
 ---
 name: pr-review-guide
 description: Writes and posts a Review Guide for the current branch's GitHub pull request, a Markdown comment that walks reviewers through the changes in semantic blocks, each linked to its exact lines in Files changed, with every changed line in exactly one block. Use when asked to add, update, refresh or regenerate a PR review guide, PR walkthrough or Guide comment, or to prepare a pull request for review with Guided PR Tabs.
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: 'node "$CLAUDE_PROJECT_DIR/.agents/skills/pr-review-guide/scripts/hook.js"'
 ---
 
 # PR Review Guide
@@ -94,7 +100,12 @@ last changed line, changed lines in no block, lines in more than one
 block. Fix the draft and run it again. Only continue when it prints `OK`.
 
 **6. Post** as a new comment. Do not edit earlier Guide comments; the
-new one supersedes them. The command prints the comment URL.
+new one supersedes them. The command prints the comment URL. In Claude
+Code, this skill's hook runs `guide.js check` on the file first and
+blocks the post if it is not a finished, complete Guide for the PR's
+current head; fix what it lists, finish again, and post again. Elsewhere,
+run the check yourself:
+`node <skill-dir>/scripts/guide.js check <work>/guide.md`.
 
 ```sh
 gh pr comment --body-file <work>/guide.md

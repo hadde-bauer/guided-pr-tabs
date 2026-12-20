@@ -113,3 +113,69 @@ test("the helper's prompt carries the skill's Format section", () => {
   assert.ok(prompt.includes(format), "the format, verbatim");
   assert.doesNotMatch(prompt, /^## Steps$/m, "only the Format section");
 });
+
+test("Claude Code finds each skill, and its hook runs the skill's own script", () => {
+  for (const dir of fs.readdirSync(SKILLS)) {
+    const link = path.join(__dirname, "..", ".claude", "skills", dir);
+    assert.equal(fs.realpathSync(link), fs.realpathSync(path.join(SKILLS, dir)), ".claude/skills/" + dir);
+    const text = fs.readFileSync(path.join(SKILLS, dir, "SKILL.md"), "utf8");
+    const command = /^\s+command: '(.*)'$/m.exec(text.split("\n---\n")[0]);
+    assert.ok(command, dir + " has a hook");
+    // ${CLAUDE_SKILL_DIR} is not expanded in hook commands: a hook using
+    // it never runs. $CLAUDE_PROJECT_DIR is.
+    assert.equal(command[1], 'node "$CLAUDE_PROJECT_DIR/.agents/skills/' + dir + '/scripts/hook.js"');
+    assert.ok(fs.existsSync(path.join(SKILLS, dir, "scripts", "hook.js")));
+  }
+});
+
+test("guide.js check: only a finished, complete Guide for the head commit passes", () => {
+  const { checkGuide, extractGuide, diffFiles } = require(GUIDE_JS);
+  const pr = { diff: DIFF, head: SHA, filesUrl: "https://github.com/o/r/pull/1/files" };
+  const draft = "## Guide\n\n### Setup\n\n#### Constants\n\nTwo more.\n\nChanges:\n\n- [src/app.js · lines 2–3](https://github.com/o/r/pull/1/files)\n";
+  const finished = extractGuide(draft, SHA, diffFiles(DIFF), "", "", pr.filesUrl).guide;
+  assert.deepEqual(checkGuide(finished, pr), []);
+  assert.match(checkGuide(draft, pr)[0], /no "Guide for commit" line/);
+  assert.match(checkGuide(finished, Object.assign({}, pr, { head: "f".repeat(40) }))[0], /written for commit 0123456/);
+  // An anchor that does not match its text.
+  const tampered = finished.replace(/R2-R3\)/, "R2-R9)");
+  assert.notEqual(tampered, finished);
+  assert.match(checkGuide(tampered, pr).join("\n"), /links are not finished/);
+  // Lines left out.
+  const partial = extractGuide(draft.replace("lines 2–3", "line 2"), SHA, diffFiles(DIFF), "", "", pr.filesUrl).guide;
+  assert.match(checkGuide(partial, pr).join("\n"), /src\/app\.js R3 in no block/);
+});
+
+test("assets.js check: groups, captions, hosted URLs, known types", () => {
+  const { checkAssets } = require(path.join(SKILLS, "pr-review-asset", "scripts", "assets.js"));
+  const good = "## Assets\n\n### Checkout\n\n![Before](https://github.com/user-attachments/assets/3f2a)\n\nBefore.\n\n" +
+    "https://github.com/user-attachments/assets/9c41\n\nA recording.\n\n[Trace](https://github.com/user-attachments/files/1/trace.log)\n\nThe log.\n";
+  assert.deepEqual(checkAssets(good).problems, []);
+  assert.equal(checkAssets(good).count, 3);
+  const bad = "## Assets\n\n![Shot](shots/a.png)\n\n### G\n\n[Page](https://example.com/report)\n\n[Page](https://example.com/report)\n\nCaption.\n";
+  const problems = checkAssets(bad).problems.join("\n");
+  assert.match(problems, /Shot is not under a "###" group/);
+  assert.match(problems, /shots\/a\.png is not a hosted https URL/);
+  assert.match(problems, /Shot has no caption/);
+  assert.match(problems, /has no known file type/);
+  assert.match(problems, /appears twice/);
+  assert.match(checkAssets("## Guide\n").problems[0], /no "## Assets" heading/);
+});
+
+test("the hooks find what a gh command posts, and block only bad posts", () => {
+  const guideHook = require(path.join(SKILLS, "pr-review-guide", "scripts", "hook.js"));
+  const assetHook = require(path.join(SKILLS, "pr-review-asset", "scripts", "hook.js"));
+  assert.deepEqual(guideHook.words(`gh pr comment 14 --body 'a "b"' && echo "x \\"y\\""`), ["gh", "pr", "comment", "14", "--body", 'a "b"', "&", "&", "echo", 'x "y"']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
+  fs.writeFileSync(path.join(dir, "bad.md"), "## Assets\n\n![Shot](shot.png)\n");
+  fs.writeFileSync(path.join(dir, "good.md"), "## Assets\n\n### G\n\n![Shot](https://github.com/user-attachments/assets/1)\n\nA shot.\n");
+  const run = (hook, command) => hook.decide({ cwd: dir, tool_input: { command } });
+  assert.deepEqual(guideHook.posts("gh pr comment 14 --body-file good.md --repo o/r", dir).map((p) => [p.target, p.repo, !!p.body]), [["14", "o/r", true]]);
+  assert.deepEqual(guideHook.posts("gh api repos/o/r/issues/9/comments -F body=@good.md", dir).map((p) => p.target), ["https://github.com/o/r/pull/9"]);
+  assert.match(run(assetHook, "gh pr comment --body-file bad.md"), /not ready to post[\s\S]*not a hosted https URL/);
+  assert.equal(run(assetHook, "gh pr comment --body-file good.md"), null);
+  assert.equal(run(assetHook, "git status && ls"), null);
+  assert.match(run(assetHook, "gh api -X PATCH repos/o/r/issues/comments/5 -F body=@good.md"), /new PR comment/);
+  assert.match(run(assetHook, 'gh pr comment --body-file - <<EOF\n## Assets\nEOF'), /--body-file/);
+  // The Guide hook leaves Assets posts alone (no gh call needed).
+  assert.equal(run(guideHook, "gh pr comment --body-file good.md"), null);
+});

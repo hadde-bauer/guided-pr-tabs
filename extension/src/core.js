@@ -24,13 +24,16 @@
      carries it), never from rendered HTML. Only what Guides and Assets use
      is understood: ATX headings, paragraphs, list items, links, images and
      <img>/<video> tags. Fenced code, HTML comments and <details> sections
-     (collapsed extras, old metadata) are skipped. */
+     (collapsed extras, old metadata) are skipped. As on GitHub, such a
+     section starts only at the beginning of a line: one mentioned in text
+     or in `code` is text. */
   function markdownBlocks(markdown) {
-    var lines = String(markdown || "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
+    var lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
     var out = [];
     var current = null;
     var fence = null;
     var details = 0;
+    var comment = false;
     function flush() { if (current) out.push(current); current = null; }
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
@@ -39,12 +42,15 @@
         if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
         continue;
       }
+      if (comment) { comment = line.indexOf("-->") === -1; continue; }
+      if (/^ {0,3}<!--/.test(line)) { flush(); comment = line.indexOf("-->") === -1; continue; }
       var open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
       if (open) { flush(); fence = open[1]; continue; }
-      var opens = (line.match(/<details\b/gi) || []).length;
-      if (details || opens) {
+      if (details || /^ {0,3}<details\b/i.test(line)) {
         flush();
-        details = Math.max(0, details + opens - (line.match(/<\/details>/gi) || []).length);
+        // Nested sections count; tags in `code` do not.
+        var tags = line.replace(/`+[^`]*`+/g, "");
+        details = Math.max(0, details + (tags.match(/<details\b/gi) || []).length - (tags.match(/<\/details>/gi) || []).length);
         continue;
       }
       var heading = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/.exec(line);

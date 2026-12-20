@@ -188,3 +188,12 @@ test("each CLI runs isolated: the arguments that do it", () => {
   for (const id of ["codex", "grok", "opencode"]) assert.ok(TOOLS.find((t) => t.id === id).unsupported, id);
 });
 
+
+test("extractGuide keeps text that mentions a commit line or <details>", () => {
+  // PR 14's generated Guide lost a description that quoted the commit line.
+  const answer = "## Guide\n\n### C\n\n#### Commit line\n\n`COMMIT_RE` reads the `<sub>Guide for commit <sha></sub>` line; `<details>` sections are skipped.\n\nChanges:\n\n" +
+    "- [src/a.ts · lines 1–4](" + FILES_URL + ")\n\n<details>\n<summary>old</summary>\nx\n</details>\n\nGuide for commit 1234567\n";
+  const guide = extractGuide(answer, SHA, diffFiles(DIFF), "", "", FILES_URL).guide;
+  assert.match(guide, /`COMMIT_RE` reads the `<sub>Guide for commit <sha><\/sub>` line; `<details>` sections are skipped\./);
+  assert.doesNotMatch(guide, /<summary>|Guide for commit 1234567/);
+});

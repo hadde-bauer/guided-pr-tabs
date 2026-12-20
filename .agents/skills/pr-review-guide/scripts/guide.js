@@ -6,6 +6,7 @@
 
      node guide.js diff   [<pr>] [--out <file>]
      node guide.js finish <draft.md> [<pr>] [--out <file>] [--by "<tool>, <model>"]
+     node guide.js check  <guide.md> [<pr>]     (is it ready to post?)
 
    <pr> is a number or URL; without it, gh uses the current branch's PR.
    Offline (tests): --diff <file> --head <sha> --files-url <url> replace
@@ -184,9 +185,10 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
   const start = text.search(/^## Guide\s*$/m);
   if (start === -1) throw new Error("The agent's answer has no \"## Guide\" heading.");
   text = text.slice(start)
-    // Old-style metadata sections and earlier commit lines are not kept.
-    .replace(/<details>[\s\S]*?<\/details>/g, "")
-    .replace(/^.*\bGuide (?:for|written for) commit\b.*$/gim, "");
+    // Old-style metadata sections and earlier commit lines are not kept:
+    // only lines that are one, not text that mentions them.
+    .replace(/^ {0,3}<details\b[\s\S]*?<\/details>[^\n]*$/gim, "")
+    .replace(/^\s*(?:<sub>\s*)?Guide (?:for|written for) commit\b.*$/gim, "");
   const base = filesUrl || "";
   const warnings = [];
   const refs = [];
@@ -241,12 +243,22 @@ function parseArgs(argv) {
   return args;
 }
 
+// GitHub answers large diffs with an occasional 502/503: try again.
+const GH_TRIES = 3;
+const GH_RETRY_MS = 3000;
+
 function gh(args) {
-  try {
-    return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
-  } catch (e) {
-    const why = e.code === "ENOENT" ? "the gh CLI is not installed" : String(e.stderr || e.message).trim();
-    throw new Error("gh " + args.join(" ") + " failed: " + why);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      const why = e.code === "ENOENT" ? "the gh CLI is not installed" : String(e.stderr || e.message).trim();
+      if (attempt < GH_TRIES && /HTTP 5\d\d/.test(why)) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, GH_RETRY_MS);
+        continue;
+      }
+      throw new Error("gh " + args.join(" ") + " failed: " + why);
+    }
   }
 }
 
@@ -287,22 +299,63 @@ function main(argv) {
       console.error("NOT FINISHED: " + e.message + (e.detail ? "\n" + e.detail : ""));
       return 1;
     }
-    // Every link resolves, and every changed line is in exactly one block.
-    const c = result.coverage;
-    const problems = result.warnings.concat(c.unassigned, c.overlaps);
+    const problems = problemsOf(result);
     if (problems.length) {
-      console.error("NOT FINISHED (" + c.covered + " of " + c.total + " changed lines in a block): fix the draft, then run finish again:\n- " + problems.join("\n- "));
+      console.error("NOT FINISHED (" + coverageLine(result) + "): fix the draft, then run finish again:\n- " + problems.join("\n- "));
       return 1;
     }
     write(result.guide, args.out);
-    console.error("OK: " + result.blocks + " blocks, all " + c.total + " changed lines each in one block, commit " + pr.head + (args.out ? ", written to " + args.out : ""));
+    console.error("OK: " + result.blocks + " blocks, all " + result.coverage.total + " changed lines each in one block, commit " + pr.head + (args.out ? ", written to " + args.out : ""));
     return 0;
   }
-  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]");
+  if (command === "check") {
+    if (!rest[0]) throw new Error("usage: guide.js check <guide.md> [<pr>]");
+    const problems = checkGuide(fs.readFileSync(rest[0], "utf8"), pullRequest(rest[1], args));
+    if (problems.length) {
+      console.error("NOT READY TO POST: " + rest[0] + "\n- " + problems.join("\n- "));
+      return 1;
+    }
+    console.error("OK: " + rest[0] + " is a finished Guide for the PR's head commit");
+    return 0;
+  }
+  console.error("usage:\n  guide.js diff [<pr>] [--out <file>]\n  guide.js finish <draft.md> [<pr>] [--out <file>] [--by \"<tool>, <model>\"]\n  guide.js check <guide.md> [<pr>]");
   return 2;
 }
 
-module.exports = { annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide };
+/* Links that do not resolve, changed lines in no block or in several. */
+function problemsOf(result) {
+  return result.warnings.concat(result.coverage.unassigned, result.coverage.overlaps);
+}
+
+function coverageLine(result) {
+  return result.coverage.covered + " of " + result.coverage.total + " changed lines in a block";
+}
+
+const FOOTER_RE = /^<sub>Guide for commit ([0-9a-f]{7,40})(?: \u00B7 ([^,<]*)(?:, ([^<]*))?)?<\/sub>\s*$/m;
+
+/* Why text is not a finished Guide for this PR, if it is not: finish must
+   have written it for the PR's current head, and finishing it again must
+   change nothing. pr: { diff, head, filesUrl }. */
+function checkGuide(text, pr) {
+  const footer = FOOTER_RE.exec(text);
+  if (!footer) return ["no \"Guide for commit\" line: post only what guide.js finish wrote"];
+  if (footer[1] !== pr.head) return ["written for commit " + footer[1] + ", but the PR head is " + pr.head + ": number the diff again and update the Guide"];
+  let result;
+  try {
+    result = extractGuide(text, pr.head, diffFiles(pr.diff), footer[2], footer[3], pr.filesUrl);
+  } catch (e) {
+    return [e.message].concat(e.detail ? e.detail.split("\n") : []);
+  }
+  const problems = problemsOf(result);
+  const tidy = (s) => s.replace(/[ \t]+$/gm, "").trim();
+  if (!problems.length && tidy(result.guide) !== tidy(text.slice(text.search(/^## Guide\s*$/m)))) {
+    problems.push("the links are not finished (anchors missing or not matching their text): run guide.js finish on the draft");
+  }
+  if (problems.length) problems.unshift(coverageLine(result));
+  return problems;
+}
+
+module.exports = { annotateDiff, unquotePath, diffFiles, rangeLine, resolvePath, coverage, extractGuide, checkGuide, pullRequest };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

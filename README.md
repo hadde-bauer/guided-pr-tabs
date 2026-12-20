@@ -162,4 +162,10 @@ Two agent skills in `.agents/skills/` maintain PR content:
   extension uses both: the helper puts the Format section into its
   prompt and finishes the agent's answer with the same code.
 - `pr-review-asset` adds, replaces or removes Assets by reposting the
-  full set.
+  full set; `scripts/assets.js check` checks a post.
+
+Each skill has a hook (Claude Code, `PreToolUse` on Bash) that runs its
+check on any `gh` command posting a Guide or Assets and blocks the post if
+the check fails. Claude Code finds the skills through the
+`.claude/skills/` symlinks; other agents read `.agents/skills/` directly
+and run the checks as the skills' steps say.
