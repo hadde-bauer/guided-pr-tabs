@@ -126,7 +126,6 @@ test("latest valid wins, broken newer keeps last good with warning", () => {
   ];
   const picked = core.selectVersion(posts, "guide");
   assert.equal(picked.active.author, "b");
-  assert.equal(picked.superseded.length, 1);
   assert.equal(picked.warning.author, "c");
 });
 
@@ -167,16 +166,13 @@ test("a version names one post; a missing or broken one falls back to the latest
   assert.equal(none.missing.post.id, "issuecomment-13");
 });
 
-test("tab hashes: #guide, #guide-123, #guide-description, and the old #gpr-/#gpt- forms", () => {
-  assert.deepEqual(core.parseTabHash("#guide"), { tab: "guide", version: null, legacy: false });
-  assert.deepEqual(core.parseTabHash("#assets-4567"), { tab: "assets", version: "4567", legacy: false });
-  assert.deepEqual(core.parseTabHash("#guide-description"), { tab: "guide", version: "description", legacy: false });
-  assert.deepEqual(core.parseTabHash("#gpr-guide"), { tab: "guide", version: null, legacy: true });
-  assert.deepEqual(core.parseTabHash("#gpt-assets"), { tab: "assets", version: null, legacy: true });
-  assert.deepEqual(core.parseTabHash("#gpr-guide-12"), { tab: "guide", version: "12", legacy: true });
+test("tab hashes: #guide, #guide-123, #guide-description", () => {
+  assert.deepEqual(core.parseTabHash("#guide"), { tab: "guide", version: null });
+  assert.deepEqual(core.parseTabHash("#assets-4567"), { tab: "assets", version: "4567" });
+  assert.deepEqual(core.parseTabHash("#guide-description"), { tab: "guide", version: "description" });
   // Other hashes on PR pages: the caller checks the tab name.
   assert.equal(core.parseTabHash("#issuecomment-123").tab, "issuecomment");
-  for (const other of ["", "#", "#diff-0a1b2c", "#discussion_r12", "#guide-for-reviewers", "#user-content-guide"]) {
+  for (const other of ["", "#", "#diff-0a1b2c", "#discussion_r12", "#guide-for-reviewers", "#user-content-guide", "#gpr-guide"]) {
     assert.equal(core.parseTabHash(other), null, other);
   }
   assert.equal(core.tabHash("guide"), "#guide");

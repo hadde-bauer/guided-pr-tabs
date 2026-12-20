@@ -2,7 +2,7 @@
    browser: the background script relays to a native host
    (native/guided-pr-agent.js) that checks the PR out in a temp folder,
    runs the chosen agent CLI read-only, and posts the new Guide with the
-   platform's CLI (gh).
+   platform's CLI (gh or glab).
    When it is posted, the dialog closes and the Guide reloads in place. */
 (function (root) {
   "use strict";
@@ -145,7 +145,7 @@
     return api && api.storage && api.storage.local ? api.storage.local : null;
   }
   function repoKey(pr) {
-    return CHOICE_KEY + ":" + (pr.platform && pr.platform !== "github" ? pr.platform + ":" : "") + pr.project.toLowerCase();
+    return CHOICE_KEY + ":" + (pr.host + "/" + pr.project).toLowerCase();
   }
   function loadChoice(pr) {
     var area = storage();
@@ -692,8 +692,7 @@
   /* first: the PR has no Guide yet, so the dialog says "Generate". */
   function openDialog(doc, pr, onDone, first) {
     var action = first ? "Generate Guide" : "Regenerate Guide";
-    var platform = Ext.platformOf(pr);
-    var cli = platform ? platform.cli : "gh";
+    var cli = Ext.platformOf(pr).cli;
     if (doc.querySelector(".gpr-overlay")) return;
     var port = connect();
     var overlay = el(doc, "div", "gpr-overlay");

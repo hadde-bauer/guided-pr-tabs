@@ -57,10 +57,10 @@ test("a user's own config replaces the file", async () => {
 
 test("starting a job: nickname to model id, and nothing outside the config", async () => {
   const { natives, received, send } = load();
-  send({ type: "start", prKey: "o/r#1", repo: "o/r", number: 1, tool: "agy", model: "helium", effort: "low" });
+  send({ type: "start", prKey: "o/r#1", host: "github.com", repo: "o/r", number: 1, tool: "agy", model: "helium", effort: "low" });
   await settle();
-  assert.deepEqual(natives[0].sent[0], { type: "regenerate", repo: "o/r", number: 1, tool: "agy", model: "gemini-helium", effort: "low", label: "Helium" });
-  send({ type: "start", prKey: "o/r#2", repo: "o/r", number: 2, tool: "claude", model: "--dangerous", effort: "low" });
+  assert.deepEqual(natives[0].sent[0], { type: "regenerate", host: "github.com", repo: "o/r", number: 1, tool: "agy", model: "gemini-helium", effort: "low", label: "Helium" });
+  send({ type: "start", prKey: "o/r#2", host: "github.com", repo: "o/r", number: 2, tool: "claude", model: "--dangerous", effort: "low" });
   await settle();
   assert.equal(natives.length, 1, "no helper started for an unknown model");
   assert.ok(received.some((m) => m.type === "state" && m.state && m.state.status === "error"));
@@ -68,7 +68,7 @@ test("starting a job: nickname to model id, and nothing outside the config", asy
 
 test("a job's steps: each ends when the next starts, the agent's action shows, a failure marks its step", async () => {
   const { natives, received, send } = load();
-  send({ type: "start", prKey: "o/r#1", repo: "o/r", number: 1, tool: "claude", model: "sonnet", effort: "medium" });
+  send({ type: "start", prKey: "o/r#1", host: "github.com", repo: "o/r", number: 1, tool: "claude", model: "sonnet", effort: "medium" });
   await settle();
   const native = natives[0];
   const last = () => received.filter((m) => m.type === "state").pop().state;
@@ -86,16 +86,18 @@ test("a job's steps: each ends when the next starts, the agent's action shows, a
   assert.deepEqual(state.steps.map((s) => [s.id, !!s.failed]), [["start", false], ["clone", false], ["agent", false], ["validate", true]]);
 });
 
-test("GitLab requests may name only the sending tab's own host", async () => {
+test("requests may name only the sending tab's own host", async () => {
   const tab = "http://127.0.0.1:8929/root/app/-/merge_requests/3";
   const { natives, received, send } = load({}, tab);
-  send({ type: "review-comments", requestId: "c1", platform: "gitlab", repo: "evil.example/root/app", number: 3 });
-  send({ type: "start", prKey: "k", platform: "gitlab", repo: "evil.example/root/app", number: 3, tool: "claude", model: "sonnet", effort: "low" });
+  send({ type: "review-comments", requestId: "c1", platform: "gitlab", host: "evil.example", repo: "root/app", number: 3 });
+  send({ type: "start", prKey: "k", platform: "gitlab", host: "evil.example", repo: "root/app", number: 3, tool: "claude", model: "sonnet", effort: "low" });
+  // No host: not github.com either.
+  send({ type: "review-comments", requestId: "c3", platform: "github", repo: "o/r", number: 3 });
   await settle();
   assert.equal(natives.length, 0);
-  assert.deepEqual(received.map((m) => [m.type, m.requestId || (m.state && m.state.status)]), [["error", "c1"], ["state", "error"]]);
-  send({ type: "review-comments", requestId: "c2", platform: "gitlab", repo: "127.0.0.1:8929/root/app", number: 3 });
+  assert.deepEqual(received.map((m) => [m.type, m.requestId || (m.state && m.state.status)]), [["error", "c1"], ["state", "error"], ["error", "c3"]]);
+  send({ type: "review-comments", requestId: "c2", platform: "gitlab", host: "127.0.0.1:8929", repo: "root/app", number: 3 });
   await settle();
   assert.equal(natives.length, 1);
-  assert.equal(natives[0].sent[0].repo, "127.0.0.1:8929/root/app");
+  assert.deepEqual([natives[0].sent[0].host, natives[0].sent[0].repo], ["127.0.0.1:8929", "root/app"]);
 });

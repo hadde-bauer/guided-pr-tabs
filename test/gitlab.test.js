@@ -308,43 +308,15 @@ test("only notes that are posts count as live comments: diff and system notes ne
   assert.equal(fetches(), before);
 });
 
-test("a platform the helper does not serve: no Generate button, line comments link to GitLab", async () => {
-  const { w, doc, G } = load("gitlab-overview-mr3.html", URL_MR + "#guide", { main: true });
-  // An adapter whose platform the helper does not serve.
-  G.helper = false;
-  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
-  assert.equal(doc.querySelector(".gpr-regenerate"), null);
-  doc.querySelector(".gpr-view .gpr-add-comment").click();
-  const note = await until(() => doc.querySelector(".gpr-thread-new .gpr-comment-note"));
-  assert.match(note.textContent, /not available on GitLab yet: comment in Changes\./);
-  assert.equal(doc.querySelector(".gpr-thread-new textarea"), null);
-  const reply = await until(() => Array.from(doc.querySelectorAll(".gpr-view a.gpr-button")).find((a) => /Reply on GitLab/.test(a.textContent)));
-  assert.match(reply.href, /#note_4$/);
-  assert.equal(w.GuidedPRExt.helperServes({ platform: "github" }), true);
-});
-
-test("an upload that /-/project/<id>/uploads does not serve is tried at /<project>/uploads", () => {
-  const { w, doc, G } = load();
+test("uploads load from /-/project/<id>/uploads", () => {
+  const { w, G } = load();
   const post = G.collectPosts(G.prData(MR), { pr: G.parsePrUrl(w.location), discussions: DISCUSSIONS })
     .find((p) => p.assets && p.assets.assets.length);
-  const src = post.assets.assets[0].src;
-  assert.match(src, /\/-\/project\/1\/uploads\//);
-  const img = doc.createElement("img");
-  img.setAttribute("src", src);
-  doc.body.appendChild(img);
-  img.dispatchEvent(new w.Event("error"));
-  assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
-  img.dispatchEvent(new w.Event("error"));
-  assert.equal(img.getAttribute("src"), src.replace("/-/project/1/", "/root/guided-pr-tabs/"));
-  // Non-ASCII names: the page reads them percent-encoded.
+  assert.match(post.assets.assets[0].src, /^http:\/\/127\.0\.0\.1:8929\/-\/project\/1\/uploads\//);
   const spaced = G.collectPosts(G.prData(MR), { pr: G.parsePrUrl(w.location), discussions: [{ notes: [{ id: "9", type: null, system: false,
     note: "## Assets\n\n### G\n\n![Shot](/uploads/0123abcd/schöne.png)\n\nA shot.\n", author: { username: "reviewer" }, human_access: "Owner", created_at: "2026-12-20T14:00:00Z" }] }] })
     .find((p) => p.assets && p.assets.assets.length).assets.assets[0].src;
-  const second = doc.createElement("img");
-  second.setAttribute("src", spaced);
-  doc.body.appendChild(second);
-  second.dispatchEvent(new w.Event("error"));
-  assert.equal(second.getAttribute("src"), "http://127.0.0.1:8929/root/guided-pr-tabs/uploads/0123abcd/schöne.png");
+  assert.equal(spaced, "http://127.0.0.1:8929/-/project/1/uploads/0123abcd/schöne.png");
 });
 
 test("a text range takes the anchor's old side only when that side holds the anchored row", async () => {

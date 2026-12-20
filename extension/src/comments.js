@@ -57,9 +57,7 @@
       },
       load: function () {
         if (!loading) {
-          var asked = Ext.helperServes(pr) ? Ext.askHelper(Object.assign({ type: "review-comments" }, target))
-            : Promise.reject({ unavailable: true });
-          loading = asked
+          loading = Ext.askHelper(Object.assign({ type: "review-comments" }, target))
             .then(function (reply) { model.helper = true; return reply.comments; }, function (error) {
               model.helper = !error.unavailable;
               return platform.reviewComments(pr);

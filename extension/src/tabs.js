@@ -88,9 +88,10 @@
     return parts.join(", ");
   }
 
-  /* A notice above a view, like the warnings: text and a button. */
+  /* A notice above a view: text and a button (about the version shown),
+     or a plain warning. */
   function notice(doc, text, label, onClick) {
-    var box = el(doc, "div", "gpr-flash gpr-flash-warn gpr-version-notice");
+    var box = el(doc, "div", "gpr-flash gpr-flash-warn" + (label ? " gpr-version-notice" : ""));
     box.appendChild(el(doc, "span", null, text));
     if (label) box.appendChild(root.GuidedPRExt.button(doc, "gpr-button gpr-button-sm", label, onClick));
     return box;
@@ -101,20 +102,14 @@
   function versionMenu(doc, tab, sel, numbers, choose) {
     var Icons = root.GuidedPRIcons;
     var current = sel.active;
-    var wrap = el(doc, "div", "gpr-menu-wrap gpr-version-picker");
-    var button = el(doc, "button", "gpr-button gpr-button-sm gpr-version-button");
-    button.type = "button";
-    button.setAttribute("aria-haspopup", "true");
-    button.setAttribute("aria-expanded", "false");
+    var button = root.GuidedPRExt.button(doc, "gpr-button gpr-button-sm gpr-version-button");
     var valid = sel.versions.filter(function (v) { return v.valid; });
     button.appendChild(el(doc, "span", null, "Version " + numbers.get(current) + " of " + valid.length +
       (current === sel.latest ? " (latest)" : "")));
     if (Icons) button.appendChild(Icons.icon(doc, "triangle-down"));
     var menu = el(doc, "div", "gpr-menu gpr-menu-left gpr-version-menu");
-    menu.setAttribute("role", "menu");
-    menu.hidden = true;
     menu.appendChild(el(doc, "div", "gpr-menu-heading", tab.noun + " versions"));
-    var first = null;
+    var wrap = root.GuidedPRExt.dropdown(doc, "gpr-version-picker", button, menu);
     sel.versions.slice().reverse().forEach(function (v) {
       var item = el(doc, v.valid ? "a" : "span", "gpr-menu-item gpr-version-item");
       item.setAttribute("role", "menuitemradio");
@@ -136,53 +131,25 @@
         item.addEventListener("click", function (event) {
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
           event.preventDefault();
-          close();
+          wrap.close();
           // Also when the URL names another post than the one shown
           // (a missing one, or the latest by its number).
           if (v.post !== current || sel.requested !== target) choose(target);
         });
-        if (!first || v.post === current) first = item;
       } else {
         item.setAttribute("aria-disabled", "true");
         item.classList.add("gpr-version-broken");
       }
       menu.appendChild(item);
     });
-    function close() {
-      menu.hidden = true;
-      button.setAttribute("aria-expanded", "false");
-      doc.removeEventListener("mousedown", outside, true);
-      doc.removeEventListener("keydown", onKey, true);
-    }
-    function outside(event) { if (!wrap.contains(event.target)) close(); }
-    function onKey(event) {
-      if (event.key === "Escape") { close(); button.focus(); return; }
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      // Up and down between the versions that open.
-      var items = Array.prototype.slice.call(menu.querySelectorAll("a.gpr-version-item"));
-      var at = items.indexOf(doc.activeElement);
-      var next = items[Math.max(0, Math.min(items.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)))];
-      if (next) next.focus();
-      event.preventDefault();
-    }
-    button.addEventListener("click", function () {
-      if (!menu.hidden) { close(); return; }
-      menu.hidden = false;
-      button.setAttribute("aria-expanded", "true");
-      doc.addEventListener("mousedown", outside, true);
-      doc.addEventListener("keydown", onKey, true);
-      if (first) first.focus();
-    });
-    wrap.appendChild(button);
-    wrap.appendChild(menu);
-    wrap.gprDispose = close;
     return wrap;
   }
 
   /* What a view shows about the versions of its post (sel: Core.
      selectVersion): picker, a menu to switch (with two or more valid
-     versions), and notices: an older version is open, or the one the URL
-     names is not there. choose(version or null for the latest). */
+     versions), and notices: an older version is open, the one the URL
+     names is not there, or a newer post could not be read.
+     choose(version or null for the latest). */
   function versionUi(doc, tab, sel, choose) {
     var out = { picker: null, notices: [] };
     if (!sel || !sel.active || !sel.versions) return out;
@@ -202,15 +169,24 @@
       out.notices.push(notice(doc, "You\u2019re viewing an older " + tab.noun + " post (version " + numbers.get(sel.active) +
         " of " + numbers.size + ", by " + byline(sel.active) + ").", "Show latest", latest));
     }
+    if (sel.warning) {
+      out.notices.push(notice(doc, "A newer " + tab.noun + " post by @" + (sel.warning.author || "unknown") + " could not be read (" +
+        ((sel.warning[tab.id].errors || [])[0] || "invalid") + "), so the last valid version is shown."));
+    }
     return out;
   }
 
-  /* Puts versionUi's parts into a view: the picker after the toolbar
-     title, the notices below the toolbar. */
+  /* Puts versionUi's parts into a tab's view (main.js does, for every
+     view a tab shows): the picker after the toolbar title (a view without
+     one gets none), the notices below the toolbar. */
   function placeVersions(view, versions) {
     if (!versions) return;
     var title = view.querySelector(".gpr-toolbar-title");
-    if (versions.picker && title) title.appendChild(versions.picker);
+    if (versions.picker && title) {
+      title.appendChild(versions.picker);
+      var dispose = view.gprDispose;
+      view.gprDispose = function () { if (dispose) dispose(); versions.picker.gprDispose(); };
+    }
     var toolbar = view.querySelector(".gpr-toolbar");
     var after = toolbar ? toolbar.nextSibling : view.firstChild;
     versions.notices.forEach(function (box) { view.insertBefore(box, after); });

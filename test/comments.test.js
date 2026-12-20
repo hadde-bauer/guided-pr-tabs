@@ -6,6 +6,7 @@ const { JSDOM } = require("jsdom");
 const fs = require("node:fs");
 const path = require("node:path");
 const github = require("../native/platforms/github.js");
+const { reviewRequest } = require("../native/guided-pr-agent.js");
 const { loadScripts } = require("./scripts.js");
 
 function makeWindow() {
@@ -188,15 +189,16 @@ test("without the helper: threads still show, writing points to Files changed", 
 });
 
 test("helper: review-comment requests are validated before gh runs", () => {
-  const base = { repo: "o/r", number: "7" };
-  assert.deepEqual(github.reviewArgs({ ...base, type: "review-comments" }).slice(0, 4), ["api", "--paginate", "--slurp", "repos/o/r/pulls/7/comments?per_page=100"]);
-  const args = github.reviewArgs({ ...base, type: "comment", path: "a b/c=d.ts", line: 12, side: "LEFT", commit: HEAD, body: "@file -F x=1" });
-  assert.ok(args.includes("body=@file -F x=1"), "body is a raw (-f) field");
-  assert.equal(args[args.indexOf("body=@file -F x=1") - 1], "-f");
-  assert.ok(args.includes("path=a b/c=d.ts"));
-  assert.ok(args.includes("line=12"));
-  assert.ok(args.includes("side=LEFT"));
-  assert.deepEqual(github.reviewArgs({ ...base, type: "reply", inReplyTo: 99, body: "ok" }).slice(0, 4), ["api", "-X", "POST", "repos/o/r/pulls/7/comments/99/replies"]);
+  const base = { host: "github.com", repo: "o/r", number: "7" };
+  const args = (m) => github.reviewArgs(reviewRequest(m).request);
+  assert.deepEqual(args({ ...base, type: "review-comments" }).slice(0, 4), ["api", "--paginate", "--slurp", "repos/o/r/pulls/7/comments?per_page=100"]);
+  const comment = args({ ...base, type: "comment", path: "a b/c=d.ts", line: 12, side: "LEFT", commit: HEAD, body: "@file -F x=1" });
+  assert.ok(comment.includes("body=@file -F x=1"), "body is a raw (-f) field");
+  assert.equal(comment[comment.indexOf("body=@file -F x=1") - 1], "-f");
+  assert.ok(comment.includes("path=a b/c=d.ts"));
+  assert.ok(comment.includes("line=12"));
+  assert.ok(comment.includes("side=LEFT"));
+  assert.deepEqual(args({ ...base, type: "reply", inReplyTo: 99, body: "ok" }).slice(0, 4), ["api", "-X", "POST", "repos/o/r/pulls/7/comments/99/replies"]);
   const bad = [
     { ...base, type: "comment", path: "a.ts", line: 1, side: "RIGHT", commit: HEAD, body: "  " },
     { ...base, type: "comment", path: "/etc/passwd", line: 1, side: "RIGHT", commit: HEAD, body: "x" },
@@ -204,10 +206,11 @@ test("helper: review-comment requests are validated before gh runs", () => {
     { ...base, type: "comment", path: "a.ts", line: 1, side: "UP", commit: HEAD, body: "x" },
     { ...base, type: "comment", path: "a.ts", line: 1, side: "RIGHT", commit: "main", body: "x" },
     { ...base, type: "reply", inReplyTo: "1/../2", body: "x" },
-    { repo: "o/r;rm", number: "7", type: "review-comments" },
-    { repo: "o/r", number: "7a", type: "review-comments" },
+    { ...base, repo: "o/r;rm", type: "review-comments" },
+    { ...base, number: "7a", type: "review-comments" },
+    { ...base, host: "gitlab.com", type: "review-comments" },
   ];
-  for (const message of bad) assert.throws(() => github.reviewArgs(message), undefined, JSON.stringify(message));
+  for (const message of bad) assert.throws(() => reviewRequest(message), undefined, JSON.stringify(message));
   const trimmed = makeWindow().GuidedPRGitHub.reviewComment({ id: 5, in_reply_to_id: 4, path: "a", line: 3, side: "LEFT", user: { login: "x" }, body: "b", body_html: "<p>b</p>", html_url: "u", created_at: "t", author_association: "OWNER" });
   assert.deepEqual(plain(trimmed), { id: 5, inReplyTo: 4, path: "a", line: 3, side: "LEFT", author: "x", association: "OWNER", body: "b", bodyHtml: "<p>b</p>", url: "u", createdAt: "t" });
 });

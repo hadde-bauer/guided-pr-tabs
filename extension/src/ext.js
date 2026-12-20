@@ -1,11 +1,12 @@
 /* What every module shares, whatever the platform: the browser's extension
    API, the local helper, DOM helpers, fetching, and the platform registry.
 
-   Platforms (github.js; gitlab.js later) register an adapter with
+   Platforms (github.js, gitlab.js) register an adapter with
    GuidedPRExt.registerPlatform; main.js uses the first whose parsePrUrl matches
    the page. An adapter has (see github.js for the reference):
      id, name, cli                       "github", "GitHub", "gh"
-     parsePrUrl(location)                -> pr { platform, project, number, page, key, base } | null
+     anchors                             how its diff links name lines (Core.parsePost's scheme)
+     parsePrUrl(location)                -> pr { platform, host, project, number, page, key, base } | null
      fetchPr(pr)                         -> { author, association, refs { baseBranch, baseSha, headSha }, description, descriptionUpdatedAt }
      fetchComments(pr), collectPosts(info, comments)
      fetchDiff(pr, refs)                 -> Core.parseUnifiedDiff files (anchored), files.source
@@ -67,12 +68,58 @@
     return node;
   }
 
+  /* A dropdown: button opens menu (its items: role menuitem…, those
+     without aria-disabled reachable with the arrow keys); a click
+     outside or Escape closes it. Returns the wrapper; wrap.close() closes
+     the menu, wrap.gprDispose too (for the view that holds it). */
+  function dropdown(doc, cls, button, menu) {
+    var wrap = el(doc, "div", "gpr-menu-wrap" + (cls ? " " + cls : ""));
+    button.setAttribute("aria-haspopup", "true");
+    button.setAttribute("aria-expanded", "false");
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    function items() {
+      return Array.prototype.slice.call(menu.querySelectorAll('[role^="menuitem"]:not([aria-disabled="true"])'));
+    }
+    function close() {
+      menu.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      doc.removeEventListener("mousedown", outside, true);
+      doc.removeEventListener("keydown", onKey, true);
+    }
+    function outside(event) { if (!wrap.contains(event.target)) close(); }
+    function onKey(event) {
+      if (event.key === "Escape") { close(); button.focus(); return; }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      var list = items();
+      var at = list.indexOf(doc.activeElement);
+      var next = list[Math.max(0, Math.min(list.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)))];
+      if (next) next.focus();
+      event.preventDefault();
+    }
+    button.addEventListener("click", function () {
+      if (!menu.hidden) { close(); return; }
+      menu.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      doc.addEventListener("mousedown", outside, true);
+      doc.addEventListener("keydown", onKey, true);
+      var list = items();
+      var checked = list.filter(function (item) { return item.getAttribute("aria-checked") === "true"; })[0];
+      if (checked || list[0]) (checked || list[0]).focus();
+    });
+    wrap.appendChild(button);
+    wrap.appendChild(menu);
+    wrap.close = close;
+    wrap.gprDispose = close;
+    return wrap;
+  }
+
   /* A link that opens in a new tab. */
   function externalLink(doc, cls, textValue, href) {
     var node = el(doc, "a", cls, textValue);
     node.href = href;
     node.target = "_blank";
-    node.rel = "noopener";
+    node.rel = "noopener noreferrer";
     return node;
   }
 
@@ -142,6 +189,69 @@
       new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
   }
 
+  /* From the content script itself, with the page's own session (also in
+     a container or private window, which the background script lacks). */
+  function fetchSameOrigin(url) {
+    return fetch(new URL(url, root.location.origin).href, { credentials: "include" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    });
+  }
+
+  /* The first of attempts ([{ source, load() -> text }]) that gives a
+     diff, parsed and anchored (algorithm: how the platform hashes paths
+     in its links); files.source names it. An empty diff (a merged PR's
+     head already in its base branch) does not count. */
+  function loadDiff(attempts, algorithm) {
+    var Core = root.GuidedPRCore;
+    var errors = [];
+    function next(i) {
+      if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+      var skip = function (why) { errors.push(attempts[i].source + ": " + why); return next(i + 1); };
+      return attempts[i].load().then(function (textValue) {
+        if (!/^diff --git /.test(textValue || "")) return skip(textValue && textValue.trim() ? "not a diff" : "empty diff");
+        var files;
+        try { files = Core.parseUnifiedDiff(textValue); } catch (e) { return skip(e.message); }
+        files.source = attempts[i].source;
+        return Core.anchorFiles(files, null, algorithm);
+      }, function (error) { return skip(error.message); });
+    }
+    return next(0);
+  }
+
+  function encodePath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
+
+  /* ---------- posts ---------- */
+
+  /* A parser for one platform's posts (Core.parsePost with its anchor
+     scheme), cached by Markdown: comments are read again whenever the
+     page changes. The least recently used entries go first. */
+  function postParser(anchors) {
+    var cache = new Map();
+    return function (markdown) {
+      markdown = String(markdown || "");
+      var parsed = cache.get(markdown);
+      if (parsed) cache.delete(markdown);
+      else parsed = root.GuidedPRCore.parsePost(markdown, anchors);
+      cache.set(markdown, parsed);
+      if (cache.size > 500) cache.delete(cache.keys().next().value);
+      return parsed;
+    };
+  }
+
+  /* A post: who wrote it and whether they count, plus its parsed Guide
+     and Assets (one field per post type). */
+  function makePost(fields, parsed) {
+    return Object.assign({
+      id: fields.id,
+      author: fields.author || "",
+      association: fields.association || null,
+      trusted: !!fields.trusted,
+      updatedAt: fields.updatedAt || null,
+      isDescription: !!fields.isDescription,
+    }, parsed);
+  }
+
   /* ---------- the local helper (through the background script) ---------- */
 
   function connectHelper() {
@@ -163,10 +273,7 @@
         if (!reply || reply.requestId !== id || done) return;
         done = true;
         try { port.disconnect(); } catch (e) {}
-        // An older helper without this platform counts as no helper.
-        if (reply.type === "unavailable" || (reply.type === "error" && /^Unknown platform\b/.test(reply.message || ""))) {
-          reject(Object.assign(new Error(reply.message), { unavailable: true }));
-        }
+        if (reply.type === "unavailable") reject(Object.assign(new Error(reply.message), { unavailable: true }));
         else if (reply.type === "error") reject(new Error(reply.message || "The local helper failed."));
         else resolve(reply);
       });
@@ -177,18 +284,10 @@
     });
   }
 
-  /* What the helper needs to find a PR: its platform, project and number. */
-  /* Whether the local helper serves the PR's platform (adapter field
-     helper: false while it does not). */
-  function helperServes(pr) {
-    var platform = platformOf(pr);
-    return !!platform && platform.helper !== false;
-  }
-
+  /* What the helper needs to find a PR: its platform, host, project and
+     number. */
   function helperTarget(pr) {
-    // helperRepo: how the helper names the project, when the page's
-    // project path alone is not enough (GitLab: "<host>/<path>").
-    return { platform: pr.platform, repo: pr.helperRepo || pr.project, number: pr.number };
+    return { platform: pr.platform, host: pr.host, repo: pr.project, number: pr.number };
   }
 
   root.GuidedPRExt = {
@@ -199,14 +298,19 @@
     term: term,
     el: el,
     button: button,
+    dropdown: dropdown,
     externalLink: externalLink,
     sanitizeHtml: sanitizeHtml,
     fetchText: fetchText,
+    fetchSameOrigin: fetchSameOrigin,
+    loadDiff: loadDiff,
+    encodePath: encodePath,
+    postParser: postParser,
+    makePost: makePost,
     viewerUrl: viewerUrl,
     connectHelper: connectHelper,
     askHelper: askHelper,
     helperTarget: helperTarget,
-    helperServes: helperServes,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRExt;
 })(typeof window !== "undefined" ? window : globalThis);

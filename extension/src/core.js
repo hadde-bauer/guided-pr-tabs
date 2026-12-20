@@ -336,12 +336,11 @@
 
   /* A tab's URL hash: #guide is the latest valid post, #guide-123 the one
      in comment 123, #guide-description the one in the description.
-     Builds from before used #gpr-guide and #gpt-guide (legacy: true).
-     Returns { tab, version, legacy } or null; whether tab names a tab is
-     for the caller to check. */
+     Returns { tab, version } or null; whether tab names a tab is for the
+     caller to check. */
   function parseTabHash(hash) {
-    var match = /^#(gp[rt]-)?([a-z]+)(?:-(\d+|description))?$/.exec(String(hash || ""));
-    return match ? { tab: match[2], version: match[3] || null, legacy: !!match[1] } : null;
+    var match = /^#([a-z]+)(?:-(\d+|description))?$/.exec(String(hash || ""));
+    return match ? { tab: match[1], version: match[2] || null } : null;
   }
 
   function tabHash(tab, version) {
@@ -353,7 +352,7 @@
      good version visible and reports a warning. version (a postSlug) asks
      for one post instead: if it is not a valid post of this type, the
      latest is shown and missing says why.
-     Returns { active, latest, superseded, warning (only while the latest
+     Returns { active, latest, warning (only while the latest
      is shown), requested (version, or null),
      missing: { version, post (the broken one, or null) },
      versions: [{ post, version, valid }] (every trusted post of the type,
@@ -371,7 +370,7 @@
     var missing = requested && !(hit && hit.valid) ? { version: requested, post: hit ? hit.post : null } : null;
     // None usable: the newest broken one says why (for the empty state).
     if (!valid.length) {
-      return { active: null, latest: null, superseded: [], requested: requested, missing: missing, versions: versions,
+      return { active: null, latest: null, requested: requested, missing: missing, versions: versions,
         warning: candidates[candidates.length - 1] || null };
     }
     var latest = valid[valid.length - 1];
@@ -385,7 +384,6 @@
     return {
       active: active,
       latest: latest,
-      superseded: valid.filter(function (post) { return post !== latest; }),
       warning: warning,
       requested: requested,
       missing: missing,

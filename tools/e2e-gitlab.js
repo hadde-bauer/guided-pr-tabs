@@ -15,7 +15,6 @@
    Usage: node tools/e2e-gitlab.js */
 "use strict";
 const path = require("path");
-require("./legacy-env.js");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");

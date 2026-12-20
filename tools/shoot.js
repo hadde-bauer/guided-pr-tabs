@@ -4,7 +4,6 @@
    Each URL may carry "|action" suffixes: |click:guide, |click:assets, |wait:ms, |full,
    |eval:<js>, |moveto:<steps>:<js giving {x, y}> (a real mouse move, in steps) */
 const path = require("path");
-require("./legacy-env.js");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");

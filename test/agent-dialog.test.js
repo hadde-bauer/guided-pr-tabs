@@ -7,7 +7,7 @@ const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
 const { loadScripts } = require("./scripts.js");
-const PR = { platform: "github", project: "O/R", key: "o/r#3", owner: "O", repo: "R", number: "3" };
+const PR = { platform: "github", host: "github.com", project: "O/R", key: "o/r#3", owner: "O", repo: "R", number: "3" };
 const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/config/agents.json"), "utf8"));
 // What the helper found installed.
 const DETECTED = [
@@ -183,11 +183,11 @@ test("the choice (with its effort) is saved per repository and comes back next t
     const start = first.sent.find((m) => m.type === "start");
     assert.deepEqual([start.tool, start.model, start.effort], ["claude", "opus", "low"]);
     await first.tick();
-    assert.deepEqual(first.store["agentChoice:o/r"], { tool: "claude", model: "opus", effort: "low" });
+    assert.deepEqual(first.store["agentChoice:github.com/o/r"], { tool: "claude", model: "opus", effort: "low" });
     assert.deepEqual(first.store.agentChoice, { tool: "claude", model: "opus", effort: "low" });
   } finally { first.w.close(); }
 
-  const again = setup({ "agentChoice:o/r": { tool: "agy", model: "helium", effort: "low" }, agentChoice: { tool: "claude", model: "opus", effort: "low" } });
+  const again = setup({ "agentChoice:github.com/o/r": { tool: "agy", model: "helium", effort: "low" }, agentChoice: { tool: "claude", model: "opus", effort: "low" } });
   try {
     await again.tick();
     ready(again.deliver);

@@ -187,7 +187,7 @@
         : { status: "error", message: "The local agent stopped unexpectedly.", detail: error || null });
       broadcast(key);
     });
-    job.native.postMessage({ type: "regenerate", platform: message.platform, repo: message.repo, number: message.number,
+    job.native.postMessage({ type: "regenerate", platform: message.platform, host: message.host, repo: message.repo, number: message.number,
       tool: choice.tool, model: choice.model, effort: choice.effort, label: choice.label });
     broadcast(key);
   }
@@ -221,12 +221,10 @@
     if (job && job.state.status === "running" && job.native) job.native.postMessage({ type: "cancel" });
   }
 
-  /* A GitLab project names its host ("<host>/<path>"), and the helper
-     runs glab, with the user's login, against that host: only the
-     sending tab's own host may be named. */
+  /* The helper runs gh or glab, with the user's login, against the host
+     a request names: only the sending tab's own host may be named. */
   function hostAllowed(port, message) {
-    if (message.platform !== "gitlab") return true;
-    try { return String(message.repo || "").split("/")[0] === new URL(port.sender.url).host; } catch (e) { return false; }
+    try { return String(message.host) === new URL(port.sender.url).host; } catch (e) { return false; }
   }
 
   api.runtime.onConnect.addListener(function (port) {
@@ -234,7 +232,7 @@
     port.onMessage.addListener(function (message) {
       if (!message || typeof message !== "object") return;
       if ((message.type === "start" || REVIEW_TYPES.indexOf(message.type) !== -1) && !hostAllowed(port, message)) {
-        var refused = "This page cannot name another GitLab host.";
+        var refused = "This page cannot name another host.";
         try {
           port.postMessage(message.type === "start" ? { type: "state", state: { status: "error", message: refused } }
             : { type: "error", requestId: String(message.requestId || "") || undefined, message: refused });

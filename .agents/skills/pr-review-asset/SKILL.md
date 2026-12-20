@@ -13,7 +13,8 @@ hooks:
 
 Posts the complete Review Assets set as a new comment on the current
 branch's pull request (on GitLab: merge request). The post follows
-[Format](#format) below.
+[Format](#format) below; `scripts/assets.js` reads the earlier Assets,
+checks a post and posts it, the same way on both platforms.
 
 In the commands, `<skill-dir>` is this skill's directory and `<work>` a
 scratch directory outside the repository (create one with `mktemp -d`).
@@ -25,8 +26,16 @@ platform` prints `github` or `gitlab`. It is GitLab when the origin
 remote's host has `gitlab` in its name or `glab` is signed in to it, and
 GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
 `--platform github|gitlab` to the scripts if that is wrong. Where a step
-has two commands, run the one for that platform. On GitLab, `<n>` is the
-merge request's number (`iid`).
+has two commands, run the one for that platform.
+
+**Posting.** Post only with `assets.js post` (step 7): it checks the
+post and posts it only if it passes. In Claude Code, this skill's hook
+blocks every other `gh` or `glab` command that writes a PR or MR
+comment, note, review or description while the skill runs (`gh pr
+comment`, `gh pr edit`, `gh pr review`, `glab mr note`, `glab mr update`,
+`gh api`/`glab api` writes to comments, notes, discussions, pulls or
+merge requests, …), whatever it posts; reads and `assets.js upload`
+pass.
 
 ## Flow
 
@@ -46,7 +55,7 @@ merge request's number (`iid`).
       │  ▲                  │
       │  └──────────────────┘
       │ OK
- post <work>/assets.md as a new comment
+ post <work>/assets.md (checked again, then a new comment)
       │
  report the URL and the final list
 ```
@@ -69,36 +78,18 @@ Copy this checklist and tick it off:
 **1. Find the PR.** Stop and report if there is none.
 
 ```sh
-gh pr view --json number,url                                                          # GitHub
-glab mr view -F json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.iid, m.web_url)'   # GitLab
+gh pr view --json number,url    # GitHub
+glab mr view                    # GitLab
 ```
 
 **2. Read the newest earlier Assets.** The extension shows only the
 newest Assets post by the PR author or a repository owner, member or
 collaborator (GitLab: the MR author or a member with Developer access or
-more), and it replaces earlier ones as a whole.
-
-GitLab (the notes, then the members with their access level):
-
-```sh
-glab api --paginate "projects/:id/merge_requests/<n>/notes?sort=asc&per_page=100"
-glab api --paginate "projects/:id/members/all?per_page=100"
-```
-
-Take the newest note or the MR description whose body has a `## Assets`
-heading, by the MR author or a member with `access_level` 30 or more.
-
-GitHub:
+more), and it replaces earlier ones as a whole. This prints that one, or
+`No earlier Assets.`:
 
 ```sh
-gh pr view --json author,body,comments --jq '
-  .author.login as $a
-  | ([{author: $a, at: "description", association: "AUTHOR", body: .body}]
-     + [.comments[] | {author: .author.login, at: .createdAt, association: .authorAssociation, body}])
-  | map(select((.body | test("(^|\n)## Assets[ \t]*(\r?\n|$)"))
-               and (.author == $a or (.association | test("OWNER|MEMBER|COLLABORATOR")))))
-  | last
-  | if . == null then "No earlier Assets." else "Newest Assets: \(.author), \(.at)\n\n\(.body)" end'
+node <skill-dir>/scripts/assets.js previous
 ```
 
 **3. Decide the complete set.** The new post replaces the earlier one:
@@ -139,19 +130,15 @@ removed by accident.
 node <skill-dir>/scripts/assets.js check <work>/assets.md
 ```
 
-**7. Post** as a new comment. Do not edit earlier Assets comments; the
-new one supersedes them. The command prints the comment URL. In Claude
-Code, this skill's hook runs the same check first and blocks the post
-if it fails.
+**7. Post** as a new comment, the same on GitHub and GitLab. `post`
+runs the check of step 6 again and posts only if it passes; it prints
+the comment URL.
 
 ```sh
-gh pr comment --body-file <work>/assets.md                                             # GitHub
-glab api -X POST "projects/:id/merge_requests/<n>/notes" -F body=@<work>/assets.md      # GitLab
+node <skill-dir>/scripts/assets.js post <work>/assets.md
 ```
 
-On GitLab the comment URL is the MR's URL with `#note_<id>`, the `id` the
-command prints. Post Assets only as a new note like this, never by
-editing a note.
+Do not edit earlier Assets comments; the new one supersedes them.
 
 **8. Report** the comment URL and the final asset list with each type,
 noting what was added, replaced and removed.

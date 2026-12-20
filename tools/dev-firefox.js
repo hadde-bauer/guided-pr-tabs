@@ -23,7 +23,6 @@
 
    Closing the window ends the process. */
 "use strict";
-require("./legacy-env.js");
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
