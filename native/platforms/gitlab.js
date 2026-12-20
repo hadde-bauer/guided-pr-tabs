@@ -151,13 +151,17 @@ function reviewArgs(message) {
 }
 
 /* Diff notes from discussions, each with its discussion's first note as
-   gpr_reply_to and its URL: what the extension's reviewComment reads. */
-function threadNotes(discussions, url) {
+   gpr_reply_to and its URL: what the extension's reviewComment reads.
+   head: the MR's head commit. GitLab moves a thread's position to each new
+   head while its line exists; one left at an older head is outdated and,
+   like GitHub's outdated comments, shows under no line. */
+function threadNotes(discussions, url, head) {
   const out = [];
   discussions.forEach((d) => {
     const notes = (d && d.notes) || [];
     const first = notes[0];
     if (!first || first.type !== "DiffNote" || !first.position) return;
+    if (d.active === false || (head && first.position.head_sha && first.position.head_sha !== head)) return;
     notes.forEach((n, i) => {
       if (n.system) return;
       out.push(Object.assign({}, n, { position: n.position || first.position, gpr_reply_to: i ? first.id : null, gpr_url: url + "#note_" + n.id }));
@@ -166,9 +170,9 @@ function threadNotes(discussions, url) {
   return out;
 }
 
-function reviewResult(message, out) {
+function reviewResult(message, out, head) {
   const url = mrUrl(String(message.repo), String(message.number));
-  if (message.type === "review-comments") return { type: "review-comments", comments: threadNotes(ndjson(out), url) };
+  if (message.type === "review-comments") return { type: "review-comments", comments: threadNotes(ndjson(out), url, head) };
   const note = JSON.parse(out || "null") || {};
   return { type: message.type, comment: Object.assign(note, { gpr_url: url + "#note_" + note.id }) };
 }
@@ -209,7 +213,12 @@ async function review(run, glab, message) {
   const mr = "/merge_requests/" + r.number;
   try {
     if (message.type === "review-comments") {
-      return reviewResult(message, await run(glab, reviewArgs(message), { env: glabEnv(split(r.repo).host), timeout: 60 * 1000 }));
+      const [list, info] = await Promise.all([
+        run(glab, reviewArgs(message), { env: glabEnv(split(r.repo).host), timeout: 60 * 1000 }),
+        api(run, glab, r.repo, mr),
+      ]);
+      const refs = JSON.parse(info).diff_refs || {};
+      return reviewResult(message, list, refs.head_sha);
     }
     if (message.type === "reply") {
       const discussions = ndjson(await api(run, glab, r.repo, mr + "/discussions?per_page=100", ["--paginate", "--output", "ndjson"]));

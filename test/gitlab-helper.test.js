@@ -119,14 +119,18 @@ test("postComment posts the file as a note and answers its URL", async () => {
 const DISCUSSIONS = [
   { id: "d1", notes: [{ id: 1, type: null, body: "overview" }] },
   { id: "d2", notes: [
-    { id: 4, type: "DiffNote", body: "Why?", position: { new_path: "a.ts", new_line: 13 } },
-    { id: 5, type: "DiffNote", body: "Because.", position: { new_path: "a.ts", new_line: 13 } },
+    { id: 4, type: "DiffNote", body: "Why?", position: { new_path: "a.ts", new_line: 13, head_sha: HEAD } },
+    { id: 5, type: "DiffNote", body: "Because.", position: { new_path: "a.ts", new_line: 13, head_sha: HEAD } },
     { id: 6, system: true, type: "DiffNote", body: "resolved" },
   ] },
 ];
 
-test("review comments: diff notes only, replies pointing at their first note", async () => {
-  const { run } = fakeRun({ "GET merge_requests/3/discussions": nd(DISCUSSIONS) });
+test("review comments: diff notes only, replies pointing at their first note; outdated threads left out", async () => {
+  const outdated = { id: "d3", notes: [{ id: 8, type: "DiffNote", body: "Old", position: { new_path: "a.ts", new_line: 2, head_sha: "f".repeat(40) } }] };
+  const { run } = fakeRun({
+    "GET merge_requests/3/discussions": nd(DISCUSSIONS.concat([outdated])),
+    "GET merge_requests/3$": JSON.stringify({ diff_refs: { head_sha: HEAD } }),
+  });
   const reply = await gitlab.review(run, "glab", { type: "review-comments", repo: PROJECT, number: "3" });
   assert.deepEqual(reply.comments.map((c) => [c.id, c.gpr_reply_to, c.gpr_url]), [
     [4, null, MR_URL + "#note_4"], [5, 4, MR_URL + "#note_5"],
