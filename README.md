@@ -68,7 +68,7 @@ feature by feature.
 | --- | --- | --- |
 | `pr-review-guide`: write and post a Guide (`scripts/guide.js` numbers the diff, finishes and checks) | ✅ | ✅ |
 | `pr-review-asset`: add, replace or remove Assets | ✅ | ✅ |
-| Checked posting (`guide.js post`, `assets.js post`); hooks block other writes | ✅ | ✅ |
+| Checked posting (`guide.js post`, `assets.js post`) | ✅ | ✅ |
 
 ### Browsers and testing
 
@@ -329,15 +329,6 @@ aliases); `guide.js platform` and `assets.js platform` print it, and
 (`/diffs?file_path=…#line_…`), posts go up as new MR notes and Assets use
 GitLab's own `/uploads/…` URLs.
 
-Each skill has a hook (Claude Code, `PreToolUse` on Bash, declared in
-the skill's frontmatter, so it is active only while the skill runs) that
-blocks every `gh` or `glab` command writing a PR or MR comment, note,
-review or description: `gh pr|issue comment|edit|create|review`, `glab mr
-note|update|create` (not `glab mr note list`), and `gh api`/`glab api`
-writes to comments, notes, discussions, draft notes, pulls, issues or
-merge requests. It does not read what the command posts; it points the
-agent to the script's `post`, whose own `gh`/`glab` calls run inside node
-and so pass. Reads (`gh pr view`, `glab mr view`, GETs) and `assets.js
-upload` pass. Claude Code finds the skills through the `.claude/skills/`
+Claude Code finds the skills through the `.claude/skills/`
 symlinks; other agents read `.agents/skills/` directly and post with the
 scripts as the skills' steps say.
