@@ -164,7 +164,6 @@
         job.state = Object.assign({}, job.state, {
           step: reply.step, message: reply.message, steps: stepsWith(job.state.steps, reply.step),
           activity: reply.step === job.state.step ? reply.activity || job.state.activity : reply.activity || null,
-          estimate: reply.estimate !== undefined ? reply.estimate : job.state.estimate,
         });
       } else if (reply.type === "done") {
         job.state = Object.assign({}, job.state, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks,
