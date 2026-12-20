@@ -1,28 +1,68 @@
 {
   "manifest_version": 3,
   "name": "Guided PR Tabs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Adds Guide and Assets tabs to GitHub pull requests from Markdown-first PR comments.",
   "browser_specific_settings": {
     "gecko": {
       "id": "guided-pr-tabs@hadde-bauer.github.io",
       "strict_min_version": "128.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": [
+          "none"
+        ]
       }
     }
   },
+  "permissions": [
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://github.com/*",
+    "https://patch-diff.githubusercontent.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://objects.githubusercontent.com/*",
+    "https://private-user-images.githubusercontent.com/*",
+    "https://user-images.githubusercontent.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "src/background.js"
+    ],
+    "service_worker": "src/background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "viewer/frame.html",
+        "viewer/frame.css",
+        "viewer/frame.js",
+        "icons/brands/*.svg"
+      ],
+      "matches": [
+        "https://github.com/*"
+      ]
+    }
+  ],
   "content_scripts": [
     {
-      "matches": ["https://github.com/*/*/pull/*"],
+      "matches": [
+        "https://github.com/*"
+      ],
       "js": [
         "src/core.js",
+        "src/icons.js",
         "src/github.js",
+        "src/comments.js",
         "src/guide.js",
         "src/assets.js",
+        "src/agent.js",
         "src/main.js"
       ],
-      "css": ["src/styles.css"],
+      "css": [
+        "src/styles.css"
+      ],
       "run_at": "document_idle"
     }
   ]

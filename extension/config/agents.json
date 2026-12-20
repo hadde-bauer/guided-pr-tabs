@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "about": "Agent CLIs and models offered by Regenerate Guide. Models by nickname: label is shown, target is the model id passed to the CLI. Efforts in menu order; effort is the default. isolation: what the CLI's isolation gives (chips: sandboxed, partly sandboxed, read-only), detail: its tooltip; tested: false marks a CLI as untested (not run by the helper yet). Users will be able to override this file (extension storage key agentsConfig).",
+  "efforts": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra high",
+    "max": "Max"
+  },
+  "tools": [
+    {
+      "id": "claude",
+      "label": "Claude CLI",
+      "brand": "anthropic",
+      "model": "haiku",
+      "isolation": ["sandboxed", "read-only"],
+      "detail": "--restricted: file tools reach only the checkout; only Read, Grep and Glob; no shell, web or MCP.",
+      "models": [
+        { "id": "haiku", "label": "Haiku", "target": "haiku", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "medium" },
+        { "id": "sonnet", "label": "Sonnet", "target": "sonnet", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "medium" },
+        { "id": "opus", "label": "Opus", "target": "opus", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "medium" },
+        { "id": "fable", "label": "Fable", "target": "fable", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "medium" }
+      ]
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity CLI (agy)",
+      "brand": "google",
+      "model": "neon",
+      "isolation": ["sandboxed", "read-only"],
+      "detail": "Deny rules: reads only the checkout; no commands, writes, web or MCP.",
+      "models": [
+        { "id": "neon", "label": "Neon", "brand": "google-gemini", "target": "gemini-4-neon", "efforts": ["low", "medium", "high", "xhigh"], "effort": "high" },
+        { "id": "carbon", "label": "Carbon", "brand": "google-gemini", "target": "gemini-4-carbon", "efforts": ["low", "medium", "high"], "effort": "high" },
+        { "id": "helium", "label": "Helium", "brand": "google-gemini", "target": "gemini-helium", "efforts": ["low", "medium", "high", "xhigh"], "effort": "high" }
+      ]
+    },
+    {
+      "id": "muse",
+      "label": "Muse CLI",
+      "brand": "meta",
+      "model": "spark",
+      "isolation": ["partly sandboxed", "read-only"],
+      "detail": ":read-only profile: no shell, writes or web; the home folder is blocked, but /tmp and /etc can be read.",
+      "models": [
+        { "id": "wonder", "label": "Wonder", "target": "muse-wonder-1.0", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "high" },
+        { "id": "ember", "label": "Ember", "target": "muse-ember-1.1", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "high" },
+        { "id": "spark", "label": "Spark", "target": "muse-spark-1.3", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "high" }
+      ]
+    },
+    {
+      "id": "codex",
+      "label": "Codex CLI",
+      "brand": "openai",
+      "isolation": ["sandboxed", "read-only"],
+      "detail": "Read-only sandbox (Seatbelt/Landlock): no writes or network, but reads are not limited to the checkout. Not offered until verified.",
+      "tested": false,
+      "models": []
+    },
+    {
+      "id": "grok",
+      "label": "Grok CLI",
+      "isolation": ["sandboxed"],
+      "detail": "--sandbox strict (Landlock), but it runs unsandboxed where that is unavailable. Not offered until verified.",
+      "tested": false,
+      "models": []
+    },
+    {
+      "id": "opencode",
+      "label": "OpenCode",
+      "isolation": ["read-only"],
+      "detail": "Permission rules can deny edits, shell and web; no OS sandbox. Not offered until verified.",
+      "tested": false,
+      "models": []
+    }
+  ]
+}

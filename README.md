@@ -26,6 +26,24 @@ and the newest valid post wins per tab. See
 [sample/comments](sample/comments) for copy-paste drafts and
 [sample](sample) for the test material this project develops against.
 
+It works with all three of GitHub's pull request layouts: the classic
+pages (logged out), the React conversation and Files changed pages, and
+the newer **Overview** preview. Everything is read from the JSON
+GitHub's own pages load (`/pull/N/page_data/header`, `…/description` and
+`…/issue_comments`, which also work logged out and, with your session, for
+private repositories), never from the page's markup, so the layout only
+decides where the tabs and placeholders go.
+
+## Review comments in the Guide
+
+Inline review threads show under the lines they belong to, in both the
+Unified and Split layouts. Hover a diff line and click **+** to comment
+on it, or **Reply…** under a thread; ⌘/Ctrl+Enter sends, Esc cancels.
+Comments are posted with your `gh` login through the local helper (see
+below), so no token passes through the page. Without the helper the
+threads still show (public repositories), and the form links to the
+line in Files changed instead.
+
 ## Install for testing
 
 Firefox: open `about:debugging`, choose “This Firefox”, click
@@ -35,14 +53,89 @@ Then open a pull request — PR #1 of this repository is the live demo.
 Chromium works too for development: “Load unpacked” with the
 `extension/` folder.
 
+## Regenerate a Guide with a local agent
+
+The Guide tab's **Regenerate Guide** button runs an agent CLI on your
+machine: it clones the PR into a temporary folder, asks the agent (Claude
+CLI with Haiku by default; agy or muse when installed) for a complete
+Guide, checks the line ranges against the diff, and posts it on the PR as
+your comment with `gh`. The dialog then closes and the Guide tab reloads
+in place. Browsers only let an extension start local programs through a
+registered native-messaging helper, so install it once:
+
+```sh
+native/install.sh            # registers native/guided-pr-agent.js for Firefox
+native/install.sh --uninstall
+```
+
+The Agent menu cascades: CLI › model › effort. Gray chips show how each
+CLI is isolated (sandboxed, partly sandboxed, read-only; hover for
+details), a yellow one marks CLIs whose isolation is untested. Its lists come from
+[`extension/config/agents.json`](extension/config/agents.json): models by
+nickname (Claude: Haiku, Sonnet, Opus, Fable, which always mean the latest
+version; agy: Neon, Carbon, Helium; muse: Wonder, Ember, Spark), the model
+id each runs as, its efforts and default effort. muse only accepts
+versioned ids, so its entries need updating when muse ships new versions.
+A user's own version of the file in the add-on's storage (key
+`agentsConfig`) replaces it; an options page to edit it comes later. The
+choice is saved in the add-on's storage (`browser.storage.local`) per
+repository; the last one is the default elsewhere. Brand icons:
+[Dashboard Icons](https://dashboardicons.com) (Apache-2.0,
+`extension/icons/brands/`).
+
+It needs `node`, an authenticated `gh` (`gh auth login`), and at least
+one agent CLI. The PR's description and code are untrusted input to the
+agent, so each CLI runs as isolated as it allows (checked with a probe
+that asks the agent to read outside the checkout, run a command and write
+a file):
+
+| CLI | Reads | Shell, writes, web, MCP |
+| --- | --- | --- |
+| Claude (`--restricted --safe-mode`, tools Read/Grep/Glob only, `dontAsk`, `--strict-mcp-config`) | the checkout only | none |
+| agy (deny rules via `--settings`: commands, writes, URLs, MCP, and reads of every folder beside the path to the checkout; `--sandbox`) | the checkout only | none |
+| muse (`--permission-profile :read-only`, `--disable-shell/-write/-web-tools`, untrusted workspace) | not the home folder, but `/tmp` and `/etc` can be read | none |
+
+Codex (reads are not limited without a custom permission profile), Grok
+(sandbox untested; it runs unsandboxed when the sandbox is unavailable)
+and OpenCode (no sandbox) are not offered until that is verified. Before
+any agent runs, the helper also removes agent configuration from the
+checkout (every dot-entry except git's, `AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md`, `opencode.json`, …) and symbolic links that lead out of it,
+and the agent gets no GitHub token.
+
+It still reads the PR's text, so a malicious PR could steer what the Guide
+says (and with muse, quote files from `/tmp` or `/etc`). Regenerate Guides
+only for repositories and pull requests you trust (the dialog says so too).
+
+The previous Guide it hands the agent
+is only ever one written by the PR author or a repository owner, member
+or collaborator. The launcher keeps the `PATH` of the shell you ran it
+from, so rerun it after installing a new CLI or moving the repository,
+then reload the add-on. If a run fails, the dialog shows the agent's
+output and the temporary folder with the prompt and diff it was given.
+
 ## Develop
 
 ```sh
-npm test                 # parser, precedence, and DOM fixture tests
+npm test                 # parsers, the content script on captured pages of every layout, comments, helper
 npm run lint             # syntax + manifest check
-tools/package.sh         # build dist/guided-pr-tabs.xpi
-tools/e2e.sh hadde-bauer/guided-pr-tabs 1   # headless browser check
+sh tools/package.sh      # build dist/guided-pr-tabs.xpi
+GPT_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
+GPT_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
+node tools/shoot.js out "https://github.com/o/r/pull/1|guide"   # screenshots
+node tools/agent-client.js '{"type":"detect"}'                 # talk to the local agent helper
 ```
+
+The end-to-end suite runs every scenario (tabs, switching, Back/Forward,
+reload, native tabs, placeholders, Files changed, Commits, Checks, soft
+navigation between PRs, layout menu, expanding, review state, images,
+review threads) in each layout: `loggedout` (a fresh profile), `react`
+(`?overview=false`) and `overview` (the account's Overview preview).
+`GPT_PROFILE` is a Firefox profile signed in to GitHub
+(`GPT_PROFILE=dir HEADFUL=1 node tools/shoot.js login` creates one: sign in in the window that opens); `GPT_LAYOUTS=overview,react`
+picks layouts, `GPT_ONLY=regex` picks scenarios, and `GPT_E2E_WRITE=1`
+also posts a review comment and a reply on PR #12 from the Guide and
+deletes them afterwards.
 
 Two project skills help agents maintain PR content:
 `/review-guide` posts a complete updated Guide for the current

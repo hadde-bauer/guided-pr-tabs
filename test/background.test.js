@@ -1,0 +1,65 @@
+/* The background script's agent relay: the dialog's choice (by the
+   config's nicknames) goes to the helper as the CLI's model id. */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const CONFIG_TEXT = fs.readFileSync(path.join(__dirname, "../extension/config/agents.json"), "utf8");
+
+function load(stored = {}) {
+  const natives = [];
+  let onConnect = null;
+  const api = {
+    runtime: {
+      onMessage: { addListener() {} },
+      onConnect: { addListener: (fn) => { onConnect = fn; } },
+      getURL: (p) => "moz-extension://x/" + p,
+      connectNative: () => {
+        const native = { sent: [], onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage: (m) => native.sent.push(JSON.parse(JSON.stringify(m))), disconnect() {} };
+        natives.push(native);
+        return native;
+      },
+    },
+    storage: { local: { get: async (key) => (key in stored ? { [key]: stored[key] } : {}) }, onChanged: { addListener() {} } },
+  };
+  const context = vm.createContext({
+    browser: api, chrome: undefined, Promise, JSON, Object, Array, Date, String, Number, setTimeout,
+    fetch: async (url) => { assert.equal(url, "moz-extension://x/config/agents.json"); return { json: async () => JSON.parse(CONFIG_TEXT) }; },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../extension/src/background.js"), "utf8"), context);
+  const received = [];
+  const listeners = [];
+  const port = { name: "gpt-agent", postMessage: (m) => received.push(JSON.parse(JSON.stringify(m))), onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
+  onConnect(port);
+  return { natives, received, send: (m) => listeners.forEach((fn) => fn(m)) };
+}
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+test("the dialog gets the agent config from the extension's file", async () => {
+  const { received, send } = load();
+  send({ type: "config" });
+  await settle();
+  assert.equal(received[0].type, "config");
+  assert.deepEqual(received[0].config.tools.map((t) => t.id), ["claude", "agy", "muse", "codex", "grok", "opencode"]);
+});
+
+test("a user's own config replaces the file", async () => {
+  const own = { tools: [{ id: "claude", label: "Mine", models: [{ id: "x", label: "X", target: "claude-x", efforts: ["low"], effort: "low" }] }] };
+  const { received, send } = load({ agentsConfig: own });
+  send({ type: "config" });
+  await settle();
+  assert.equal(received[0].config.tools[0].label, "Mine");
+});
+
+test("starting a job: nickname to model id, and nothing outside the config", async () => {
+  const { natives, received, send } = load();
+  send({ type: "start", prKey: "o/r#1", repo: "o/r", number: 1, tool: "agy", model: "helium", effort: "low" });
+  await settle();
+  assert.deepEqual(natives[0].sent[0], { type: "regenerate", repo: "o/r", number: 1, tool: "agy", model: "gemini-helium", effort: "low", label: "Helium" });
+  send({ type: "start", prKey: "o/r#2", repo: "o/r", number: 2, tool: "claude", model: "--dangerous", effort: "low" });
+  await settle();
+  assert.equal(natives.length, 1, "no helper started for an unknown model");
+  assert.ok(received.some((m) => m.type === "state" && m.state && m.state.status === "error"));
+});

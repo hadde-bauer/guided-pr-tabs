@@ -1,8 +1,10 @@
-/* Guide tab: re-groups GitHub's own diff rows into semantic blocks.
-   Rows are cloned, never moved, so Files changed stays untouched. */
+/* Guide tab: the PR's changes regrouped into the author's semantic blocks.
+   Renders from the parsed unified diff (GPTCore.parseUnifiedDiff), so it
+   works on every PR page and does not depend on GitHub's virtualised diff
+   DOM. Each block shows its explanation next to its slice of the diff. */
 (function (root) {
   "use strict";
-  var GitHub = root.GPTGitHub;
+  var Core = root.GPTCore;
 
   function el(doc, tag, cls, textValue) {
     var node = doc.createElement(tag);
@@ -11,74 +13,673 @@
     return node;
   }
 
-  function stripClone(clone) {
-    clone.removeAttribute("id");
-    var nodes = clone.querySelectorAll("*");
-    for (var i = 0; i < nodes.length; i++) {
-      nodes[i].removeAttribute("id");
-      if (nodes[i].tagName === "BUTTON") nodes[i].remove();
-    }
-    return clone;
+  function slug(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   }
 
-  function rowsForRange(file, start, end) {
-    var picked = [];
-    var rows = file.rows;
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      var include = false;
-      if (row.newLine != null && row.newLine >= start && row.newLine <= end) include = true;
-      else if (row.kind === "deletion") {
-        for (var j = i + 1; j < rows.length; j++) {
-          if (rows[j].newLine != null) {
-            if (rows[j].newLine >= start && rows[j].newLine <= end && picked.length) include = true;
-            break;
-          }
-        }
+  function rangeLabel(ref) {
+    if (ref.wholeFile || ref.end === Infinity) return "All changes";
+    return ref.start === ref.end ? "Line " + ref.start : "Lines " + ref.start + "\u2013" + ref.end;
+  }
+
+  function diffStat(doc, add, del) {
+    var stat = el(doc, "span", "gpt-diffstat");
+    stat.appendChild(el(doc, "span", "gpt-add", "+" + add));
+    stat.appendChild(el(doc, "span", "gpt-del", "\u2212" + del));
+    return stat;
+  }
+
+  var EXPAND_STEP = 20;
+  var IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|tiff?)$/i;
+  var LAYOUT_KEY = "gpt:diff-layout";
+
+  function icon(doc, name) {
+    return root.GPTIcons ? root.GPTIcons.icon(doc, name) : doc.createTextNode("");
+  }
+
+  function encodePath(path) {
+    return String(path).split("/").map(encodeURIComponent).join("/");
+  }
+
+  function readLayout() {
+    try { return root.localStorage.getItem(LAYOUT_KEY) === "split" ? "split" : "unified"; } catch (e) { return "unified"; }
+  }
+
+  /* ---------- rows ---------- */
+
+  function marker(kind) {
+    return kind === "addition" ? "+" : kind === "deletion" ? "-" : " ";
+  }
+
+  /* addButton: the "+" that opens a review comment on this line, or null. */
+  function codeCell(doc, kind, text, addButton) {
+    var code = el(doc, "td", "gpt-code");
+    if (addButton) code.appendChild(addButton);
+    code.appendChild(el(doc, "span", "gpt-marker", marker(kind)));
+    code.appendChild(doc.createTextNode(text));
+    return code;
+  }
+
+  /* row: { kind, text, oldLine, newLine, expanded } */
+  function unifiedRow(doc, row, addButton) {
+    var tr = el(doc, "tr", "gpt-line gpt-" + row.kind + (row.expanded ? " gpt-expanded" : ""));
+    tr.appendChild(el(doc, "td", "gpt-num", row.oldLine != null ? String(row.oldLine) : ""));
+    tr.appendChild(el(doc, "td", "gpt-num", row.newLine != null ? String(row.newLine) : ""));
+    tr.appendChild(codeCell(doc, row.kind, row.text, addButton));
+    return tr;
+  }
+
+  function splitHalf(doc, tr, row, side, addButton) {
+    if (!row) {
+      tr.appendChild(el(doc, "td", "gpt-num gpt-empty"));
+      tr.appendChild(el(doc, "td", "gpt-code gpt-empty"));
+      return;
+    }
+    var num = side === "old" ? row.oldLine : row.newLine;
+    var numCell = el(doc, "td", "gpt-num gpt-" + row.kind, num != null ? String(num) : "");
+    var code = codeCell(doc, row.kind, row.text, addButton);
+    code.className += " gpt-" + row.kind;
+    tr.appendChild(numCell);
+    tr.appendChild(code);
+  }
+
+  function splitRow(doc, left, right, expanded, buttons) {
+    var tr = el(doc, "tr", "gpt-line gpt-split-row" + (expanded ? " gpt-expanded" : ""));
+    splitHalf(doc, tr, left, "old", buttons && buttons.left);
+    splitHalf(doc, tr, right, "new", buttons && buttons.right);
+    return tr;
+  }
+
+  /* ---------- review comments ---------- */
+
+  /* GitHub's rendered comment HTML (from its API), minus anything active.
+     Sanitised once per comment; renders clone it. */
+  var renderedBodies = new WeakMap();
+  function commentBody(doc, comment) {
+    var box = el(doc, "div", "gpt-comment-body markdown-body");
+    if (!comment.bodyHtml || !root.GPTGitHub) {
+      box.appendChild(el(doc, "p", null, comment.body || ""));
+      return box;
+    }
+    if (!renderedBodies.has(comment)) renderedBodies.set(comment, root.GPTGitHub.htmlBody(doc, comment.bodyHtml, true));
+    Array.prototype.forEach.call(renderedBodies.get(comment).childNodes, function (node) { box.appendChild(node.cloneNode(true)); });
+    return box;
+  }
+
+  function relativeTime(iso) {
+    var t = Date.parse(iso || "");
+    if (!t) return "";
+    var s = Math.max(0, (Date.now() - t) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + "m ago";
+    if (s < 86400) return Math.floor(s / 3600) + "h ago";
+    if (s < 86400 * 30) return Math.floor(s / 86400) + "d ago";
+    return new Date(t).toISOString().slice(0, 10);
+  }
+
+  /* A comment form: a text area with Cancel and a submit button. state:
+     { draft, busy, error }, kept by the card so a re-render keeps it.
+     send(body) -> Promise posts it; close() drops the form; rerender()
+     shows the busy and error states. */
+  function commentForm(doc, state, labels, send, close, rerender) {
+    var form = el(doc, "div", "gpt-comment-form");
+    var area = el(doc, "textarea", "gpt-input gpt-comment-input");
+    area.rows = 4;
+    area.placeholder = labels.placeholder;
+    area.setAttribute("aria-label", labels.placeholder);
+    area.value = state.draft || "";
+    area.disabled = !!state.busy;
+    area.addEventListener("input", function () { state.draft = area.value; });
+    area.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
+      else if (event.key === "Escape") { event.preventDefault(); close(); }
+    });
+    form.appendChild(area);
+    var actions = el(doc, "div", "gpt-comment-actions");
+    actions.appendChild(el(doc, "span", "gpt-comment-status" + (state.error ? " gpt-comment-error" : ""),
+      state.busy ? labels.busy : state.error || ""));
+    var cancel = el(doc, "button", "gpt-button gpt-button-sm", "Cancel");
+    cancel.type = "button";
+    cancel.disabled = !!state.busy;
+    cancel.addEventListener("click", close);
+    actions.appendChild(cancel);
+    var ok = el(doc, "button", "gpt-button gpt-button-sm gpt-button-primary gpt-comment-submit", labels.submit);
+    ok.type = "button";
+    ok.disabled = !!state.busy;
+    ok.addEventListener("click", submit);
+    actions.appendChild(ok);
+    form.appendChild(actions);
+    function submit() {
+      if (state.busy) return;
+      if (!area.value.trim()) { area.focus(); return; }
+      state.draft = area.value;
+      state.busy = true;
+      state.error = null;
+      rerender();
+      send(state.draft).then(close, function (error) {
+        state.busy = false;
+        state.error = error.message;
+        rerender();
+      });
+    }
+    return form;
+  }
+
+  /* Without the local helper: how to comment instead. */
+  function helperNote(doc, ctx, target) {
+    var note = el(doc, "div", "gpt-comment-note");
+    note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your gh login: run native/install.sh once. Or "));
+    var link = el(doc, "a", null, "comment in Files changed");
+    link.href = ctx.filesHref || "#";
+    if (ctx.filesHref && root.GPTGitHub && root.GPTGitHub.fileAnchor) {
+      root.GPTGitHub.fileAnchor(target.path).then(function (anchor) {
+        if (anchor) link.href = ctx.filesHref + "#" + anchor + (target.side === "LEFT" ? "L" : "R") + target.line;
+      }).catch(function () {});
+    }
+    note.appendChild(link);
+    note.appendChild(doc.createTextNode("."));
+    return note;
+  }
+
+  /* ---------- file card ---------- */
+
+  /* One file of one block, GitHub style: header, then the block's lines
+     with "expand" rows for everything in between, in unified or split
+     layout. Unchanged lines outside the diff come from the file at the
+     head commit, loaded on the first expand.
+     ctx: { layout(), loadFile(file) -> Promise<string[]>, rawUrl(sha, path), blobUrl(sha, path), headSha, baseSha } */
+  function DiffCard(doc, ctx, file, claimed, options) {
+    this.doc = doc;
+    this.ctx = ctx;
+    this.file = file;
+    this.claimed = claimed;
+    this.options = options;
+    this.gaps = Core.fileGaps(file);
+    this.shownLines = {};
+    this.shownGaps = {};
+    this.content = null;
+    this.contentFailed = false;
+    this.form = null;       // open new-comment form: { key, draft, busy, error }
+    this.replies = {};      // open reply forms by thread root id: { draft, busy, error }
+    var self = this;
+    var initial = options.context
+      ? [].concat.apply([], Core.segments(file, claimed, options.context).map(function (s) { return s.lines.map(function (l) { return l.index; }); }))
+      : claimed;
+    initial.forEach(function (i) { self.shownLines[i] = true; });
+    this.element = el(doc, "div", "gpt-file");
+    this.element.appendChild(this.header());
+    this.body = el(doc, "div", "gpt-file-body");
+    this.element.appendChild(this.body);
+    this.render();
+  }
+
+  DiffCard.prototype.header = function () {
+    var doc = this.doc;
+    var file = this.file;
+    var options = this.options;
+    var header = el(doc, "div", "gpt-file-header");
+    var lines = this.claimed.map(function (i) { return file.lines[i]; });
+    header.appendChild(el(doc, "span", "gpt-file-path", file.path));
+    if (file.binary) header.appendChild(el(doc, "span", "gpt-range", file.status === "added" ? "Added" : file.status === "removed" ? "Removed" : "Binary"));
+    else header.appendChild(diffStat(doc,
+      lines.filter(function (l) { return l.kind === "addition"; }).length,
+      lines.filter(function (l) { return l.kind === "deletion"; }).length));
+    if (options.label) header.appendChild(el(doc, "span", "gpt-range", options.label));
+    if (options.filesHref) {
+      var link = el(doc, "a", "gpt-file-link", "View in Files changed");
+      var first = lines.filter(function (l) { return l.newLine != null; })[0];
+      link.href = options.filesHref;
+      if (root.GPTGitHub && root.GPTGitHub.fileAnchor) {
+        root.GPTGitHub.fileAnchor(file.path).then(function (anchor) {
+          if (anchor) link.href = options.filesHref + "#" + anchor + (first ? "R" + first.newLine : "");
+        }).catch(function () {});
       }
-      if (include) picked.push(row);
+      header.appendChild(link);
     }
-    return picked;
-  }
+    return header;
+  };
 
-  function counts(rows) {
-    return {
-      add: rows.filter(function (r) { return r.kind === "addition"; }).length,
-      del: rows.filter(function (r) { return r.kind === "deletion"; }).length,
-    };
-  }
+  /* Everything the card could show, in file order: diff lines ("l"),
+     unchanged lines from the file ("g"), and an unknown-length tail ("u")
+     until the file is loaded. */
+  DiffCard.prototype.atoms = function () {
+    var self = this;
+    var list = [];
+    var gaps = this.contentFailed ? [] : this.gaps;
+    var gi = 0;
+    function pushGap(gap) {
+      var count = gap.count;
+      if (count == null && self.content) count = Math.max(0, self.content.length - gap.newStart + 1);
+      if (count == null) { list.push({ t: "u", gap: gap, key: "u" + gap.id }); return; }
+      for (var k = 0; k < count; k++) list.push({ t: "g", gap: gap, k: k, key: "g" + gap.id + ":" + k });
+    }
+    this.file.lines.forEach(function (line, i) {
+      while (gi < gaps.length && gaps[gi].before === i) pushGap(gaps[gi++]);
+      list.push({ t: "l", i: i, key: "l" + i });
+    });
+    while (gi < gaps.length) pushGap(gaps[gi++]);
+    return list;
+  };
 
-  function excerpt(doc, file, rows, label) {
-    var wrap = el(doc, "div", "gpt-excerpt");
-    var header = el(doc, "div", "gpt-excerpt-header");
-    var c = counts(rows);
-    header.appendChild(el(doc, "span", "gpt-file-name", file.path));
-    header.appendChild(el(doc, "span", "gpt-lines", label + "  +" + c.add + " \u2212" + c.del));
-    if (file.anchor && rows.length) {
-      var first = rows.find(function (r) { return r.newLine != null; });
-      if (first) {
-        var link = el(doc, "a", "gpt-jump", "Open in Files changed");
-        link.href = location.pathname + "#" + file.anchor + "R" + first.newLine;
-        header.appendChild(link);
+  DiffCard.prototype.shown = function (atom) {
+    if (atom.t === "l") return !!this.shownLines[atom.i];
+    if (atom.t === "g") return !!(this.shownGaps[atom.gap.id] && this.shownGaps[atom.gap.id][atom.k]);
+    return false;
+  };
+
+  DiffCard.prototype.rowFor = function (atom) {
+    if (atom.t === "l") {
+      var line = this.file.lines[atom.i];
+      return { kind: line.kind, text: line.text, oldLine: line.oldLine, newLine: line.newLine, hunk: line.hunk };
+    }
+    var newLine = atom.gap.newStart + atom.k;
+    return { kind: "context", text: this.content ? (this.content[newLine - 1] || "") : "", oldLine: atom.gap.oldStart + atom.k, newLine: newLine, expanded: true };
+  };
+
+  /* Reveal hidden lines next to an anchor: "down" shows the first lines
+     after `prevKey`, "up" the last lines before `nextKey`, "all" the whole
+     hidden stretch. Loads the file first when the stretch needs it. */
+  DiffCard.prototype.expand = function (dir, prevKey, nextKey) {
+    var self = this;
+    var atoms = this.atoms();
+    var start = 0;
+    var end = atoms.length;
+    atoms.forEach(function (a, idx) {
+      if (a.key === prevKey) start = idx + 1;
+      if (a.key === nextKey) end = idx;
+    });
+    var run = atoms.slice(start, end).filter(function (a) { return !self.shown(a); });
+    var needsFile = run.some(function (a) { return a.t !== "l"; });
+    if (needsFile && !this.content && !this.contentFailed) {
+      this.loading = true;
+      this.render();
+      this.ctx.loadFile(this.file).then(function (lines) {
+        self.content = lines;
+      }, function () {
+        self.contentFailed = true;
+      }).then(function () {
+        self.loading = false;
+        self.expand(dir, prevKey, nextKey);
+      });
+      return;
+    }
+    run = run.filter(function (a) { return a.t !== "u"; });
+    var pick = dir === "all" || run.length <= EXPAND_STEP ? run
+      : dir === "down" ? run.slice(0, EXPAND_STEP) : run.slice(run.length - EXPAND_STEP);
+    pick.forEach(function (a) {
+      if (a.t === "l") self.shownLines[a.i] = true;
+      else (self.shownGaps[a.gap.id] = self.shownGaps[a.gap.id] || {})[a.k] = true;
+    });
+    this.render();
+  };
+
+  DiffCard.prototype.expander = function (run, prev, next, split) {
+    var doc = this.doc;
+    var self = this;
+    var known = run.filter(function (a) { return a.t !== "u"; }).length;
+    var unknown = run.some(function (a) { return a.t === "u"; });
+    var buttons = [];
+    if (!prev) buttons.push(!unknown && known <= EXPAND_STEP ? "all" : "up");
+    else if (!next) buttons.push(!unknown && known <= EXPAND_STEP ? "all" : "down");
+    else if (known > EXPAND_STEP) buttons.push("down", "up");
+    else buttons.push("all");
+    var tr = el(doc, "tr", "gpt-expander");
+    var nums = el(doc, "td", "gpt-num gpt-expander-buttons");
+    nums.colSpan = split ? 1 : 2;
+    var labels = { up: "Expand up", down: "Expand down", all: "Expand all" };
+    var icons = { up: "fold-up", down: "fold-down", all: "unfold" };
+    buttons.forEach(function (dir) {
+      var b = el(doc, "button", "gpt-expand");
+      b.type = "button";
+      b.title = labels[dir] + (known && !unknown ? " (" + known + " hidden " + (known === 1 ? "line" : "lines") + ")" : "");
+      b.setAttribute("aria-label", b.title);
+      b.disabled = !!self.loading;
+      b.appendChild(icon(doc, icons[dir]));
+      b.addEventListener("click", function () { self.expand(dir, prev && prev.key, next && next.key); });
+      nums.appendChild(b);
+    });
+    tr.appendChild(nums);
+    var text = "";
+    if (next && next.t === "l") {
+      var hunk = self.file.lines[next.i].hunk;
+      if (!prev || prev.t !== "l" || self.file.lines[prev.i].hunk !== hunk) text = hunk.text;
+    }
+    var code = el(doc, "td", "gpt-code gpt-expander-text", self.loading ? "Loading\u2026" : text);
+    if (split) code.colSpan = 3;
+    tr.appendChild(code);
+    return tr;
+  };
+
+  DiffCard.prototype.render = function () {
+    var doc = this.doc;
+    var self = this;
+    this.body.textContent = "";
+    if (this.file.binary) { this.body.appendChild(this.binaryPreview()); return; }
+    if (!this.claimed.length) {
+      this.body.appendChild(el(doc, "p", "gpt-file-note", "No changed lines fall in this range."));
+      return;
+    }
+    var split = this.ctx.layout() === "split";
+    var atoms = this.atoms();
+    // Visible atoms and the hidden stretches between them, in order.
+    var items = [];
+    var run = [];
+    var prev = null;
+    atoms.forEach(function (a) {
+      if (self.shown(a)) {
+        if (run.length) items.push({ run: run, prev: prev, next: a });
+        run = [];
+        items.push({ atom: a });
+        prev = a;
+      } else {
+        run.push(a);
       }
+    });
+    if (run.length) items.push({ run: run, prev: prev, next: null });
+
+    var scroller = el(doc, "div", "gpt-diff-scroll");
+    var table = el(doc, "table", "gpt-diff" + (split ? " gpt-diff-split" : ""));
+    if (split) {
+      var cols = el(doc, "colgroup");
+      ["gpt-col-num", "gpt-col-code", "gpt-col-num", "gpt-col-code"].forEach(function (c) { cols.appendChild(el(doc, "col", c)); });
+      table.appendChild(cols);
     }
-    wrap.appendChild(header);
-    if (!rows.length) {
-      wrap.appendChild(el(doc, "p", "gpt-empty", "No diff lines are loaded for this range yet. Open Files changed, expand the file, and return."));
+    var tbody = el(doc, "tbody");
+    var pending = []; // split: a run of changed lines to pair up
+    // Split: a row's left half comments on the base side, its right half
+    // on the head side.
+    function splitPair(left, right) {
+      var lt = left ? self.targets(left).filter(function (t) { return t.side === "LEFT"; })[0] : null;
+      var rt = right ? self.targets(right).filter(function (t) { return t.side === "RIGHT"; })[0] : null;
+      tbody.appendChild(splitRow(doc, left, right, (left || right).expanded, { left: self.addButton(lt), right: self.addButton(rt) }));
+      self.annotations(tbody, [lt, rt].filter(Boolean), 4);
+    }
+    function flush() {
+      var dels = pending.filter(function (r) { return r.kind === "deletion"; });
+      var adds = pending.filter(function (r) { return r.kind === "addition"; });
+      for (var n = 0; n < Math.max(dels.length, adds.length); n++) splitPair(dels[n], adds[n]);
+      pending = [];
+    }
+    items.forEach(function (item) {
+      if (item.run) {
+        if (split) flush();
+        tbody.appendChild(self.expander(item.run, item.prev, item.next, split));
+        return;
+      }
+      var row = self.rowFor(item.atom);
+      if (!split) {
+        var targets = self.targets(row);
+        // One "+" per row: the head side, or the base side for deletions.
+        tbody.appendChild(unifiedRow(doc, row, self.addButton(targets[targets.length - 1])));
+        self.annotations(tbody, targets, 3);
+        return;
+      }
+      if (row.kind === "addition" || row.kind === "deletion") { pending.push(row); return; }
+      flush();
+      splitPair(row, row);
+    });
+    if (split) flush();
+    table.appendChild(tbody);
+    scroller.appendChild(table);
+    this.body.appendChild(scroller);
+  };
+
+  /* Where a review comment on this row goes: GitHub's API takes a line of
+     the diff on one side (LEFT: the base, RIGHT: the head). Only lines of
+     the diff itself; expanded unchanged lines are not commentable. */
+  DiffCard.prototype.targets = function (row) {
+    if (row.expanded) return [];
+    var path = this.file.path;
+    var out = [];
+    if (row.kind === "deletion" || row.kind === "context") {
+      if (row.oldLine != null) out.push({ path: path, side: "LEFT", line: row.oldLine, key: "L" + row.oldLine });
+    }
+    if (row.kind === "addition" || row.kind === "context") {
+      if (row.newLine != null) out.push({ path: path, side: "RIGHT", line: row.newLine, key: "R" + row.newLine });
+    }
+    return out;
+  };
+
+  DiffCard.prototype.addButton = function (target) {
+    if (!target || !this.ctx.comments) return null;
+    var self = this;
+    var button = el(this.doc, "button", "gpt-add-comment");
+    button.type = "button";
+    button.title = "Comment on line " + target.line;
+    button.setAttribute("aria-label", "Comment on line " + target.line + (target.side === "LEFT" ? " (before)" : ""));
+    button.appendChild(icon(this.doc, "plus"));
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      if (!self.form || self.form.key !== target.key) self.form = { key: target.key, draft: "", busy: false, error: null };
+      self.render();
+      var area = self.body.querySelector(".gpt-thread-new textarea");
+      if (area) area.focus();
+    });
+    return button;
+  };
+
+  /* Threads and the open form below a row: one full-width table row. */
+  DiffCard.prototype.annotations = function (tbody, targets, colspan) {
+    var comments = this.ctx.comments;
+    if (!comments) return;
+    var doc = this.doc;
+    var self = this;
+    var threads = [];
+    targets.forEach(function (t) { threads = threads.concat(comments.threads.at(t.path, t.side, t.line)); });
+    var open = this.form && targets.filter(function (t) { return t.key === self.form.key; })[0];
+    if (!threads.length && !open) return;
+    var tr = el(doc, "tr", "gpt-annotation-row");
+    var td = el(doc, "td", "gpt-annotation");
+    td.colSpan = colspan;
+    threads.forEach(function (thread) { td.appendChild(self.thread(thread)); });
+    if (open) td.appendChild(this.newCommentForm(open));
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  };
+
+  DiffCard.prototype.thread = function (thread) {
+    var doc = this.doc;
+    var self = this;
+    var comments = this.ctx.comments;
+    var box = el(doc, "div", "gpt-thread");
+    box.setAttribute("data-thread", String(thread.root.id));
+    [thread.root].concat(thread.replies).forEach(function (c) {
+      var item = el(doc, "div", "gpt-comment");
+      var head = el(doc, "div", "gpt-comment-header");
+      head.appendChild(el(doc, "strong", null, c.author || "unknown"));
+      if (c.association && c.association !== "NONE") {
+        head.appendChild(el(doc, "span", "gpt-label", c.association.charAt(0) + c.association.slice(1).toLowerCase()));
+      }
+      var when = el(doc, c.url ? "a" : "span", "gpt-muted gpt-comment-time", relativeTime(c.createdAt));
+      if (c.url) { when.href = c.url; when.target = "_blank"; when.rel = "noopener"; }
+      if (c.createdAt) when.title = c.createdAt;
+      head.appendChild(when);
+      item.appendChild(head);
+      item.appendChild(commentBody(doc, c));
+      box.appendChild(item);
+    });
+    var id = thread.root.id;
+    var footer = el(doc, "div", "gpt-thread-footer");
+    if (comments.helper === false) {
+      // Without the helper there is no way to post from here.
+      if (thread.root.url) {
+        var link = el(doc, "a", "gpt-button gpt-button-sm", "Reply on GitHub");
+        link.href = thread.root.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        footer.appendChild(link);
+      }
+    } else if (this.replies[id]) {
+      footer.appendChild(commentForm(doc, this.replies[id], { placeholder: "Reply\u2026", submit: "Reply", busy: "Posting reply\u2026" },
+        function (body) { return comments.reply(id, body); },
+        function () { delete self.replies[id]; self.render(); },
+        function () { self.render(); }));
+    } else {
+      var replyButton = el(doc, "button", "gpt-button gpt-button-sm gpt-reply", "Reply\u2026");
+      replyButton.type = "button";
+      replyButton.addEventListener("click", function () {
+        self.replies[id] = { draft: "", busy: false, error: null };
+        self.render();
+        var area = self.body.querySelector('[data-thread="' + id + '"] textarea');
+        if (area) area.focus();
+      });
+      footer.appendChild(replyButton);
+    }
+    box.appendChild(footer);
+    return box;
+  };
+
+  DiffCard.prototype.newCommentForm = function (target) {
+    var doc = this.doc;
+    var self = this;
+    var comments = this.ctx.comments;
+    var wrap = el(doc, "div", "gpt-thread gpt-thread-new");
+    wrap.appendChild(el(doc, "div", "gpt-comment-header gpt-muted",
+      "Comment on " + (target.side === "LEFT" ? "the old " : "") + "line " + target.line));
+    var close = function () { self.form = null; self.render(); };
+    if (comments.helper === false) {
+      wrap.appendChild(helperNote(doc, this.ctx, target));
+      var closeButton = el(doc, "button", "gpt-button gpt-button-sm", "Close");
+      closeButton.type = "button";
+      closeButton.addEventListener("click", close);
+      var footer = el(doc, "div", "gpt-comment-actions");
+      footer.appendChild(closeButton);
+      wrap.appendChild(footer);
       return wrap;
     }
-    var table = el(doc, "table", "diff-table gpt-diff-table");
-    var bodyEl = el(doc, "tbody");
-    var lastHunk = null;
-    rows.forEach(function (row) {
-      if (row.hunkEl && row.hunkEl !== lastHunk) {
-        bodyEl.appendChild(stripClone(row.hunkEl.cloneNode(true)));
-        lastHunk = row.hunkEl;
+    wrap.appendChild(commentForm(doc, this.form, { placeholder: "Leave a comment", submit: "Comment", busy: "Posting comment\u2026" },
+      function (body) {
+        if (!comments.headSha) return Promise.reject(new Error("The pull request\u2019s head commit is unknown; reload the page."));
+        return comments.post({ path: target.path, side: target.side, line: target.line, body: body });
+      }, close, function () { self.render(); }));
+    return wrap;
+  };
+
+  /* Binary files: images side by side (before / after), anything else a
+     link to the file, like GitHub's "Binary file not shown". */
+  DiffCard.prototype.binaryPreview = function () {
+    var doc = this.doc;
+    var ctx = this.ctx;
+    var file = this.file;
+    var wrap = el(doc, "div", "gpt-binary");
+    var sides = [];
+    if (file.status !== "added" && ctx.baseSha) sides.push({ label: "Before", sha: ctx.baseSha, path: file.oldPath || file.path });
+    if (file.status !== "removed" && ctx.headSha) sides.push({ label: "After", sha: ctx.headSha, path: file.path });
+    if (IMAGE_RE.test(file.path) && sides.length) {
+      wrap.classList.add("gpt-binary-images");
+      sides.forEach(function (side) {
+        var figure = el(doc, "figure", "gpt-binary-side gpt-binary-" + side.label.toLowerCase());
+        if (sides.length > 1) figure.appendChild(el(doc, "figcaption", null, side.label));
+        var link = el(doc, "a", "gpt-binary-frame");
+        link.href = ctx.blobUrl(side.sha, side.path);
+        link.target = "_blank";
+        link.rel = "noopener";
+        var img = doc.createElement("img");
+        img.alt = side.label + ": " + side.path;
+        img.loading = "lazy";
+        img.src = ctx.rawUrl(side.sha, side.path);
+        img.addEventListener("error", function () {
+          link.textContent = "";
+          link.appendChild(el(doc, "span", "gpt-file-note", "Image could not be loaded \u2014 open the file."));
+        });
+        link.appendChild(img);
+        figure.appendChild(link);
+        wrap.appendChild(figure);
+      });
+      return wrap;
+    }
+    wrap.appendChild(icon(doc, "file"));
+    wrap.appendChild(el(doc, "span", "gpt-file-note", "Binary file not shown."));
+    var last = sides[sides.length - 1];
+    if (last) {
+      var open = el(doc, "a", "gpt-file-link", "View file");
+      open.href = ctx.blobUrl(last.sha, last.path);
+      open.target = "_blank";
+      open.rel = "noopener";
+      wrap.appendChild(open);
+    }
+    return wrap;
+  };
+
+  /* Several refs of one block that name the same file become one card. */
+  function mergeRefs(refs) {
+    var out = [];
+    var byFile = {};
+    refs.forEach(function (resolved) {
+      if (!resolved.file) { out.push(resolved); return; }
+      var entry = byFile[resolved.file.index];
+      if (!entry) {
+        entry = byFile[resolved.file.index] = { file: resolved.file, refs: [], indexes: {} };
+        out.push(entry);
       }
-      bodyEl.appendChild(stripClone(row.el.cloneNode(true)));
+      entry.refs.push(resolved.ref);
+      resolved.indexes.forEach(function (i) { entry.indexes[i] = true; });
     });
-    table.appendChild(bodyEl);
-    wrap.appendChild(table);
+    return out.map(function (entry) {
+      if (!entry.refs) return entry;
+      var whole = entry.refs.some(function (r) { return r.wholeFile || r.end === Infinity; });
+      return {
+        file: entry.file,
+        indexes: Object.keys(entry.indexes).map(Number).sort(function (a, b) { return a - b; }),
+        label: whole ? "All changes" : entry.refs.slice().sort(function (a, b) { return a.start - b.start; })
+          .map(function (r, n) { return n ? rangeLabel(r).replace(/^Lines? /, "") : rangeLabel(r); }).join(", "),
+      };
+    });
+  }
+
+  /* Toolbar menu like the Files changed gear: Layout · Unified / Split. */
+  function layoutMenu(doc, current, onChange) {
+    var wrap = el(doc, "div", "gpt-menu-wrap");
+    var button = el(doc, "button", "gpt-button gpt-button-sm gpt-button-icon");
+    button.type = "button";
+    button.title = "Diff view settings";
+    button.setAttribute("aria-label", "Diff view settings");
+    button.setAttribute("aria-haspopup", "true");
+    button.setAttribute("aria-expanded", "false");
+    button.appendChild(icon(doc, "gear"));
+    var menu = el(doc, "div", "gpt-menu");
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    menu.appendChild(el(doc, "div", "gpt-menu-heading", "Layout"));
+    var items = {};
+    ["unified", "split"].forEach(function (mode) {
+      var item = el(doc, "button", "gpt-menu-item");
+      item.type = "button";
+      item.setAttribute("role", "menuitemradio");
+      var check = el(doc, "span", "gpt-menu-check");
+      check.appendChild(icon(doc, "check"));
+      item.appendChild(check);
+      item.appendChild(el(doc, "span", null, mode === "unified" ? "Unified" : "Split"));
+      item.addEventListener("click", function () {
+        set(mode);
+        onChange(mode);
+        close();
+      });
+      items[mode] = item;
+      menu.appendChild(item);
+    });
+    function set(mode) {
+      Object.keys(items).forEach(function (m) { items[m].setAttribute("aria-checked", String(m === mode)); });
+    }
+    function close() {
+      menu.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      doc.removeEventListener("mousedown", outside, true);
+      doc.removeEventListener("keydown", onKey, true);
+    }
+    function outside(event) { if (!wrap.contains(event.target)) close(); }
+    function onKey(event) { if (event.key === "Escape") { close(); button.focus(); } }
+    button.addEventListener("click", function () {
+      if (!menu.hidden) { close(); return; }
+      menu.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      doc.addEventListener("mousedown", outside, true);
+      doc.addEventListener("keydown", onKey, true);
+      items[readLayout()].focus();
+    });
+    set(current);
+    wrap.appendChild(button);
+    wrap.appendChild(menu);
     return wrap;
   }
 
@@ -86,105 +687,325 @@
     return "gpt:reviewed:" + prKey + ":" + (sha || "unknown") + ":" + blockTitle;
   }
 
-  function buildGuidePanel(doc, selection, files, options) {
-    var guide = selection.active.guide;
-    var panel = el(doc, "div", "gpt-panel");
-    panel.id = "gpt-guide-panel";
-    var header = el(doc, "div", "gpt-panel-header");
-    header.appendChild(el(doc, "h2", null, "Guide"));
-    header.appendChild(el(doc, "span", "gpt-source", "by @" + (selection.active.author || "unknown")));
-    panel.appendChild(header);
+  function readReviewed(key) {
+    try { return root.localStorage.getItem(key) === "1"; } catch (e) { return false; }
+  }
 
-    var claimed = new Set();
-    guide.blocks.forEach(function (block) {
-      block.refs.forEach(function (ref) {
-        var file = GitHub.resolveRefFile(files, ref);
-        if (file) ref._file = file;
-      });
-    });
-    var totalChanged = 0;
-    var claimedChanged = 0;
-    files.forEach(function (file) { totalChanged += file.changedRows.length; });
-    guide.blocks.forEach(function (block) {
-      block.refs.forEach(function (ref) {
-        if (!ref._file) return;
-        rowsForRange(ref._file, ref.start, ref.end).forEach(function (row) {
-          if ((row.kind === "addition" || row.kind === "deletion") && !claimed.has(row.el)) {
-            claimed.add(row.el);
-            claimedChanged++;
-          }
-        });
-      });
-    });
+  function writeReviewed(key, on) {
+    try { root.localStorage.setItem(key, on ? "1" : "0"); } catch (e) {}
+  }
+
+  /* The block at the top of the window: the last one that starts above
+     a line just below the sticky header. */
+  function currentBlock(blocks) {
+    var line = 120;
+    var current = 0;
+    blocks.forEach(function (b, i) { if (b.section.getBoundingClientRect().top <= line) current = i; });
+    return current;
+  }
+
+  /* Keys while the Guide is open, like GitHub's file navigation: j / k for
+     the next / previous block, x to mark the current block reviewed (and
+     move on). The outline marks the block in view. Listeners go away with
+     the view. */
+  function keyboard(doc, view, blocks) {
+    var win = doc.defaultView;
+    if (!win) return function () {};
+    function go(index) {
+      var target = blocks[Math.max(0, Math.min(blocks.length - 1, index))];
+      target.section.scrollIntoView({ block: "start", behavior: "smooth" });
+      mark(blocks.indexOf(target));
+    }
+    var marked = -1;
+    function mark(index) {
+      if (index === marked) return;
+      blocks.forEach(function (b, i) { b.item.classList.toggle("gpt-outline-current", i === index); });
+      marked = index;
+    }
+    function stop() {
+      doc.removeEventListener("keydown", onKey, true);
+      win.removeEventListener("scroll", onScroll);
+    }
+    function alive() {
+      if (view.isConnected) return true;
+      stop();
+      return false;
+    }
+    function onKey(event) {
+      if (!alive() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      var target = event.target;
+      if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+      var key = event.key;
+      if (key !== "j" && key !== "k" && key !== "x") return;
+      var current = currentBlock(blocks);
+      var top = blocks[current].section.getBoundingClientRect().top;
+      if (key === "j") go(top > 130 ? current : current + 1);
+      else if (key === "k") go(top < 110 ? current - 1 : current);
+      else {
+        var box = blocks[current].checkbox;
+        box.checked = !box.checked;
+        box.dispatchEvent(new win.Event("change", { bubbles: true }));
+        if (box.checked && current + 1 < blocks.length) go(current + 1);
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    var pending = false;
+    function onScroll() {
+      if (pending || !alive()) return;
+      pending = true;
+      (win.requestAnimationFrame || win.setTimeout)(function () { pending = false; mark(currentBlock(blocks)); });
+    }
+    doc.addEventListener("keydown", onKey, true);
+    win.addEventListener("scroll", onScroll, { passive: true });
+    return stop;
+  }
+
+  /* selection: Core.selectVersion result for "guide".
+     files: Core.parseUnifiedDiff result for the PR.
+     options: { headSha, baseSha, repoPath, prKey, filesHref, actions,
+                comments (GPTComments model: review threads, posting) } */
+  function buildGuideView(doc, selection, files, options) {
+    options = options || {};
+    var guide = selection.active.guide;
+    var plan = Core.planGuide(guide, files);
+    var view = el(doc, "div", "gpt-view gpt-guide-view");
+    view.id = "gpt-guide-panel";
+    var layoutMode = readLayout();
+    view.classList.toggle("gpt-layout-split", layoutMode === "split");
+    var cards = [];
+    var disposers = [];
+    var fileCache = {};
+    var repoPath = options.repoPath || "";
+    var origin = (root.location && root.location.origin) || "https://github.com";
+    var ctx = {
+      headSha: options.headSha,
+      baseSha: options.baseSha,
+      comments: options.comments || null,
+      filesHref: options.filesHref || null,
+      layout: function () { return layoutMode; },
+      rawUrl: function (sha, path) { return origin + repoPath + "/raw/" + sha + "/" + encodePath(path); },
+      blobUrl: function (sha, path) { return origin + repoPath + "/blob/" + sha + "/" + encodePath(path); },
+      // The file at the head commit, for expanding unchanged lines. The
+      // github.com raw URL redirects to raw.githubusercontent.com, which
+      // allows any origin without credentials.
+      loadFile: function (file) {
+        if (!options.headSha || !repoPath) return Promise.reject(new Error("unknown commit"));
+        if (!fileCache[file.path]) {
+          fileCache[file.path] = fetch(ctx.rawUrl(options.headSha, file.path), { credentials: "same-origin" })
+            .then(function (res) {
+              if (!res.ok) throw new Error("HTTP " + res.status);
+              return res.text();
+            })
+            .then(function (text) {
+              var lines = text.split("\n");
+              if (lines.length && lines[lines.length - 1] === "") lines.pop();
+              return lines.map(function (l) { return l.replace(/\r$/, ""); });
+            });
+          fileCache[file.path].catch(function () { delete fileCache[file.path]; });
+        }
+        return fileCache[file.path];
+      },
+    };
+    function card(file, indexes, cardOptions) {
+      var c = new DiffCard(doc, ctx, file, indexes, cardOptions);
+      cards.push(c);
+      return c.element;
+    }
+
+    // Toolbar, like the Files changed toolbar: what this is and progress.
+    var toolbar = el(doc, "div", "gpt-toolbar");
+    var title = el(doc, "div", "gpt-toolbar-title");
+    title.appendChild(el(doc, "strong", null, "Guide"));
+    title.appendChild(el(doc, "span", "gpt-muted",
+      plan.blocks.length + (plan.blocks.length === 1 ? " block" : " blocks") +
+      " \u00B7 by @" + (selection.active.author || "unknown")));
+    toolbar.appendChild(title);
+    var progress = el(doc, "div", "gpt-toolbar-progress");
+    if (plan.total) {
+      var pct = Math.round((plan.covered / plan.total) * 100);
+      var meter = el(doc, "span", "gpt-meter");
+      var fill = el(doc, "span", "gpt-meter-fill");
+      fill.style.width = pct + "%";
+      meter.appendChild(fill);
+      progress.appendChild(meter);
+      progress.appendChild(el(doc, "span", "gpt-muted gpt-coverage",
+        pct + "% of changed lines assigned (" + plan.covered + "/" + plan.total + ")"));
+    }
+    var reviewedCount = el(doc, "span", "gpt-muted gpt-reviewed-count");
+    progress.appendChild(reviewedCount);
+    progress.appendChild(layoutMenu(doc, layoutMode, function (mode) {
+      layoutMode = mode;
+      try { root.localStorage.setItem(LAYOUT_KEY, mode); } catch (e) {}
+      view.classList.toggle("gpt-layout-split", mode === "split");
+      cards.forEach(function (c) { c.render(); });
+    }));
+    if (options.actions) progress.appendChild(options.actions);
+    toolbar.appendChild(progress);
+    view.appendChild(toolbar);
+
     if (guide.commit && options.headSha && guide.commit !== options.headSha &&
-        !options.headSha.startsWith(guide.commit)) {
-      panel.appendChild(el(doc, "p", "gpt-banner gpt-banner-warn",
-        "This Guide was written against commit " + guide.commit.slice(0, 7) +
-        " and may be stale; the PR head has moved."));
+        options.headSha.indexOf(guide.commit) !== 0) {
+      view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
+        "This Guide was written for commit " + guide.commit.slice(0, 7) +
+        ", but the pull request is now at " + options.headSha.slice(0, 7) +
+        ". Line ranges may be out of date."));
     }
     if (selection.warning) {
-      panel.appendChild(el(doc, "p", "gpt-banner gpt-banner-warn",
+      view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
         "A newer Guide by @" + (selection.warning.author || "unknown") +
-        " could not be parsed, so the last valid version is shown."));
+        " could not be read (" + ((selection.warning.guide.errors || [])[0] || "invalid") +
+        "), so the last valid version is shown."));
     }
-    if (totalChanged) {
-      panel.appendChild(el(doc, "p", "gpt-coverage",
-        Math.round((claimedChanged / totalChanged) * 100) + "% of changed lines are assigned to a block."));
+
+    var layout = el(doc, "div", "gpt-guide-layout");
+    var outline = el(doc, "nav", "gpt-outline");
+    outline.setAttribute("aria-label", "Guide outline");
+    var main = el(doc, "div", "gpt-guide-main");
+    layout.appendChild(outline);
+    layout.appendChild(main);
+    view.appendChild(layout);
+
+    var checkboxes = [];
+    var blockNav = []; // { section, item, checkbox } per block, for the keys
+    function updateCount() {
+      var done = checkboxes.filter(function (c) { return c.checked; }).length;
+      reviewedCount.textContent = done + " / " + checkboxes.length + " reviewed";
+    }
+
+    function outlineItem(label, target, extraClass) {
+      var item = el(doc, "a", "gpt-outline-item" + (extraClass ? " " + extraClass : ""));
+      item.href = "#" + target;
+      item.appendChild(el(doc, "span", "gpt-outline-check"));
+      item.appendChild(el(doc, "span", "gpt-outline-label", label));
+      item.addEventListener("click", function (event) {
+        event.preventDefault();
+        var section = doc.getElementById(target);
+        if (section) section.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+      outline.appendChild(item);
+      return item;
     }
 
     var lastChapter = null;
-    guide.blocks.forEach(function (block) {
+    plan.blocks.forEach(function (entry, index) {
+      var block = entry.block;
       if (block.chapter && block.chapter !== lastChapter) {
-        panel.appendChild(el(doc, "h3", "gpt-chapter", block.chapter));
+        main.appendChild(el(doc, "h3", "gpt-chapter", block.chapter));
+        outline.appendChild(el(doc, "div", "gpt-outline-chapter", block.chapter));
         lastChapter = block.chapter;
       }
+      var id = "gpt-block-" + (index + 1) + "-" + slug(block.title);
       var section = el(doc, "section", "gpt-block");
-      var titleRow = el(doc, "div", "gpt-block-title");
-      titleRow.appendChild(el(doc, "h4", null, block.title));
-      var label = el(doc, "label", "gpt-reviewed");
+      section.id = id;
+      var note = el(doc, "div", "gpt-block-note");
+      var noteInner = el(doc, "div", "gpt-block-note-inner");
+      noteInner.appendChild(el(doc, "h4", "gpt-block-title", block.title));
+      (block.description || "").split(/\n\n+/).forEach(function (para) {
+        if (para) noteInner.appendChild(el(doc, "p", "gpt-block-desc", para));
+      });
+      var toggle = el(doc, "label", "gpt-viewed");
       var checkbox = doc.createElement("input");
       checkbox.type = "checkbox";
       var key = reviewedKey(options.prKey, options.headSha, block.title);
-      try { checkbox.checked = localStorage.getItem(key) === "1"; } catch (e) {}
-      checkbox.addEventListener("change", function () {
-        try { localStorage.setItem(key, checkbox.checked ? "1" : "0"); } catch (e) {}
-      });
-      label.appendChild(checkbox);
-      label.appendChild(el(doc, "span", null, "Reviewed"));
-      titleRow.appendChild(label);
-      section.appendChild(titleRow);
-      (block.description || "").split(/\n\n+/).forEach(function (para) {
-        if (para) section.appendChild(el(doc, "p", "gpt-desc", para));
-      });
-      block.refs.forEach(function (ref) {
-        if (!ref._file) {
-          section.appendChild(el(doc, "p", "gpt-empty", "Referenced file not in this diff: " + ref.file));
+      checkbox.checked = readReviewed(key);
+      toggle.appendChild(checkbox);
+      toggle.appendChild(el(doc, "span", null, "Reviewed"));
+      noteInner.appendChild(toggle);
+      note.appendChild(noteInner);
+      section.appendChild(note);
+
+      var diffs = el(doc, "div", "gpt-block-diffs");
+      mergeRefs(entry.refs).forEach(function (resolved) {
+        if (!resolved.file) {
+          diffs.appendChild(el(doc, "div", "gpt-flash",
+            "\u201C" + resolved.ref.file + "\u201D is not part of this pull request\u2019s diff."));
           return;
         }
-        var rows = rowsForRange(ref._file, ref.start, ref.end);
-        section.appendChild(excerpt(doc, ref._file, rows, "Lines " + ref.start + "\u2013" + ref.end));
+        diffs.appendChild(card(resolved.file, resolved.indexes, {
+          label: resolved.label,
+          filesHref: options.filesHref,
+        }));
       });
-      panel.appendChild(section);
+      section.appendChild(diffs);
+      main.appendChild(section);
+
+      var item = outlineItem(block.title, id);
+      function sync() {
+        section.classList.toggle("gpt-is-reviewed", checkbox.checked);
+        item.classList.toggle("gpt-is-reviewed", checkbox.checked);
+        updateCount();
+      }
+      checkbox.addEventListener("change", function () {
+        writeReviewed(key, checkbox.checked);
+        sync();
+      });
+      checkboxes.push(checkbox);
+      blockNav.push({ section: section, item: item, checkbox: checkbox });
+      sync();
     });
 
-    var remaining = [];
-    files.forEach(function (file) {
-      var rows = file.changedRows.filter(function (row) { return !claimed.has(row.el); });
-      if (rows.length) remaining.push({ file: file, rows: rows });
-    });
-    if (remaining.length) {
-      var section = el(doc, "section", "gpt-block gpt-remaining");
-      section.appendChild(el(doc, "h4", null, "Remaining changes"));
-      section.appendChild(el(doc, "p", "gpt-desc",
-        "Changed lines that no Guide block claims. They still need review."));
-      remaining.forEach(function (item) {
-        section.appendChild(excerpt(doc, item.file, item.rows, "Unassigned"));
+    if (plan.remaining.length) {
+      var count = plan.total - plan.covered;
+      main.appendChild(el(doc, "h3", "gpt-chapter", "Remaining changes"));
+      var rest = el(doc, "section", "gpt-block gpt-remaining");
+      rest.id = "gpt-remaining";
+      var restNote = el(doc, "div", "gpt-block-note");
+      var restInner = el(doc, "div", "gpt-block-note-inner");
+      restInner.appendChild(el(doc, "h4", "gpt-block-title", "Not covered by the Guide"));
+      restInner.appendChild(el(doc, "p", "gpt-block-desc",
+        count + " changed " + (count === 1 ? "line is" : "lines are") +
+        " not assigned to any block. Review them like a normal diff."));
+      restNote.appendChild(restInner);
+      rest.appendChild(restNote);
+      var restDiffs = el(doc, "div", "gpt-block-diffs");
+      plan.remaining.forEach(function (item) {
+        restDiffs.appendChild(card(item.file, item.indexes, {
+          label: "Unassigned", context: 3, filesHref: options.filesHref,
+        }));
       });
-      panel.appendChild(section);
+      rest.appendChild(restDiffs);
+      main.appendChild(rest);
+      outline.appendChild(el(doc, "div", "gpt-outline-chapter", "Remaining"));
+      outlineItem(count + " unassigned " + (count === 1 ? "line" : "lines"), "gpt-remaining", "gpt-outline-remaining");
     }
-    return panel;
+    updateCount();
+    if (blockNav.length) {
+      outline.appendChild(el(doc, "p", "gpt-outline-keys", "j / k next / previous block \u00b7 x reviewed"));
+      disposers.push(keyboard(doc, view, blockNav));
+    }
+    // Review threads arrive after the view: show them when they do (only
+    // the cards of the files that changed).
+    if (ctx.comments) {
+      disposers.push(ctx.comments.onChange(function (model, paths) {
+        cards.forEach(function (c) { if (!paths || paths.indexOf(c.file.path) !== -1) c.render(); });
+      }));
+      ctx.comments.load();
+    }
+    if (options.actions && options.actions.gptDispose) disposers.push(options.actions.gptDispose);
+    // Called when the view goes away: listeners, ports.
+    view.gptDispose = function () {
+      disposers.splice(0).forEach(function (dispose) { dispose(); });
+    };
+    return view;
   }
 
-  root.GPTGuide = { buildGuidePanel: buildGuidePanel, rowsForRange: rowsForRange };
+  /* Placeholder shown while the diff loads, or when loading fails. */
+  function buildGuideMessage(doc, message, retry) {
+    var view = el(doc, "div", "gpt-view gpt-guide-view");
+    view.id = "gpt-guide-panel";
+    var box = el(doc, "div", "gpt-blankslate");
+    box.appendChild(el(doc, "p", null, message));
+    if (retry) {
+      var button = el(doc, "button", "gpt-button", "Try again");
+      button.type = "button";
+      button.addEventListener("click", retry);
+      box.appendChild(button);
+    }
+    view.appendChild(box);
+    return view;
+  }
+
+  root.GPTGuide = { buildGuideView: buildGuideView, buildGuideMessage: buildGuideMessage, mergeRefs: mergeRefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGuide;
 })(typeof window !== "undefined" ? window : globalThis);

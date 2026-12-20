@@ -1,0 +1,12 @@
+{
+ "pullRequest": {
+  "number": 9,
+  "author": {
+   "login": "hadde-bauer",
+   "authorAssociation": "OWNER"
+  },
+  "baseBranch": "main",
+  "baseSha": "f9da306c4d72d55e78edecc2780971caf1c1a213",
+  "headSha": "36a68291b30551e91db6e5117c2070f6bdccffe5"
+ }
+}

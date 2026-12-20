@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "lint": "node --check extension/src/core.js && node --check extension/src/github.js && node --check extension/src/guide.js && node --check extension/src/assets.js && node --check extension/src/main.js && node -e \"JSON.parse(require('fs').readFileSync('extension/manifest.json'))\""
+    "lint": "for f in extension/src/*.js extension/viewer/*.js native/*.js tools/*.js test/*.js; do node --check \"$f\" || exit 1; done && sh -n native/install.sh && sh -n tools/package.sh && node -e \"for (const f of ['extension/manifest.json', 'extension/config/agents.json']) JSON.parse(require('fs').readFileSync(f))\"",
+    "e2e": "node tools/e2e.js"
   },
   "repository": {
     "type": "git",
@@ -23,6 +24,7 @@
   },
   "homepage": "https://github.com/hadde-bauer/guided-pr-tabs#readme",
   "devDependencies": {
-    "jsdom": "^31.3.0"
+    "jsdom": "^31.3.0",
+    "puppeteer-core": "^26.3.0"
   }
 }

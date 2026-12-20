@@ -1,0 +1,6 @@
+{
+ "bodyHtml": "<p dir=\"auto\">Test PR: the comment below uses only Markdown — no Plugin metadata blocks. Both tabs should still appear, with line ranges read from the link text.</p>",
+ "editInformation": {
+  "lastEditedAt": null
+ }
+}

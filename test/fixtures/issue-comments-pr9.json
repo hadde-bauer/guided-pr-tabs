@@ -1,0 +1,98 @@
+[
+ {
+  "id": "7876638099",
+  "relayId": "IC_kwDOWaGR_c8AAAAB1Xv1kw",
+  "authorAssociation": "OWNER",
+  "authorAvatarUrl": "https://avatars.githubusercontent.com/u/17623859?v=4",
+  "authorLogin": "hadde-bauer",
+  "authorSlug": null,
+  "userType": "human",
+  "body": "## Guide\n\n#### Confirm button colour\n\nThe confirm button changes colour. This Guide has no metadata block\nat all: the extension must work from headings, prose, and the linked\nline range alone.\n\nChanges:\n\n- [checkout.css · lines 20–30](https://github.com/hadde-bauer/guided-pr-tabs/pull/9/files)\n\n---\n\n## Assets\n\n![Checkout after](https://raw.githubusercontent.com/hadde-bauer/guided-pr-tabs/main/sample/assets/checkout-after.png)\n\nMarkdown-only Assets post: no metadata block, just the embedded image\nand this link — [Test notes](https://raw.githubusercontent.com/hadde-bauer/guided-pr-tabs/main/sample/assets/release-notes.md).\n",
+  "bodyHtml": "<h2 dir=\"auto\">Guide</h2>\n<h4 dir=\"auto\">Confirm button colour</h4>\n<p dir=\"auto\">The confirm button changes colour. This Guide has no metadata block<br>\nat all: the extension must work from headings, prose, and the linked<br>\nline range alone.</p>\n<p dir=\"auto\">Changes:</p>\n<ul dir=\"auto\">\n<li><a href=\"https://github.com/hadde-bauer/guided-pr-tabs/pull/9/files\">checkout.css · lines 20–30</a></li>\n</ul>\n<hr>\n<h2 dir=\"auto\">Assets</h2>\n<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://raw.githubusercontent.com/hadde-bauer/guided-pr-tabs/main/sample/assets/checkout-after.png\"><img src=\"https://raw.githubusercontent.com/hadde-bauer/guided-pr-tabs/main/sample/assets/checkout-after.png\" alt=\"Checkout after\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\">Markdown-only Assets post: no metadata block, just the embedded image<br>\nand this link — <a href=\"https://raw.githubusercontent.com/hadde-bauer/guided-pr-tabs/main/sample/assets/release-notes.md\" rel=\"nofollow\">Test notes</a>.</p>",
+  "createdAt": "2026-12-20T00:25:50+01:00",
+  "isHidden": false,
+  "minimizedReason": null,
+  "reactionGroups": [
+   {
+    "reaction": {
+     "content": "THUMBS_UP",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "THUMBS_DOWN",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "LAUGH",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "HOORAY",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "CONFUSED",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "HEART",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "ROCKET",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   },
+   {
+    "reaction": {
+     "content": "EYES",
+     "viewerHasReacted": false
+    },
+    "reactors": [],
+    "totalCount": 0
+   }
+  ],
+  "repository": {
+   "id": "1503760893",
+   "isPrivate": false,
+   "name": "guided-pr-tabs",
+   "owner": {
+    "id": "17623859",
+    "login": "hadde-bauer",
+    "url": "/hadde-bauer"
+   }
+  },
+  "url": "https://github.com/hadde-bauer/guided-pr-tabs/pull/9#issuecomment-7876638099",
+  "viewerCanBlockFromOrg": false,
+  "viewerCanBlockPersonally": false,
+  "viewerCanReact": true,
+  "viewerCanUnblockFromOrg": false,
+  "viewerCanUnblockPersonally": false
+ }
+]
