@@ -68,7 +68,7 @@ feature by feature.
 | --- | --- | --- |
 | `pr-review-guide`: write and post a Guide (`scripts/guide.js` numbers the diff, finishes and checks) | ✅ | ✅ |
 | `pr-review-asset`: add, replace or remove Assets | ✅ | ✅ |
-| Hooks that block posting a broken Guide or Assets | ✅ | ✅ |
+| Checked posting (`guide.js post`, `assets.js post`); hooks block other writes | ✅ | ✅ |
 
 ### Browsers and testing
 
@@ -315,21 +315,29 @@ Two agent skills in `.agents/skills/` maintain PR content:
   full set; `scripts/assets.js check` checks a post, and on GitLab
   `scripts/assets.js upload` uploads a file to the project.
 
+Each skill posts through its script: `guide.js post <file>` and
+`assets.js post <file>` run the check (a finished, complete Guide for the
+PR's current head; Assets that pass `assets.js check`) and post the file
+as a new comment only if it passes, printing its URL. `guide.js previous`
+and `assets.js previous` print the newest post the extension would show.
+
 Both work on GitHub (`gh`) and GitLab (`glab`). The platform is GitLab
 when the origin remote's host has `gitlab` in its name or `glab` is signed
 in to it, GitHub otherwise (github.com, GitHub Enterprise, SSH host
 aliases); `guide.js platform` and `assets.js platform` print it, and
 `--platform github|gitlab` overrides it. On GitLab the Guide links Changes
-(`/diffs?file_path=…#line_…`), `guide.js previous` reads the newest
-trusted Guide, posts go up as new MR notes (`glab api -X POST
-"projects/:id/merge_requests/<n>/notes" -F body=@<file>`) and Assets use
+(`/diffs?file_path=…#line_…`), posts go up as new MR notes and Assets use
 GitLab's own `/uploads/…` URLs.
 
-Each skill has a hook (Claude Code, `PreToolUse` on Bash) that runs its
-check on any `gh` or `glab` command posting a Guide or Assets (`gh pr
-comment`, `gh api …/comments`, `glab mr note`, `glab api …/notes`,
-`…/discussions` and `…/draft_notes`) and blocks the post if the check
-fails. On GitLab a note whose text the hook cannot read (stdin, an editor,
-`body=@-`) is blocked too: post it from a file with `-F body=@<file>`. Claude Code finds the skills through the
-`.claude/skills/` symlinks; other agents read `.agents/skills/` directly
-and run the checks as the skills' steps say.
+Each skill has a hook (Claude Code, `PreToolUse` on Bash, declared in
+the skill's frontmatter, so it is active only while the skill runs) that
+blocks every `gh` or `glab` command writing a PR or MR comment, note,
+review or description: `gh pr|issue comment|edit|create|review`, `glab mr
+note|update|create` (not `glab mr note list`), and `gh api`/`glab api`
+writes to comments, notes, discussions, draft notes, pulls, issues or
+merge requests. It does not read what the command posts; it points the
+agent to the script's `post`, whose own `gh`/`glab` calls run inside node
+and so pass. Reads (`gh pr view`, `glab mr view`, GETs) and `assets.js
+upload` pass. Claude Code finds the skills through the `.claude/skills/`
+symlinks; other agents read `.agents/skills/` directly and post with the
+scripts as the skills' steps say.

@@ -15,7 +15,8 @@ Posts a complete Review Guide as a new comment on the current branch's
 pull request (on GitLab: merge request). The Guide follows
 [Format](#format) below; `scripts/guide.js` numbers the diff, and
 finishes a draft: exact Files changed anchors, checked ranges, the
-coverage check, and the commit line.
+coverage check, and the commit line; it also reads the earlier Guide and
+posts the new one, checked, the same way on both platforms.
 
 In the commands, `<skill-dir>` is this skill's directory and `<work>` a
 scratch directory outside the repository (create one with `mktemp -d`).
@@ -27,8 +28,15 @@ platform` prints `github` or `gitlab`. It is GitLab when the origin
 remote's host has `gitlab` in its name or `glab` is signed in to it, and
 GitHub otherwise (github.com, GitHub Enterprise, SSH host aliases); pass
 `--platform github|gitlab` to the scripts if that is wrong. Where a step
-has two commands, run the one for that platform. On GitLab, `<n>` is the
-merge request's number (`iid`).
+has two commands, run the one for that platform.
+
+**Posting.** Post only with `guide.js post` (step 6): it checks the
+Guide and posts it only if it passes. In Claude Code, this skill's hook
+blocks every other `gh` or `glab` command that writes a PR or MR
+comment, note, review or description while the skill runs (`gh pr
+comment`, `gh pr edit`, `gh pr review`, `glab mr note`, `glab mr update`,
+`gh api`/`glab api` writes to comments, notes, discussions, pulls or
+merge requests, …), whatever it posts; reads pass.
 
 ## Flow
 
@@ -45,8 +53,8 @@ merge request's number (`iid`).
       │  ▲                                  │
       │  └──────────────────────────────────┘
       │ OK
- post <work>/guide.md as a new comment
-      │
+ post <work>/guide.md ── NOT POSTED ──▶ fix the draft, finish again
+      │ checked, posted as a new comment
  report the URL and the blocks
 ```
 
@@ -67,8 +75,8 @@ Copy this checklist and tick it off:
 **1. Find the PR.** Stop and report if there is none.
 
 ```sh
-gh pr view --json number,url,headRefOid,baseRefName              # GitHub
-glab mr view -F json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.iid, m.web_url, m.sha, m.target_branch)'   # GitLab
+gh pr view --json number,url,headRefOid,baseRefName    # GitHub
+glab mr view                                           # GitLab
 ```
 
 **2. Number the diff.** Read all of it; stop and report if the PR has no
@@ -81,25 +89,11 @@ node <skill-dir>/scripts/guide.js diff --out <work>/diff.txt
 **3. Read the newest earlier Guide.** The extension shows only the newest
 Guide by the PR author or a repository owner, member or collaborator
 (GitLab: the MR author or a member with Developer access or more), and
-it replaces earlier ones as a whole.
-
-GitLab:
+it replaces earlier ones as a whole. This prints that one, or
+`No earlier Guide.`:
 
 ```sh
 node <skill-dir>/scripts/guide.js previous
-```
-
-GitHub:
-
-```sh
-gh pr view --json author,body,comments --jq '
-  .author.login as $a
-  | ([{author: $a, at: "description", association: "AUTHOR", body: .body}]
-     + [.comments[] | {author: .author.login, at: .createdAt, association: .authorAssociation, body}])
-  | map(select((.body | test("(^|\n)## Guide[ \t]*(\r?\n|$)"))
-               and (.author == $a or (.association | test("OWNER|MEMBER|COLLABORATOR")))))
-  | last
-  | if . == null then "No earlier Guide." else "Newest Guide: \(.author), \(.at)\n\n\(.body)" end'
 ```
 
 **4. Write the draft** to `<work>/draft.md` in the [Format](#format). The
@@ -119,22 +113,17 @@ node <skill-dir>/scripts/guide.js finish <work>/draft.md --out <work>/guide.md
 last changed line, changed lines in no block, lines in more than one
 block. Fix the draft and run it again. Only continue when it prints `OK`.
 
-**6. Post** as a new comment. Do not edit earlier Guide comments; the
-new one supersedes them. The command prints the comment URL. In Claude
-Code, this skill's hook runs `guide.js check` on the file first and
-blocks the post if it is not a finished, complete Guide for the PR's
-current head; fix what it lists, finish again, and post again. Elsewhere,
-run the check yourself:
-`node <skill-dir>/scripts/guide.js check <work>/guide.md`.
+**6. Post** as a new comment, the same on GitHub and GitLab. `post`
+first checks that the file is a finished, complete Guide for the PR's
+current head (as `guide.js check` does), and posts it only then; it
+prints the comment URL.
 
 ```sh
-gh pr comment --body-file <work>/guide.md                                              # GitHub
-glab api -X POST "projects/:id/merge_requests/<n>/notes" -F body=@<work>/guide.md       # GitLab
+node <skill-dir>/scripts/guide.js post <work>/guide.md
 ```
 
-On GitLab the comment URL is the MR's URL with `#note_<id>`, the `id` the
-command prints. Post a Guide only as a new note like this, never with
-`--file`/`--reply` (line notes) or by editing a note.
+`NOT POSTED` lists what to fix: fix the draft, finish again, and post
+again. Do not edit earlier Guide comments; the new one supersedes them.
 
 **7. Report** the comment URL and the chapters and blocks with their
 files.
