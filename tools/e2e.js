@@ -227,7 +227,7 @@ function suite(L) {
     // fixture posts have placeholders.)
     { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#gpt-guide"),
       check: (s) => s.view === "gpt-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
-        /\(\d+\/432\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 },
+        /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 },
     { name: "PR 12: Split layout", do: [["click", ".gpt-menu-wrap > button"], ["button", "Split"]],
       check: (s) => s.split && s.splitRows > 0 },
     { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpt-guide-panel" && s.split && s.splitRows > 0 },
@@ -270,7 +270,7 @@ function suite(L) {
     // (Fixture PRs are found by number: their titles change.)
     { name: "soft navigation → PR 12 uses its own data", do: [["click", 'a[href$="/pull/12"]'], ["wait", 2500], ["click", '[data-gpt="guide"]']],
       check: (s) => /\/pull\/12$/.test(s.path) && s.view === "gpt-guide-panel" && s.flashes.length === 0 && s.diffSource === "compare" &&
-        s.blocks === 21 && s.counts.join() === "21,12" && /\(\d+\/432\)/.test(s.coverage || "") },
+        s.blocks === 21 && s.counts.join() === "21,12" && /\(\d+\/383\)/.test(s.coverage || "") },
     { name: "soft navigation PR 12 → PR 10 (no posts): empty tabs, PR 10's own", go: u(12), do: [["wait", 2000], ["link", "Pull requests"], ["wait", 2500], ["link", "Closed"], ["wait", 2500], ["click", 'a[href$="/pull/10"]']],
       check: (s) => /\/pull\/10$/.test(s.path) && ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
   ];
