@@ -1,19 +1,51 @@
 #!/usr/bin/env node
-/* Review Assets check: is a post ready to go up? Node 18+, no
-   dependencies.
+/* Review Assets tools. Node 18+, no dependencies.
 
-     node assets.js check <assets.md>
+     node assets.js check  <assets.md> [--platform github|gitlab]
+     node assets.js upload <file>        (GitLab: upload to the project)
 
-   Prints the problems and exits 1, or prints OK and exits 0. Assets hosted
-   outside GitHub are allowed but noted: the Assets tab loads them only
-   after a reviewer clicks. */
+   check prints the problems and exits 1, or prints OK and exits 0. Assets
+   hosted outside GitHub (GitLab: outside the project's GitLab) are allowed
+   but noted: the Assets tab loads them only after a reviewer clicks.
+   upload sends a file to the merge request's project with glab and
+   prints the URL to use (/uploads/<hash>/<name>). The platform comes from
+   --platform, else from the origin remote's host (github.com: GitHub,
+   any other host: GitLab). */
 "use strict";
 const fs = require("fs");
+const { execFileSync } = require("child_process");
 
 // Types by file extension, as the Guided PR Tabs extension reads them.
 const KNOWN = /\.(png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|html?|md|markdown|pdf|txt|log|json|zip)([?#]|$)/i;
 const UPLOAD = /^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/;
 const GITHUB_HOST = /^https:\/\/(github\.com|[\w.-]+\.githubusercontent\.com)\//;
+// GitLab writes uploads relative to the project: /uploads/<hash>/<name>.
+const GITLAB_UPLOAD = /^\/uploads\/[0-9a-f]{8,}\/[^/\s]+$/;
+
+function originUrl() {
+  try {
+    return execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch (e) { return ""; }
+}
+
+/* The origin remote's web origin: https://host (http as the remote says,
+   for a local instance), or null. */
+function originBase(url) {
+  url = url === undefined ? originUrl() : url;
+  const web = /^(https?):\/\/(?:[^@/]+@)?([^/]+)/i.exec(url);
+  if (web) return web[1].toLowerCase() + "://" + web[2].toLowerCase();
+  const ssh = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i.exec(url) || /^(?:[^@/]+@)?([^/:]+):/.exec(url);
+  return ssh ? "https://" + ssh[1].toLowerCase() : null;
+}
+
+function platformOf(args) {
+  if (args.platform) {
+    if (!/^(github|gitlab)$/.test(args.platform)) throw new Error("--platform is github or gitlab");
+    return args.platform;
+  }
+  const base = originBase();
+  return !base || /^https?:\/\/github\.com$/.test(base) ? "github" : "gitlab";
+}
 
 /* Paragraphs outside code fences: { heading level, text } or { text }. */
 function paragraphs(markdown) {
@@ -44,7 +76,12 @@ function assetOf(text) {
   return null;
 }
 
-function checkAssets(markdown) {
+/* options: { platform: "gitlab", origin: "https://gitlab.example.com" }
+   for a merge request; GitHub without. */
+function checkAssets(markdown, options) {
+  const gitlab = !!options && options.platform === "gitlab";
+  const origin = (gitlab && options.origin) || null;
+  const own = (src) => (gitlab ? GITLAB_UPLOAD.test(src) || (!!origin && src.startsWith(origin + "/")) : GITHUB_HOST.test(src));
   const problems = [];
   const notes = [];
   if (/^ {0,3}<details\b/im.test(markdown) || /<(semantic-analysis|assets)\b/i.test(markdown)) {
@@ -75,25 +112,57 @@ function checkAssets(markdown) {
     count++;
     waiting = name;
     if (!group) problems.push(name + " is not under a \"###\" group");
-    if (!/^https:\/\//.test(asset.src)) { problems.push(name + ": " + asset.src + " is not a hosted https URL (no local paths)"); continue; }
+    if (!/^https:\/\//.test(asset.src) && !(gitlab && own(asset.src))) {
+      problems.push(name + ": " + asset.src + (gitlab ? " is not a GitLab upload (/uploads/…) or a hosted https URL (no local paths)" : " is not a hosted https URL (no local paths)"));
+      continue;
+    }
     if (seen.has(asset.src)) problems.push(name + ": " + asset.src + " appears twice");
     seen.add(asset.src);
     const typed = KNOWN.test(asset.src) || asset.kind === "image" || (asset.kind === "url" && UPLOAD.test(asset.src));
     if (!typed) problems.push(name + ": " + asset.src + " has no known file type, so it would be an ordinary link (see the extension table)");
-    if (!GITHUB_HOST.test(asset.src)) notes.push(name + " is hosted outside GitHub: reviewers load it with a click (tell the user)");
+    if (!own(asset.src)) notes.push(name + " is hosted outside " + (gitlab ? "this GitLab" : "GitHub") + ": reviewers load it with a click (tell the user)");
   }
   if (waiting) problems.push(waiting + " has no caption under it");
   if (!count) problems.push("no assets under \"## Assets\"");
   return { problems, notes, count };
 }
 
+function parseArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i].startsWith("--")) args[argv[i].slice(2)] = argv[++i];
+    else args._.push(argv[i]);
+  }
+  return args;
+}
+
+/* Uploads a file to the current repository's GitLab project. */
+function upload(file) {
+  if (!fs.existsSync(file)) throw new Error("no such file: " + file);
+  let out;
+  try {
+    out = execFileSync("glab", ["api", "-X", "POST", "projects/:id/uploads", "--form", "file=@" + file],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, { NO_COLOR: "1" }) });
+  } catch (e) {
+    throw new Error("glab upload failed: " + (e.code === "ENOENT" ? "the glab CLI is not installed" : String(e.stderr || e.message).trim()));
+  }
+  return JSON.parse(out).url;
+}
+
 function main(argv) {
-  const [command, file] = argv;
+  const args = parseArgs(argv);
+  const [command, file] = args._;
+  if (command === "upload" && file) {
+    if (platformOf(args) !== "gitlab") throw new Error("upload is for GitLab; on GitHub ask the user to upload (see SKILL.md)");
+    process.stdout.write(upload(file) + "\n");
+    return 0;
+  }
   if (command !== "check" || !file) {
-    console.error("usage: assets.js check <assets.md>");
+    console.error("usage: assets.js check <assets.md> [--platform github|gitlab]\n       assets.js upload <file>   (GitLab)");
     return 2;
   }
-  const { problems, notes, count } = checkAssets(fs.readFileSync(file, "utf8"));
+  const options = platformOf(args) === "gitlab" ? { platform: "gitlab", origin: originBase() } : {};
+  const { problems, notes, count } = checkAssets(fs.readFileSync(file, "utf8"), options);
   for (const note of notes) console.error("NOTE: " + note);
   if (problems.length) {
     console.error("NOT READY TO POST: " + file + "\n- " + problems.join("\n- "));
@@ -103,7 +172,7 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { checkAssets };
+module.exports = { checkAssets, originBase };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error("ERROR: " + e.message); process.exitCode = 1; }

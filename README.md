@@ -64,9 +64,9 @@ feature by feature.
 
 | Feature | GitHub | GitLab |
 | --- | --- | --- |
-| `pr-review-guide`: write and post a Guide (`scripts/guide.js` numbers the diff, finishes and checks) | ✅ | ⬜ |
-| `pr-review-asset`: add, replace or remove Assets | ✅ | ⬜ |
-| Hooks that block posting a broken Guide or Assets | ✅ | ⬜ |
+| `pr-review-guide`: write and post a Guide (`scripts/guide.js` numbers the diff, finishes and checks) | ✅ | ✅ |
+| `pr-review-asset`: add, replace or remove Assets | ✅ | ✅ |
+| Hooks that block posting a broken Guide or Assets | ✅ | ✅ |
 
 ### Browsers and testing
 
@@ -292,8 +292,8 @@ Content scripts load in manifest order; each module is a global
   `main.js` (wiring: picks the platform, loops over the tabs; knows
   neither).
 - `native/guided-pr-agent.js` runs the agents; `native/platforms/github.js`
-  does everything with `gh` (read the PR, clone, post, review comments).
-  A `glab` module beside it will serve GitLab.
+  does everything with `gh` (read the PR, clone, post, review comments),
+  `native/platforms/gitlab.js` the same with `glab`.
 
 Two agent skills in `.agents/skills/` maintain PR content:
 
@@ -305,10 +305,20 @@ Two agent skills in `.agents/skills/` maintain PR content:
   extension uses both: the helper puts the Format section into its
   prompt and finishes the agent's answer with the same code.
 - `pr-review-asset` adds, replaces or removes Assets by reposting the
-  full set; `scripts/assets.js check` checks a post.
+  full set; `scripts/assets.js check` checks a post, and on GitLab
+  `scripts/assets.js upload` uploads a file to the project.
+
+Both work on GitHub (`gh`) and GitLab (`glab`): the origin remote's host
+picks the platform (`github.com` is GitHub, any other host GitLab), or
+`--platform github|gitlab`. On GitLab the Guide links Changes
+(`/diffs?file_path=…#line_…`), `guide.js previous` reads the newest
+trusted Guide, posts go up as new MR notes (`glab api -X POST
+"projects/:id/merge_requests/<n>/notes" -F body=@<file>`) and Assets use
+GitLab's own `/uploads/…` URLs.
 
 Each skill has a hook (Claude Code, `PreToolUse` on Bash) that runs its
-check on any `gh` command posting a Guide or Assets and blocks the post if
-the check fails. Claude Code finds the skills through the
+check on any `gh` or `glab` command posting a Guide or Assets (`gh pr
+comment`, `gh api …/comments`, `glab mr note`, `glab api …/notes`) and
+blocks the post if the check fails. Claude Code finds the skills through the
 `.claude/skills/` symlinks; other agents read `.agents/skills/` directly
 and run the checks as the skills' steps say.
