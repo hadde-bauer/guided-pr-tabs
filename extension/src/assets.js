@@ -281,7 +281,7 @@
     empty: function () {
       return {
         title: "No Review Assets yet",
-        text: "Review Assets collect the screenshots, recordings, reports and other files that help review this pull request, " +
+        text: "Review Assets collect the screenshots, recordings, reports and other files that help review this " + root.GPTExt.term("pr") + ", " +
           "in a gallery with a viewer for each file type.",
         hint: "Post a comment that starts with \u201C## Assets\u201D and add images, videos or links to files below it, " +
           "each with a short caption underneath.",

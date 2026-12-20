@@ -186,7 +186,7 @@
     var note = el(doc, "div", "gpt-comment-note");
     note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your " +
       (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or "));
-    var link = el(doc, "a", null, "comment in Files changed");
+    var link = el(doc, "a", null, "comment in " + root.GPTExt.term("files"));
     link.href = ctx.fileLink(file, target.side, target.line) || "#";
     note.appendChild(link);
     note.appendChild(doc.createTextNode("."));
@@ -235,7 +235,7 @@
       lines.filter(function (l) { return l.kind === "deletion"; }).length));
     if (options.label) header.appendChild(el(doc, "span", "gpt-range", options.label));
     if (this.ctx.filesHref) {
-      var link = el(doc, "a", "gpt-file-link", "View in Files changed");
+      var link = el(doc, "a", "gpt-file-link", "View in " + root.GPTExt.term("files"));
       var first = lines.filter(function (l) { return l.newLine != null; })[0];
       link.href = this.ctx.fileLink(file, "RIGHT", first ? first.newLine : null);
       header.appendChild(link);
@@ -507,7 +507,7 @@
     if (comments.helper === false) {
       // Without the helper there is no way to post from here.
       if (thread.root.url) {
-        var link = el(doc, "a", "gpt-button gpt-button-sm", "Reply on GitHub");
+        var link = el(doc, "a", "gpt-button gpt-button-sm", "Reply on " + root.GPTExt.term("site"));
         link.href = thread.root.url;
         link.target = "_blank";
         link.rel = "noopener";
@@ -553,7 +553,7 @@
     }
     wrap.appendChild(commentForm(doc, this.form, { placeholder: "Leave a comment", submit: "Comment", busy: "Posting comment\u2026" },
       function (body) {
-        if (!comments.headSha) return Promise.reject(new Error("The pull request\u2019s head commit is unknown; reload the page."));
+        if (!comments.headSha) return Promise.reject(new Error("The " + root.GPTExt.term("pr") + "\u2019s head commit is unknown; reload the page."));
         return comments.post({ path: target.path, side: target.side, line: target.line, body: body });
       }, close, function () { self.render(); }));
     return wrap;
@@ -855,7 +855,7 @@
         options.headSha.indexOf(guide.commit) !== 0) {
       view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
         "This Guide was written for commit " + guide.commit.slice(0, 7) +
-        ", but the pull request is now at " + options.headSha.slice(0, 7) +
+        ", but the " + root.GPTExt.term("pr") + " is now at " + options.headSha.slice(0, 7) +
         ". Line ranges may be out of date."));
     }
     if (selection.warning) {
@@ -926,7 +926,7 @@
       mergeRefs(entry.refs).forEach(function (resolved) {
         if (!resolved.file) {
           diffs.appendChild(el(doc, "div", "gpt-flash",
-            "\u201C" + resolved.ref.file + "\u201D is not part of this pull request\u2019s diff."));
+            "\u201C" + resolved.ref.file + "\u201D is not part of this " + root.GPTExt.term("pr") + "\u2019s diff."));
           return;
         }
         diffs.appendChild(card(resolved.file, resolved.indexes, { label: resolved.label }));
@@ -1052,9 +1052,9 @@
       ctx.replace(view);
     }).catch(function (error) {
       if (!ctx.isActive()) return;
-      ctx.replace(root.GPTTabs.message(doc, "guide", "Could not load this pull request\u2019s diff (" + error.message + ").", ctx.reopen));
+      ctx.replace(root.GPTTabs.message(doc, "guide", "Could not load this " + root.GPTExt.term("pr") + "\u2019s diff (" + error.message + ").", ctx.reopen));
     });
-    return root.GPTTabs.message(doc, "guide", "Loading the pull request diff\u2026");
+    return root.GPTTabs.message(doc, "guide", "Loading the " + root.GPTExt.term("pr") + " diff\u2026");
   }
 
   root.GPTTabs.register({
@@ -1068,10 +1068,10 @@
     empty: function (ctx) {
       return {
         title: "No Review Guide yet",
-        text: "A Review Guide walks through this pull request\u2019s changes in meaningful blocks, each explained and shown " +
+        text: "A Review Guide walks through this " + root.GPTExt.term("pr") + "\u2019s changes in meaningful blocks, each explained and shown " +
           "with its part of the diff. Generate one with an agent CLI on your computer.",
         action: root.GPTAgent ? root.GPTAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
-        hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in Files changed.",
+        hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in " + root.GPTExt.term("files") + ".",
       };
     },
     render: render,

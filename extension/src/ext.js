@@ -13,7 +13,8 @@
      findTabNav(doc), contentMount(nav), liveContainer(doc, post), liveCommentIds(doc), postIdOf(commentUrl)
      addTab(nav, id, label, icon), setTabCount(tab, n), select(nav, tab), unselect(doc, handTo)
      filesHref(nav, pr), fileLink(filesHref, file, side, line), rawUrl(pr, sha, path), blobUrl(pr, sha, path)
-     isOwnHost(hostname)                 assets there load without asking */
+     isOwnHost(hostname)                 assets there load without asking
+     terms                               { pr, files, site, ref }: "pull request", "Files changed", "GitHub", "#" */
 (function (root) {
   "use strict";
 
@@ -37,6 +38,15 @@
     }
     return null;
   }
+  /* Words for the page's platform (the PR, its diff tab), GitHub's when
+     there is none: "merge request" and "Changes" on GitLab. */
+  var DEFAULT_TERMS = { pr: "pull request", files: "Files changed", site: "GitHub", ref: "#" };
+  function term(key) {
+    var found = root.location ? platformFor(root.location) : null;
+    var terms = (found && found.platform.terms) || DEFAULT_TERMS;
+    return terms[key] || DEFAULT_TERMS[key];
+  }
+
   function platformOf(pr) {
     return platforms.filter(function (p) { return p.id === (pr && pr.platform); })[0] || platforms[0] || null;
   }
@@ -174,6 +184,7 @@
     registerPlatform: registerPlatform,
     platformFor: platformFor,
     platformOf: platformOf,
+    term: term,
     el: el,
     button: button,
     externalLink: externalLink,

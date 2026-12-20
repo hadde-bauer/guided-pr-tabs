@@ -6,8 +6,14 @@
 
      npm run dev                        (GPT_PROFILE=<dir> keeps a sign-in)
 
+   A second instance beside the first needs its own port and directory:
+     GPT_DEV_PORT=9334 GPT_DEV_DIR=<dir> npm run dev
+   GPT_DEV_DIR holds the token file, the extension copy and (unless
+   GPT_PROFILE says otherwise) the profile.
+
    Commands: POST a JSON object with the token from
-   ~/.cache/guided-pr-tabs/dev-token (new on every start), e.g.
+   ~/.cache/guided-pr-tabs/dev-token (or GPT_DEV_DIR/dev-token; new on
+   every start), e.g.
      curl -s 127.0.0.1:9333 -H "x-dev-token: $(cat ~/.cache/guided-pr-tabs/dev-token)" \
        -d '{"op":"goto","url":"https://github.com/o/r/pull/1#gpt-guide"}'
    ops: goto {url, wait?} · url · click {selector | text} · key {key}
@@ -26,11 +32,12 @@ const puppeteer = require("puppeteer-core");
 const REPO = path.resolve(__dirname, "..");
 const SOURCE = path.join(REPO, "extension");
 const PORT = Number(process.env.GPT_DEV_PORT || 9333);
-const PROFILE = path.resolve(process.env.GPT_PROFILE || path.join(os.homedir(), ".cache", "guided-pr-tabs", "firefox-profile"));
-const COPY = path.join(os.tmpdir(), "guided-pr-tabs-dev-extension");
+const DIR = process.env.GPT_DEV_DIR ? path.resolve(process.env.GPT_DEV_DIR) : null;
+const PROFILE = path.resolve(process.env.GPT_PROFILE || path.join(DIR || path.join(os.homedir(), ".cache", "guided-pr-tabs"), "firefox-profile"));
+const COPY = DIR ? path.join(DIR, "extension") : path.join(os.tmpdir(), "guided-pr-tabs-dev-extension");
 // Every command needs this token (header x-dev-token): the server drives a
 // signed-in browser, so no web page may reach it.
-const TOKEN_FILE = path.join(os.homedir(), ".cache", "guided-pr-tabs", "dev-token");
+const TOKEN_FILE = path.join(DIR || path.join(os.homedir(), ".cache", "guided-pr-tabs"), "dev-token");
 const TOKEN = require("crypto").randomBytes(24).toString("hex");
 // Editors write a file in several steps: wait for them to settle.
 const RELOAD_DELAY_MS = 400;

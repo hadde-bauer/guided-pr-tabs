@@ -1,0 +1,585 @@
+/* GitLab adapter: everything that knows GitLab (its URLs, REST API and
+   merge request page markup) lives here. Same interface as github.js (see
+   ext.js). Works on gitlab.com and on self-hosted instances the manifest
+   lists (the local test instance on 127.0.0.1:8929).
+
+   Data comes from GitLab's REST API on the page's own origin with the
+   browser session (GitLab accepts the session cookie for GET requests),
+   so private projects work for a signed-in user and public ones signed
+   out. Nothing is read from the rendered page except where the tabs and
+   placeholders go. */
+(function (root) {
+  "use strict";
+  var Core = root.GPTCore;
+  var Ext = root.GPTExt;
+
+  /* Developer (30) and above can push: they count like GitHub's owners,
+     members and collaborators. The MR author counts too, whatever their
+     role. */
+  var TRUSTED_ACCESS = 30;
+  var ACCESS_NAMES = { 10: "GUEST", 15: "PLANNER", 20: "REPORTER", 30: "DEVELOPER", 40: "MAINTAINER", 50: "OWNER" };
+
+  /* /<group/sub/project>/-/merge_requests/<iid>[/diffs|/commits|/pipelines|/reports] */
+  function parsePrUrl(location) {
+    var match = (location.pathname || "").match(/^\/((?:[^/]+\/)+?[^/]+)\/-\/merge_requests\/(\d+)(?:\/(diffs|commits|pipelines|reports))?\/?$/);
+    if (!match) return null;
+    var project = match[1];
+    return {
+      platform: "gitlab",
+      project: project,
+      number: match[2],
+      page: match[3] === "diffs" ? "files" : (match[3] || "conversation"),
+      key: "gitlab:" + (location.host || "") + "/" + project + "!" + match[2],
+      base: "/" + project + "/-/merge_requests/" + match[2],
+    };
+  }
+
+  /* ---------- links into the Changes tab ----------
+     GitLab's line links: diffs?file_path=<path>#line_<sha1(path)[:9]>_A<n>
+     for an added line, _<n> (the old line number) for other lines (Rapid
+     Diffs, GitLab 18+); the older diff view used #<sha1(path)>_<old>_<new>.
+     Neither names a range, so a Guide link's text gives the lines
+     ("history.ts · lines 21–27") and the link the exact file. */
+  var RAPID_RE = /#line_([0-9a-f]{6,40})_(A?)(\d+)$/i;
+  var CLASSIC_RE = /#([0-9a-f]{40})(?:_(\d*)_(\d*))?$/i;
+  var DIFFS_RE = /\/-\/merge_requests\/\d+\/diffs\b/;
+  var ANCHORS = {
+    algorithm: "SHA-1",
+    textRange: true,
+    diffLink: /\/-\/merge_requests\/\d+\/diffs\b|\/-\/blob\//,
+    parse: function (href) {
+      href = String(href || "");
+      if (!DIFFS_RE.test(href) && !CLASSIC_RE.test(href)) return null;
+      var query = /[?&]file_path=([^&#]+)/.exec(href);
+      var file = null;
+      if (query) { try { file = decodeURIComponent(query[1].replace(/\+/g, " ")); } catch (e) { file = null; } }
+      var rapid = RAPID_RE.exec(href);
+      var classic = !rapid && CLASSIC_RE.exec(href);
+      var anchor = rapid ? rapid[1].toLowerCase() : classic ? classic[1].toLowerCase() : null;
+      var range = null;
+      if (rapid) {
+        var n = parseInt(rapid[3], 10);
+        range = { start: n, end: n, side: rapid[2] ? "new" : "old" };
+      } else if (classic && (classic[2] || classic[3])) {
+        var line = parseInt(classic[3] || classic[2], 10);
+        range = { start: line, end: line, side: classic[3] ? "new" : "old" };
+      }
+      if (!file && !anchor) return null;
+      return { anchor: anchor, file: file, range: range };
+    },
+  };
+
+  /* Parsing is cached by the post's Markdown. */
+  var parseCache = new Map();
+  function parseCached(markdown) {
+    if (parseCache.has(markdown)) return parseCache.get(markdown);
+    var parsed = Core.parsePost(markdown, ANCHORS);
+    if (parseCache.size > 200) parseCache.clear();
+    parseCache.set(markdown, parsed);
+    return parsed;
+  }
+
+  /* GitLab writes uploads as /uploads/<hash>/<name>, relative to the
+     project, and serves them at /-/project/<id>/uploads/… (older
+     versions: /<project>/uploads/…): make them absolute so the Assets tab
+     loads them. */
+  function uploadUrl(where, src) {
+    if (!/^\/uploads\/[0-9a-f]+\//.test(src)) return src;
+    return root.location.origin + (where.projectId ? "/-/project/" + where.projectId : "/" + where.project) + src;
+  }
+
+  function makePost(where, fields, markdown) {
+    var parsed = parseCached(String(markdown || ""));
+    if (parsed.assets) {
+      parsed = Object.assign({}, parsed, {
+        assets: Object.assign({}, parsed.assets, {
+          assets: parsed.assets.assets.map(function (a) { return Object.assign({}, a, { src: uploadUrl(where, a.src) }); }),
+        }),
+      });
+    }
+    return Object.assign({
+      id: fields.id,
+      author: fields.author || "",
+      association: fields.association || null,
+      trusted: !!fields.trusted,
+      updatedAt: fields.updatedAt || null,
+      isDescription: !!fields.isDescription,
+    }, parsed);
+  }
+
+  /* ---------- REST API, same origin, with the session ---------- */
+
+  function apiBase(pr) {
+    return "/api/v4/projects/" + encodeURIComponent(pr.project);
+  }
+
+  function getJson(url) {
+    return fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } })
+      .then(function (res) {
+        if (!res.ok) throw new Error("GitLab API: HTTP " + res.status);
+        return res.json().then(function (data) { return { data: data, next: res.headers.get("X-Next-Page") }; });
+      });
+  }
+
+  /* Every page of a list endpoint (up to 10 pages of 100). */
+  function getAll(url) {
+    var all = [];
+    var sep = url.indexOf("?") === -1 ? "?" : "&";
+    function page(n) {
+      return getJson(url + sep + "per_page=100&page=" + n).then(function (res) {
+        if (!Array.isArray(res.data)) throw new Error("unexpected GitLab data");
+        all = all.concat(res.data);
+        return res.next && n < 10 ? page(Number(res.next)) : all;
+      });
+    }
+    return page(1);
+  }
+
+  /* The MR: author, refs and description (REST merge_requests/:iid). */
+  function prData(mr) {
+    if (!mr || typeof mr !== "object" || !mr.iid) throw new Error("unexpected MR data");
+    var refs = mr.diff_refs || {};
+    return {
+      author: (mr.author && mr.author.username) || null,
+      association: "AUTHOR",
+      refs: { baseBranch: mr.target_branch || null, baseSha: refs.base_sha || null, headSha: refs.head_sha || mr.sha || null, startSha: refs.start_sha || null },
+      projectId: mr.project_id || null,
+      description: typeof mr.description === "string" ? mr.description : "",
+      // GitLab has no separate time for description edits.
+      descriptionUpdatedAt: mr.created_at || null,
+    };
+  }
+  function fetchPr(pr) {
+    return getJson(apiBase(pr) + "/merge_requests/" + pr.number).then(function (res) { return prData(res.data); });
+  }
+
+  /* The MR's comments: user notes on the Overview (no system notes, no
+     diff notes: those are review threads), oldest first, with the access
+     level of each author (members/all, which includes inherited group
+     membership). Without the members list only the author counts. */
+  function fetchComments(pr) {
+    return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/notes?sort=asc&order_by=created_at").then(function (notes) {
+      var users = {};
+      notes.forEach(function (n) { if (n && n.author && n.author.id) users[n.author.id] = true; });
+      var ids = Object.keys(users);
+      var levels = {};
+      if (!ids.length) return { pr: pr, notes: notes, levels: levels };
+      var query = ids.map(function (id) { return "user_ids[]=" + encodeURIComponent(id); }).join("&");
+      return getAll(apiBase(pr) + "/members/all?" + query).then(function (members) {
+        members.forEach(function (m) { if (m && m.username) levels[m.username] = m.access_level || 0; });
+        return { pr: pr, notes: notes, levels: levels };
+      }, function () { return { pr: pr, notes: notes, levels: levels }; });
+    });
+  }
+
+  /* Only overview comments: no system notes, no notes on diff lines. */
+  function isPostNote(note) {
+    return !!note && !note.system && note.type !== "DiffNote" && typeof note.body === "string";
+  }
+
+  /* All posts of an MR: the description first (trusted: the author's),
+     then comments in time order. A comment is trusted when its author is
+     the MR author or has Developer access or more. */
+  function collectPosts(info, comments) {
+    var pr = (comments && comments.pr) || parsePrUrl(root.location) || { project: "" };
+    var where = { project: pr.project, projectId: info.projectId };
+    var levels = (comments && comments.levels) || {};
+    var notes = ((comments && comments.notes) || []).filter(isPostNote);
+    var description = makePost(where, { id: "pr-description", isDescription: true, author: info.author,
+      association: "AUTHOR", trusted: true, updatedAt: info.descriptionUpdatedAt }, info.description);
+    var time = function (p) { return Date.parse(p.updatedAt || "") || 0; };
+    var posts = notes.map(function (note) {
+      var login = (note.author && note.author.username) || "";
+      var level = levels[login] || 0;
+      var isAuthor = !!info.author && login === info.author;
+      return makePost(where, {
+        id: "note_" + note.id,
+        author: login,
+        association: isAuthor ? "AUTHOR" : (ACCESS_NAMES[level] || null),
+        trusted: isAuthor || level >= TRUSTED_ACCESS,
+        updatedAt: note.created_at,
+      }, note.body);
+    }).sort(function (a, b) { return time(a) - time(b); });
+    return [description].concat(posts).map(function (post, i) { post.order = i; return post; });
+  }
+
+  /* ---------- the diff ---------- */
+
+  /* A unified diff from the changes API (merge_requests/:iid/diffs), for
+     when the .diff URL fails. */
+  function diffFromChanges(changes) {
+    return changes.map(function (c) {
+      var oldPath = c.old_path || c.new_path;
+      var newPath = c.new_path || c.old_path;
+      var head = ["diff --git a/" + oldPath + " b/" + newPath];
+      if (c.new_file) head.push("new file mode " + (c.b_mode || "100644"));
+      if (c.deleted_file) head.push("deleted file mode " + (c.a_mode || "100644"));
+      if (c.renamed_file) head.push("rename from " + oldPath, "rename to " + newPath);
+      var body = String(c.diff || "");
+      if (body && !/^Binary files /.test(body)) {
+        head.push("--- " + (c.new_file ? "/dev/null" : "a/" + oldPath));
+        head.push("+++ " + (c.deleted_file ? "/dev/null" : "b/" + newPath));
+      }
+      return head.join("\n") + "\n" + body + (body && !/\n$/.test(body) ? "\n" : "");
+    }).join("");
+  }
+
+  /* The MR's diff, parsed: /-/merge_requests/N.diff (the latest version,
+     from the merge base, like the Changes tab), else the changes API. */
+  function fetchDiff(pr) {
+    var attempts = [
+      { source: "mr-diff", load: function () { return Ext.fetchText(pr.base + ".diff"); } },
+      { source: "changes-api", load: function () { return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/diffs").then(diffFromChanges); } },
+    ];
+    var errors = [];
+    function next(i) {
+      if (i >= attempts.length) return Promise.reject(new Error(errors.join("; ")));
+      return attempts[i].load().then(function (textValue) {
+        if (!/^diff --git /.test(textValue || "")) throw new Error(textValue && textValue.trim() ? "not a diff" : "empty diff");
+        var files = Core.parseUnifiedDiff(textValue);
+        files.source = attempts[i].source;
+        return Core.anchorFiles(files, null, ANCHORS.algorithm);
+      }).catch(function (error) {
+        errors.push(attempts[i].source + ": " + error.message);
+        return next(i + 1);
+      });
+    }
+    return next(0);
+  }
+
+  /* ---------- the page ---------- */
+
+  /* The MR's tab list in the page (not the copy in the sticky header). */
+  function findTabNav(doc) {
+    return doc.querySelector(".merge-request-tabs-container ul.merge-request-tabs") ||
+      doc.querySelector(".merge-request-details ul.merge-request-tabs") || null;
+  }
+
+  /* The tab panes' container: the view goes first, CSS hides the panes
+     after it. */
+  function contentMount(nav) {
+    if (!nav) return null;
+    var doc = nav.ownerDocument;
+    var content = doc.getElementById("diff-notes-app") || doc.querySelector(".merge-request-details .tab-content");
+    if (!content) return null;
+    return { parent: content, before: content.firstChild };
+  }
+
+  /* Where a post lives on the Overview: a note by its id (note_N), the
+     description by its rendered body. */
+  function liveContainer(doc, post) {
+    if (!post.isDescription) return post.id ? doc.getElementById(post.id) : null;
+    return doc.querySelector("#notes .detail-page-description .description") ||
+      doc.querySelector(".detail-page-description .description");
+  }
+
+  /* Overview comment ids the page shows. */
+  function liveCommentIds(doc) {
+    return Array.prototype.map.call(doc.querySelectorAll('#notes li[id^="note_"], #notes [id^="note_"].note'), function (node) { return node.id; })
+      .filter(function (id, i, all) { return /^note_\d+$/.test(id) && all.indexOf(id) === i; });
+  }
+
+  function postIdOf(url) {
+    var match = /#(note_\d+)$/.exec(String(url || ""));
+    return match ? match[1] : null;
+  }
+
+  /* The MR's own tabs (their links), excluding ours. */
+  function nativeTabs(nav) {
+    return Array.prototype.filter.call(nav.querySelectorAll("li > a[href]"), function (a) {
+      return !a.classList.contains("gpt-tab");
+    });
+  }
+
+  /* A tab: a copy of a native <li><a>Name <badge/></a></li>, without
+     GitLab's tab wiring (data-action, data-target, data-toggle). */
+  function addTab(nav, id, label) {
+    var natives = nativeTabs(nav);
+    var sample = natives[0];
+    if (!sample) return null;
+    var doc = nav.ownerDocument;
+    var item = sample.parentElement.cloneNode(false);
+    Array.prototype.slice.call(item.attributes).forEach(function (attr) { item.removeAttribute(attr.name); });
+    item.className = "gpt-tab-item";
+    var tab = doc.createElement("a");
+    tab.className = ((sample.getAttribute("class") || "") + " gpt-tab").trim();
+    tab.appendChild(doc.createTextNode(label + " "));
+    var badge = sample.querySelector(".gl-badge");
+    var counter;
+    if (badge) {
+      badge = badge.cloneNode(true);
+      Array.prototype.forEach.call(badge.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
+      counter = badge.querySelector(".gl-badge-content") || badge;
+      counter.textContent = "";
+      badge.classList.add("gpt-badge");
+      tab.appendChild(badge);
+    } else {
+      counter = doc.createElement("span");
+      tab.appendChild(counter);
+    }
+    counter.classList.add("gpt-counter");
+    item.appendChild(tab);
+    var ours = nav.querySelectorAll(".gpt-tab-item");
+    var after = ours.length ? ours[ours.length - 1] : natives[natives.length - 1].parentElement;
+    after.insertAdjacentElement("afterend", item);
+    return tab;
+  }
+
+  /* GitLab shows a copy of the tabs in a sticky header once the page
+     scrolls (a Vue component that may re-render): ours get a mirror there
+     that forwards clicks, kept in step on every count update. */
+  function stickyNav(doc) {
+    return doc.querySelector(".issue-sticky-header ul.merge-request-tabs");
+  }
+  function mirrorOf(tab) {
+    var sticky = stickyNav(tab.ownerDocument);
+    if (!sticky) return null;
+    var id = tab.getAttribute("data-gpt");
+    var mirror = id ? sticky.querySelector('.gpt-tab-mirror[data-gpt-mirror="' + id + '"]') : null;
+    if (!mirror && id) {
+      var item = tab.parentElement.cloneNode(true);
+      mirror = item.querySelector("a");
+      mirror.classList.remove("gpt-tab");
+      mirror.classList.add("gpt-tab-mirror");
+      mirror.removeAttribute("data-gpt");
+      mirror.setAttribute("data-gpt-mirror", id);
+      mirror.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (tab.isConnected) tab.click();
+      });
+      sticky.appendChild(item);
+    }
+    if (mirror && mirror.getAttribute("href") !== tab.getAttribute("href")) mirror.setAttribute("href", tab.getAttribute("href") || "#");
+    return mirror;
+  }
+
+  function setCount(tab, count) {
+    var value = count == null ? "" : String(count);
+    var counter = tab.querySelector(".gpt-counter");
+    var badge = tab.querySelector(".gpt-badge") || counter;
+    if (badge && badge.hidden !== (count == null)) badge.hidden = count == null;
+    if (counter && counter.textContent !== value) counter.textContent = value;
+  }
+  function setTabCount(tab, count) {
+    setCount(tab, count);
+    var mirror = mirrorOf(tab);
+    if (mirror) {
+      setCount(mirror, count);
+      syncSticky(tab.ownerDocument);
+    }
+  }
+
+  /* While a view is open, a native tab in the sticky copy acts like the
+     same tab in the real nav (main.js closes the view on that one). */
+  function forwardStickyClicks(doc) {
+    if (!doc || doc.gptGitLabSticky) return;
+    doc.gptGitLabSticky = true;
+    doc.addEventListener("click", function (event) {
+      var link = event.target && event.target.closest && event.target.closest(".issue-sticky-header ul.merge-request-tabs a[href]");
+      if (!link || link.classList.contains("gpt-tab-mirror") || !doc.documentElement.classList.contains("gpt-view-open")) return;
+      var nav = findTabNav(doc);
+      var twin = nav && nativeTabs(nav).filter(function (a) { return a.getAttribute("href") === link.getAttribute("href"); })[0];
+      if (!twin) return;
+      event.preventDefault();
+      event.stopPropagation();
+      twin.click();
+    }, true);
+  }
+
+  /* Selection lives on the <li> (class "active") and the link
+     (aria-current). */
+  var deselected = null; // the native <a> we took it from
+  function setSelected(a, on) {
+    var item = a.parentElement;
+    if (item && item.tagName === "LI") item.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  function select(nav, tab) {
+    forwardStickyClicks(nav.ownerDocument);
+    var current = nativeTabs(nav).filter(function (a) {
+      return (a.parentElement && a.parentElement.classList.contains("active")) || a.getAttribute("aria-current") === "page";
+    })[0];
+    if (current) {
+      deselected = current;
+      setSelected(current, false);
+    }
+    nav.querySelectorAll(".gpt-tab").forEach(function (other) { setSelected(other, other === tab); });
+    syncSticky(nav.ownerDocument);
+  }
+  /* The sticky copy shows the same selection as the real nav. */
+  function syncSticky(doc) {
+    var sticky = stickyNav(doc);
+    var nav = findTabNav(doc);
+    if (!sticky || !nav) return;
+    var active = nav.querySelector("li.active > a");
+    var key = active ? (active.getAttribute("data-gpt") || active.getAttribute("href")) : null;
+    sticky.querySelectorAll("li > a[href]").forEach(function (a) {
+      var mine = a.getAttribute("data-gpt-mirror") || a.getAttribute("href");
+      var on = mine === key;
+      if (a.parentElement.classList.contains("active") !== on) setSelected(a, on);
+    });
+  }
+  /* The selection goes to handTo (the tab being opened), else to the tab
+     of the page now showing (after Back/Forward GitLab has switched tabs
+     itself), else back to the one we took it from. */
+  function unselect(doc, handTo) {
+    var nav = findTabNav(doc);
+    var natives = nav ? nativeTabs(nav) : [];
+    var here = natives.filter(function (a) {
+      return new URL(a.getAttribute("href"), root.location.href).pathname === root.location.pathname;
+    })[0];
+    var target = handTo || here || deselected;
+    natives.forEach(function (a) { if (a !== target) setSelected(a, false); });
+    if (target && target.isConnected) setSelected(target, true);
+    doc.querySelectorAll(".gpt-tab").forEach(function (tab) { setSelected(tab, false); });
+    deselected = null;
+    syncSticky(doc);
+  }
+
+  function filesHref(nav, pr) { return pr.base + "/diffs"; }
+
+  /* Which Changes view this GitLab serves: Rapid Diffs (GitLab 18+, the
+     only one from 19) renders .rd-app into the page, the older view a
+     #js-diffs-app. Both exist on every MR tab, Overview included. */
+  function usesRapidDiffs(doc) {
+    doc = doc || root.document;
+    if (!doc) return true;
+    if (doc.querySelector(".rd-app, [data-rapid-diffs]")) return true;
+    return !doc.getElementById("js-diffs-app");
+  }
+
+  /* GitLab's line position of each diff line, [old, new]: the counters
+     as the diff is read (an added line keeps the next old number, a
+     removed one the next new number). The older view's line ids use
+     both. */
+  function positions(file) {
+    var out = [];
+    var hunk = null;
+    var o = 0;
+    var n = 0;
+    (file.lines || []).forEach(function (l) {
+      if (l.hunk !== hunk) { hunk = l.hunk; o = hunk.oldStart; n = hunk.newStart; }
+      out.push([o, n]);
+      if (l.kind !== "addition") o++;
+      if (l.kind !== "deletion") n++;
+    });
+    return out;
+  }
+
+  /* A line in the Changes tab, as GitLab's own line links write it.
+     Rapid Diffs: ?file_path=<path>#line_<sha1[:9]>_A<new> for an added
+     line, else _<old line>. The older view: #<sha1>_<old>_<new>. */
+  function fileLink(href, file, side, line, doc) {
+    var rapid = usesRapidDiffs(doc);
+    var link = rapid ? href + "?file_path=" + encodeURIComponent(file.path) : href;
+    if (!file.anchor) return link;
+    if (!line) return rapid ? link : link + "#" + file.anchor;
+    var lines = file.lines || [];
+    var at = -1;
+    for (var i = 0; i < lines.length && at < 0; i++) {
+      if (side === "LEFT" ? lines[i].oldLine === line : lines[i].newLine === line) at = i;
+    }
+    if (!rapid) {
+      if (at < 0) return link + "#" + file.anchor;
+      var pos = positions(file)[at];
+      return link + "#" + file.anchor + "_" + pos[0] + "_" + pos[1];
+    }
+    var id;
+    if (at < 0) id = (side === "LEFT" ? "" : "A") + line;
+    else {
+      var l = lines[at];
+      id = l.kind === "addition" ? "A" + l.newLine : String(l.oldLine);
+    }
+    return link + "#line_" + file.anchor.slice(0, 9) + "_" + id;
+  }
+
+  function encodePath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
+  function rawUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/raw/" + sha + "/" + encodePath(path); }
+  function blobUrl(pr, sha, path) { return root.location.origin + "/" + pr.project + "/-/blob/" + sha + "/" + encodePath(path); }
+
+  /* Assets on this instance (uploads, raw files) load without asking. */
+  function isOwnHost(hostname) {
+    return hostname === root.location.hostname || /(^|\.)gitlab\.com$/.test(hostname) && /(^|\.)gitlab\.com$/.test(root.location.hostname);
+  }
+
+  /* ---------- review threads without the helper ----------
+     Discussions with a position (diff notes), through the API with the
+     session. Each note remembers its discussion's first note, so replies
+     group under it. */
+  function reviewComments(pr) {
+    return getAll(apiBase(pr) + "/merge_requests/" + pr.number + "/discussions").then(function (discussions) {
+      var out = [];
+      discussions.forEach(function (d) {
+        var notes = (d && d.notes) || [];
+        var first = notes[0];
+        if (!first || first.type !== "DiffNote" || !first.position) return;
+        notes.forEach(function (n, i) {
+          if (n.system) return;
+          out.push(Object.assign({}, n, {
+            position: n.position || first.position,
+            gpt_reply_to: i ? first.id : null,
+            gpt_url: root.location.origin + pr.base + "#note_" + n.id,
+          }));
+        });
+      });
+      return out;
+    });
+  }
+
+  /* One GitLab note in the Guide's comment shape. */
+  function reviewComment(n) {
+    var pos = n.position || {};
+    var onNew = pos.new_line != null;
+    return {
+      id: n.id,
+      inReplyTo: n.gpt_reply_to || null,
+      path: pos.new_path || pos.old_path || null,
+      line: onNew ? pos.new_line : (pos.old_line == null ? null : pos.old_line),
+      side: onNew ? "RIGHT" : "LEFT",
+      author: (n.author && n.author.username) || "",
+      association: null,
+      body: n.body || "",
+      bodyHtml: n.body_html || null,
+      url: n.gpt_url || n.web_url || null,
+      createdAt: n.created_at || null,
+    };
+  }
+
+  root.GPTGitLab = {
+    id: "gitlab",
+    name: "GitLab",
+    cli: "glab",
+    terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
+    anchors: ANCHORS,
+    parsePrUrl: parsePrUrl,
+    fetchPr: fetchPr,
+    fetchComments: fetchComments,
+    collectPosts: collectPosts,
+    fetchDiff: fetchDiff,
+    reviewComments: reviewComments,
+    reviewComment: reviewComment,
+    findTabNav: findTabNav,
+    contentMount: contentMount,
+    liveContainer: liveContainer,
+    liveCommentIds: liveCommentIds,
+    postIdOf: postIdOf,
+    addTab: addTab,
+    setTabCount: setTabCount,
+    select: select,
+    unselect: unselect,
+    filesHref: filesHref,
+    fileLink: fileLink,
+    rawUrl: rawUrl,
+    blobUrl: blobUrl,
+    isOwnHost: isOwnHost,
+    // For tests: the parts behind the interface.
+    prData: prData,
+    diffFromChanges: diffFromChanges,
+    nativeTabs: nativeTabs,
+    usesRapidDiffs: usesRapidDiffs,
+  };
+  Ext.registerPlatform(root.GPTGitLab);
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGitLab;
+})(typeof window !== "undefined" ? window : globalThis);

@@ -24,7 +24,9 @@
     "https://raw.githubusercontent.com/*",
     "https://objects.githubusercontent.com/*",
     "https://private-user-images.githubusercontent.com/*",
-    "https://user-images.githubusercontent.com/*"
+    "https://user-images.githubusercontent.com/*",
+    "https://gitlab.com/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "scripts": [
@@ -41,20 +43,25 @@
         "icons/brands/*.svg"
       ],
       "matches": [
-        "https://github.com/*"
+        "https://github.com/*",
+        "https://gitlab.com/*",
+        "http://127.0.0.1/*"
       ]
     }
   ],
   "content_scripts": [
     {
       "matches": [
-        "https://github.com/*"
+        "https://github.com/*",
+        "https://gitlab.com/*",
+        "http://127.0.0.1/*"
       ],
       "js": [
         "src/core.js",
         "src/icons.js",
         "src/ext.js",
         "src/github.js",
+        "src/gitlab.js",
         "src/comments.js",
         "src/tabs.js",
         "src/guide.js",

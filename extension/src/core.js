@@ -140,45 +140,69 @@
 
   /* ---------- Guide ----------
      ## Guide, ### chapters, #### blocks; a block's paragraphs describe it
-     and its list of links ("Changes:") points into the diff. A link's
-     #diff-<sha256 of the path>R8-R20 anchor (GitHub's own Files changed
-     link) names the file and range exactly; without one, the link text
-     ("pricing.ts · lines 8–20") does. A "Guide for commit <sha>" line
-     records the commit the Guide was written for. */
-  var ANCHOR_RE = /#diff-([0-9a-f]{64})(?:([LR])(\d+)(?:-([LR])(\d+))?)?$/i;
+     and its list of links ("Changes:") points into the diff. A link into
+     the platform's diff names the file and range exactly (an anchor
+     scheme, below); without one, the link text ("pricing.ts · lines
+     8–20") does. A "Guide for commit <sha>" line records the commit the
+     Guide was written for. */
   var COMMIT_RE = /^(?:<sub>\s*)?guide (?:for|written for) commit\s+`?([0-9a-f]{7,40})\b/i;
 
-  function refFromLink(linkText, href) {
-    var anchor = ANCHOR_RE.exec(href);
-    var label = plain(linkText).split("\u00B7")[0].trim();
-    var range = null;
-    if (anchor && anchor[3]) {
-      var start = parseInt(anchor[3], 10);
-      var end = anchor[5] ? parseInt(anchor[5], 10) : start;
-      var old = anchor[2].toUpperCase() === "L" && (!anchor[4] || anchor[4].toUpperCase() === "L");
-      range = { start: Math.min(start, end), end: Math.max(start, end), side: old ? "old" : "new" };
-    } else {
-      var textMatch = plain(linkText).match(/\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i);
-      if (textMatch) {
-        var from = parseInt(textMatch[1], 10);
-        range = { start: from, end: textMatch[2] ? parseInt(textMatch[2], 10) : from, side: "new" };
+  /* An anchor scheme: how a platform's diff links name a file and lines.
+     Adapters pass theirs to parsePost; GitHub's is the default.
+       parse(href)   -> { anchor?, file?, range? { start, end, side } } | null
+                        anchor: a hash of the path (whole, or a prefix of
+                        it), file: the exact path
+       textRange     true: "lines 8–20" in the link text wins over the
+                        anchor's lines (anchors that name one line only)
+       diffLink      links without lines that still point at a file
+       algorithm     the hash anchorFiles gives each file */
+  var ANCHOR_RE = /#diff-([0-9a-f]{64})(?:([LR])(\d+)(?:-([LR])(\d+))?)?$/i;
+  var GITHUB_ANCHORS = {
+    algorithm: "SHA-256",
+    diffLink: /\/pull\/\d+\/(files|changes)\b|\/blob\//,
+    /* #diff-<sha256 of the path>R8-R20 (GitHub's own Files changed link). */
+    parse: function (href) {
+      var anchor = ANCHOR_RE.exec(href);
+      if (!anchor) return null;
+      var range = null;
+      if (anchor[3]) {
+        var start = parseInt(anchor[3], 10);
+        var end = anchor[5] ? parseInt(anchor[5], 10) : start;
+        var old = anchor[2].toUpperCase() === "L" && (!anchor[4] || anchor[4].toUpperCase() === "L");
+        range = { start: Math.min(start, end), end: Math.max(start, end), side: old ? "old" : "new" };
       }
-    }
+      return { anchor: anchor[1].toLowerCase(), range: range };
+    },
+  };
+
+  function textRange(linkText) {
+    var textMatch = plain(linkText).match(/\blines?\s*(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?/i);
+    if (!textMatch) return null;
+    var from = parseInt(textMatch[1], 10);
+    return { start: from, end: textMatch[2] ? parseInt(textMatch[2], 10) : from, side: "new" };
+  }
+
+  function refFromLink(linkText, href, scheme) {
+    scheme = scheme || GITHUB_ANCHORS;
+    var anchor = scheme.parse(href);
+    var label = plain(linkText).split("\u00B7")[0].trim();
+    var fromText = textRange(linkText);
+    var range = anchor && anchor.range && !(scheme.textRange && fromText) ? anchor.range : fromText;
     if (!anchor) {
       // Without an anchor: a link without lines must point into the PR's
       // diff or at a file, and the text must name a file (pricing.ts,
       // src/x, Makefile), not prose like "see the docs".
-      if (!range && !/\/pull\/\d+\/(files|changes)\b|\/blob\//.test(href)) return null;
+      if (!range && !scheme.diffLink.test(href)) return null;
       if (!label || (/\s/.test(label) && !/\.[A-Za-z0-9]+$|\//.test(label))) return null;
     }
     var ref = range || { start: 1, end: Infinity, side: "new", wholeFile: true };
-    ref.file = label;
-    ref.anchor = anchor ? anchor[1].toLowerCase() : null;
+    ref.file = (anchor && anchor.file) || label;
+    ref.anchor = anchor && anchor.anchor ? anchor.anchor : null;
     ref.fromLink = true;
     return ref;
   }
 
-  function parseGuide(blocksAll) {
+  function parseGuide(blocksAll, scheme) {
     var elements = section(blocksAll, "guide");
     var blocks = [];
     var chapter = "";
@@ -200,14 +224,14 @@
       var links = inlineItems(b.text).filter(function (f) { return f.kind === "a"; });
       if (b.type === "item") {
         links.forEach(function (link) {
-          var ref = refFromLink(link.title, link.src);
+          var ref = refFromLink(link.title, link.src, scheme);
           if (ref) current.refs.push(ref);
         });
       } else {
         // Prose: its description; a link with a diff anchor counts too.
         links.forEach(function (link) {
-          if (!ANCHOR_RE.test(link.src)) return;
-          var ref = refFromLink(link.title, link.src);
+          if (!(scheme || GITHUB_ANCHORS).parse(link.src)) return;
+          var ref = refFromLink(link.title, link.src, scheme);
           if (ref) current.refs.push(ref);
         });
         var para = b.text.replace(/\s*\n\s*/g, " ").trim();
@@ -292,10 +316,11 @@
     return { type: "assets", present: true, valid: valid, errors: valid ? [] : ["Assets post contains no usable file reference"], assets: assets };
   }
 
-  /* A post's Guide and Assets, from its Markdown source. */
-  function parsePost(markdown) {
+  /* A post's Guide and Assets, from its Markdown source (scheme: the
+     platform's anchor scheme, GitHub's by default). */
+  function parsePost(markdown, scheme) {
     var blocks = markdownBlocks(markdown);
-    return { guide: parseGuide(blocks), assets: parseAssets(blocks) };
+    return { guide: parseGuide(blocks, scheme), assets: parseAssets(blocks) };
   }
 
   /* posts: parsed posts in timeline order, each with trusted/order fields.
@@ -549,8 +574,9 @@
      path, see anchorFiles), else by path, path suffix or unique name. */
   function resolveRefFile(files, ref) {
     if (ref.anchor) {
-      var anchored = files.filter(function (f) { return f.anchor === ref.anchor; });
-      if (anchored.length) return anchored[0];
+      // The whole hash, or a prefix of it (GitLab's line ids use 9 digits).
+      var anchored = files.filter(function (f) { return f.anchor && f.anchor.slice(0, ref.anchor.length) === ref.anchor; });
+      if (anchored.length === 1) return anchored[0];
     }
     var want = String(ref.file || "").replace(/^\.?\//, "");
     var exact = files.filter(function (f) { return f.path === want; });
@@ -593,14 +619,15 @@
     return picked;
   }
 
-  /* Gives each diff file its GitHub anchor: the hex SHA-256 of its path
-     (#diff-<anchor>R8-R20 in Files changed links). Resolves to files;
-     without Web Crypto, files keep no anchor (names still resolve). */
-  function anchorFiles(files, subtle) {
+  /* Gives each diff file its anchor: the hex hash of its path, SHA-256 by
+     default (GitHub's #diff-<anchor>R8-R20; GitLab uses SHA-1). Resolves
+     to files; without Web Crypto, files keep no anchor (names still
+     resolve). */
+  function anchorFiles(files, subtle, algorithm) {
     subtle = subtle || (root.crypto && root.crypto.subtle);
     if (!subtle || typeof TextEncoder === "undefined") return Promise.resolve(files);
     return Promise.all(files.map(function (file) {
-      return subtle.digest("SHA-256", new TextEncoder().encode(file.path)).then(function (hash) {
+      return subtle.digest(algorithm || "SHA-256", new TextEncoder().encode(file.path)).then(function (hash) {
         file.anchor = Array.prototype.map.call(new Uint8Array(hash), function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
       });
     })).then(function () { return files; }, function () { return files; });
@@ -723,7 +750,9 @@
     lineSide: lineSide,
     plain: plain,
     refFromLink: refFromLink,
+    textRange: textRange,
     anchorFiles: anchorFiles,
+    GITHUB_ANCHORS: GITHUB_ANCHORS,
     parsePost: parsePost,
     selectVersion: selectVersion,
   };

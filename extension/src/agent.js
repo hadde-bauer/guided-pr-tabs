@@ -47,8 +47,8 @@
   /* ---------- progress: steps and the agent's current action ---------- */
 
   var STEP_LABELS = {
-    start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the pull request",
-    read: "Read the pull request", agent: "Write the Guide", validate: "Check that every line has a block",
+    start: "Start the local helper", clone: "Clone the repository", checkout: "Check out the " + root.GPTExt.term("pr"),
+    read: "Read the " + root.GPTExt.term("pr"), agent: "Write the Guide", validate: "Check that every line has a block",
     retry: "Place the leftover lines", post: "Post the comment",
   };
   function seconds(ms) {
@@ -711,12 +711,12 @@
     var warning = el(doc, "div", "gpt-dialog-warning");
     if (Icons) warning.appendChild(Icons.icon(doc, "alert"));
     warning.appendChild(el(doc, "p", null,
-      (first ? "Generating" : "Regenerating") + " the Guide clones this pull request into a temporary folder and summarizes its changes " +
+      (first ? "Generating" : "Regenerating") + " the Guide clones this " + root.GPTExt.term("pr") + " into a temporary folder and summarizes its changes " +
       "with the agent CLI installed on your computer. The agent runs read-only, without shell access. " +
-      "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and pull requests you trust."));
+      "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and " + root.GPTExt.term("pr") + "s you trust."));
     body.appendChild(warning);
     body.appendChild(el(doc, "p", "gpt-dialog-text",
-      "The new Guide for pull request #" + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
+      "The new Guide for " + root.GPTExt.term("pr") + " " + root.GPTExt.term("ref") + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
 
     var field = el(doc, "div", "gpt-field");
     var fieldLabel = el(doc, "span", "gpt-field-label", "Agent");

@@ -548,3 +548,56 @@ html[data-color-mode="dark"] .gpt-brand .gpt-brand-on-light { display: none; }
   html[data-color-mode="auto"] .gpt-brand .gpt-brand-on-dark { display: inline; }
   html[data-color-mode="auto"] .gpt-brand .gpt-brand-on-light { display: none; }
 }
+
+/* GitLab: the Primer tokens above, mapped to GitLab's design tokens, so
+   views follow its light and dark themes (main.js marks the page). */
+html.gpt-on-gitlab {
+  --fgColor-default: var(--gl-text-color-default);
+  --fgColor-muted: var(--gl-text-color-subtle);
+  --fgColor-danger: var(--gl-text-color-danger);
+  --fgColor-success: var(--gl-text-color-success);
+  --fgColor-attention: var(--gl-text-color-warning);
+  --fgColor-accent: var(--gl-text-color-link);
+  --fgColor-onEmphasis: var(--gl-text-color-default);
+  --bgColor-default: var(--gl-background-color-default);
+  --bgColor-muted: var(--gl-background-color-subtle);
+  --bgColor-neutral-muted: var(--gl-status-neutral-background-color);
+  --bgColor-accent-muted: var(--gl-feedback-info-background-color);
+  --bgColor-accent-emphasis: var(--gl-feedback-info-border-color);
+  --bgColor-attention-muted: var(--gl-feedback-warning-background-color);
+  --bgColor-danger-muted: var(--gl-feedback-danger-background-color);
+  --bgColor-success-emphasis: var(--gl-color-green-500);
+  --borderColor-default: var(--gl-border-color-default);
+  --borderColor-muted: var(--gl-border-color-subtle);
+  --borderColor-accent-muted: var(--gl-feedback-info-border-color);
+  --borderColor-attention-muted: var(--gl-feedback-warning-border-color);
+  --borderColor-danger-muted: var(--gl-feedback-danger-border-color);
+  --borderColor-danger-emphasis: var(--gl-feedback-danger-border-color);
+  --borderColor-success-emphasis: var(--gl-color-green-500);
+  --fontStack-monospace: var(--gl-font-family-monospace);
+  --control-borderColor-rest: var(--gl-border-color-strong);
+  --control-transparent-bgColor-hover: var(--gl-action-neutral-background-color-hover);
+  --control-transparent-bgColor-selected: var(--gl-action-neutral-background-color-active);
+  --button-default-bgColor-rest: var(--gl-button-default-primary-background-color-default);
+  --button-default-bgColor-hover: var(--gl-button-default-primary-background-color-hover);
+  --button-default-borderColor-rest: var(--gl-button-default-primary-border-color-default);
+  --button-default-fgColor-rest: var(--gl-button-default-primary-foreground-color-default);
+  --button-primary-bgColor-rest: var(--gl-button-confirm-primary-background-color-default);
+  --button-primary-bgColor-hover: var(--gl-button-confirm-primary-background-color-hover);
+  --button-primary-borderColor-rest: var(--gl-button-confirm-primary-border-color-default);
+  --button-primary-fgColor-rest: var(--gl-button-confirm-primary-foreground-color-default);
+  --overlay-bgColor: var(--gl-background-color-default);
+  --overlay-backdrop-bgColor: var(--gl-background-color-overlay);
+  --focus-outlineColor: var(--gl-focus-ring-outer-color);
+  --diffBlob-additionLine-bgColor: var(--diff-addition-color);
+  --diffBlob-additionNum-bgColor: var(--diff-addition-color);
+  --diffBlob-deletionLine-bgColor: var(--diff-deletion-color);
+  --diffBlob-deletionNum-bgColor: var(--diff-deletion-color);
+  --diffBlob-additionNum-fgColor: var(--gl-text-color-default);
+  --diffBlob-deletionNum-fgColor: var(--gl-text-color-default);
+  --diffBlob-numText-fgColor: var(--gl-text-color-subtle);
+  --diffBlob-hunkLine-bgColor: var(--gl-background-color-subtle);
+  --diffBlob-hunkNum-bgColor: var(--gl-background-color-strong);
+  --diffBlob-hunkLine-fgColor: var(--gl-text-color-subtle);
+  --diffBlob-emptyLine-bgColor: var(--gl-background-color-subtle);
+}
