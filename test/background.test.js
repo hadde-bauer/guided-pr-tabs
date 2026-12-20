@@ -33,7 +33,7 @@ function load(stored = {}) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../extension/src/background.js"), "utf8"), context);
   const received = [];
   const listeners = [];
-  const port = { name: "gpt-agent", postMessage: (m) => received.push(JSON.parse(JSON.stringify(m))), onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
+  const port = { name: "gpr-agent", postMessage: (m) => received.push(JSON.parse(JSON.stringify(m))), onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
   onConnect(port);
   return { natives, received, send: (m) => listeners.forEach((fn) => fn(m)) };
 }

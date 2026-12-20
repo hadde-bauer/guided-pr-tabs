@@ -13,7 +13,7 @@
   function originOf(url) { try { return new URL(url).origin; } catch (e) { return null; } }
 
   api.runtime.onMessage.addListener(function (message, sender, sendResponse) {
-    if (!message || message.type !== "gpt-fetch-text" || !/^https:/.test(String(message.url)) || !ALLOWED.test(String(message.url))) return false;
+    if (!message || message.type !== "gpr-fetch-text" || !/^https:/.test(String(message.url)) || !ALLOWED.test(String(message.url))) return false;
     var sameSite = !!sender && !!sender.url && originOf(sender.url) === originOf(message.url);
     fetch(message.url, { credentials: sameSite ? "include" : "omit" })
       .then(function (res) {
@@ -30,7 +30,7 @@
 
 /* Local agent relay. Content scripts cannot use native messaging, so the
    Guide's "Regenerate Guide" dialog talks to this script over a port named
-   "gpt-agent", and this script talks to the native host
+   "gpr-agent", and this script talks to the native host
    (native/guided-pr-agent.js, registered by native/install.sh).
    Jobs are kept per PR, so a regeneration keeps running when the dialog
    closes or the page navigates, and a reopened dialog picks it up again. */
@@ -222,7 +222,7 @@
   }
 
   api.runtime.onConnect.addListener(function (port) {
-    if (port.name !== "gpt-agent") return;
+    if (port.name !== "gpr-agent") return;
     port.onMessage.addListener(function (message) {
       if (!message || typeof message !== "object") return;
       if (message.type === "detect") ask(port, { type: "detect" });

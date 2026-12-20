@@ -711,7 +711,7 @@
     return { blocks: blocks, remaining: remaining, ignored: ignoredLeft, ignoredCount: ignoredCount, total: total, covered: covered };
   }
 
-  root.GPTCore = {
+  root.GuidedPRCore = {
     isTrusted: isTrusted,
     parseUnifiedDiff: parseUnifiedDiff,
     resolveRefFile: resolveRefFile,
@@ -727,5 +727,5 @@
     parsePost: parsePost,
     selectVersion: selectVersion,
   };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTCore;
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRCore;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -120,7 +120,7 @@ test("extractGuide rejects answers without a Guide or usable ranges", () => {
 test("the extension reads what the helper writes", () => {
   global.window = globalThis;
   require("../extension/src/core.js");
-  const Core = globalThis.GPTCore;
+  const Core = globalThis.GuidedPRCore;
   const answer = "## Guide\n\n### Core\n\n#### First\n\nDoes `things`.\n\nChanges:\n\n- [src/a.ts · lines 2–3](" + FILES_URL + ")\n- [old.txt · lines 1–2](" + FILES_URL + ")\n";
   const { guide } = extractGuide(answer, SHA, diffFiles(DIFF), "claude", null, FILES_URL);
   const parsed = Core.parsePost(guide).guide;

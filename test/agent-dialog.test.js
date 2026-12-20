@@ -39,13 +39,13 @@ function setup(stored = {}) {
   loadScripts(w, ["main.js"]);
   const deliver = (m) => listeners.forEach((fn) => fn(m));
   const doneCalls = [];
-  w.GPTAgent.openDialog(w.document, PR, (s) => doneCalls.push(s));
+  w.GuidedPRAgent.openDialog(w.document, PR, (s) => doneCalls.push(s));
   const q = (sel) => w.document.querySelector(sel);
   return { w, sent, deliver, doneCalls, store, q, tick: () => new Promise((r) => setTimeout(r, 0)) };
 }
 
-const labels = (menu) => Array.from(menu.querySelectorAll('[role^="menuitem"] .gpt-picker-label'), (n) => n.textContent);
-const menus = (w) => Array.from(w.document.querySelectorAll(".gpt-picker-menu"));
+const labels = (menu) => Array.from(menu.querySelectorAll('[role^="menuitem"] .gpr-picker-label'), (n) => n.textContent);
+const menus = (w) => Array.from(w.document.querySelectorAll(".gpr-picker-menu"));
 const item = (menu, key) => Array.from(menu.querySelectorAll('[role^="menuitem"]')).find((n) => n.dataset.key === key);
 const hover = (w, node) => node.dispatchEvent(new w.MouseEvent("mouseenter"));
 
@@ -57,38 +57,38 @@ test("cascading menus: CLI, then its models, then the effort", async () => {
     deliver({ type: "state", state: null });
     ready(deliver);
     assert.ok(!sent.some((m) => m.type === "models"), "no model lists from the helper");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Haiku›Medium/);
+    assert.match(q(".gpr-picker-button").textContent, /Claude CLI›Haiku›Medium/);
 
-    q(".gpt-picker-button").click();
+    q(".gpr-picker-button").click();
     assert.equal(menus(w).length, 1);
     assert.deepEqual(labels(menus(w)[0]), ["Claude CLI", "Antigravity CLI (agy)", "Muse CLI", "Codex CLI", "Grok CLI", "OpenCode"]);
     assert.equal(item(menus(w)[0], "codex").getAttribute("aria-disabled"), "true");
     assert.match(item(menus(w)[0], "muse").textContent, /not installed/);
     // How each CLI is isolated, as chips; untested CLIs get a warning chip.
-    const chips = (key) => Array.from(item(menus(w)[0], key).querySelectorAll(".gpt-chip"), (c) => c.textContent + (c.classList.contains("gpt-chip-warn") ? "!" : ""));
+    const chips = (key) => Array.from(item(menus(w)[0], key).querySelectorAll(".gpr-chip"), (c) => c.textContent + (c.classList.contains("gpr-chip-warn") ? "!" : ""));
     assert.deepEqual(chips("claude"), ["sandboxed", "read-only"]);
     assert.deepEqual(chips("muse"), ["partly sandboxed", "read-only"]);
     assert.deepEqual(chips("codex"), ["sandboxed", "read-only", "untested!"]);
     assert.deepEqual(chips("opencode"), ["read-only", "untested!"]);
-    assert.match(item(menus(w)[0], "muse").querySelector(".gpt-picker-chips").title, /\/tmp/);
+    assert.match(item(menus(w)[0], "muse").querySelector(".gpr-picker-chips").title, /\/tmp/);
     hover(w, item(menus(w)[0], "codex"));
     assert.equal(menus(w).length, 1, "an unavailable CLI opens nothing");
 
     hover(w, item(menus(w)[0], "claude"));
     assert.deepEqual(labels(menus(w)[1]), ["Haiku", "Sonnet", "Opus", "Fable"]);
-    const icons = Array.from(menus(w)[1].querySelectorAll(".gpt-brand img"), (i) => i.getAttribute("src").split("/").pop());
+    const icons = Array.from(menus(w)[1].querySelectorAll(".gpr-brand img"), (i) => i.getAttribute("src").split("/").pop());
     assert.deepEqual(icons, ["anthropic.svg", "anthropic.svg", "anthropic.svg", "anthropic.svg"]);
     hover(w, item(menus(w)[1], "opus"));
     assert.deepEqual(labels(menus(w)[2]), ["Low", "Medium (default)", "High", "Extra high", "Max"]);
     item(menus(w)[2], "high").click();
     assert.equal(menus(w).length, 0);
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Opus›High/);
+    assert.match(q(".gpr-picker-button").textContent, /Claude CLI›Opus›High/);
 
     // agy: the configured Gemini models, with Gemini's icon.
-    q(".gpt-picker-button").click();
+    q(".gpr-picker-button").click();
     hover(w, item(menus(w)[0], "agy"));
     assert.deepEqual(labels(menus(w)[1]), ["Neon", "Carbon", "Helium"]);
-    assert.equal(menus(w)[1].querySelector(".gpt-brand img").getAttribute("src").split("/").pop(), "google-gemini.svg");
+    assert.equal(menus(w)[1].querySelector(".gpr-brand img").getAttribute("src").split("/").pop(), "google-gemini.svg");
     hover(w, item(menus(w)[1], "carbon"));
     assert.deepEqual(labels(menus(w)[2]), ["Low", "Medium", "High (default)"]);
   } finally { w.close(); }
@@ -96,10 +96,10 @@ test("cascading menus: CLI, then its models, then the effort", async () => {
 
 test("menu aim: heading diagonally for the open submenu does not switch it", async () => {
   const { w, deliver, q } = setup();
-  w.GPTAgent.Picker.AIM_REST = 120;
+  w.GuidedPRAgent.Picker.AIM_REST = 120;
   deliver({ type: "state", state: null });
   ready(deliver);
-  q(".gpt-picker-button").click();
+  q(".gpr-picker-button").click();
   // CLI rows 32px high from y=100 at x 0–300; submenus to their right.
   const rect = (x, y, wd, h) => ({ left: x, top: y, right: x + wd, bottom: y + h, width: wd, height: h, x, y });
   Array.from(menus(w)[0].children).forEach((row, i) => { row.getBoundingClientRect = () => rect(0, 100 + 32 * i, 300, 32); });
@@ -135,7 +135,7 @@ test("menu aim: heading diagonally for the open submenu does not switch it", asy
   move(100, 110); move(100, 120); move(100, 140);
   hover(w, item(menus(w)[0], "agy"));
   assert.deepEqual(models(), ["Neon", "Carbon", "Helium"]);
-  w.GPTAgent.Picker.AIM_REST = 500;
+  w.GuidedPRAgent.Picker.AIM_REST = 500;
 });
 
 test("keyboard: arrows move and open, Escape closes one level at a time", async () => {
@@ -144,7 +144,7 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     await tick();
     ready(deliver);
     const key = (k) => w.document.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
-    q(".gpt-picker-button").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    q(".gpr-picker-button").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     assert.equal(w.document.activeElement.dataset.key, "claude");
     key("ArrowRight");
     assert.equal(w.document.activeElement.dataset.key, "haiku", "opens on the current model");
@@ -159,14 +159,14 @@ test("keyboard: arrows move and open, Escape closes one level at a time", async 
     assert.equal(menus(w).length, 1);
     key("Escape");
     assert.equal(menus(w).length, 0);
-    assert.ok(q(".gpt-overlay"), "the dialog stays open");
-    q(".gpt-picker-button").click();
+    assert.ok(q(".gpr-overlay"), "the dialog stays open");
+    q(".gpr-picker-button").click();
     key("ArrowRight");
     key("ArrowDown");
     key("Enter");
     key("ArrowDown");
     key("Enter");
-    assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Sonnet›High/);
+    assert.match(q(".gpr-picker-button").textContent, /Claude CLI›Sonnet›High/);
   } finally { w.close(); }
 });
 
@@ -175,11 +175,11 @@ test("the choice (with its effort) is saved per repository and comes back next t
   try {
     await first.tick();
     ready(first.deliver);
-    first.q(".gpt-picker-button").click();
+    first.q(".gpr-picker-button").click();
     hover(first.w, item(menus(first.w)[0], "claude"));
     hover(first.w, item(menus(first.w)[1], "opus"));
     item(menus(first.w)[2], "low").click();
-    first.q(".gpt-dialog-footer .gpt-button-primary").click();
+    first.q(".gpr-dialog-footer .gpr-button-primary").click();
     const start = first.sent.find((m) => m.type === "start");
     assert.deepEqual([start.tool, start.model, start.effort], ["claude", "opus", "low"]);
     await first.tick();
@@ -191,7 +191,7 @@ test("the choice (with its effort) is saved per repository and comes back next t
   try {
     await again.tick();
     ready(again.deliver);
-    assert.match(again.q(".gpt-picker-button").textContent, /Antigravity CLI \(agy\)›Helium›Low/);
+    assert.match(again.q(".gpr-picker-button").textContent, /Antigravity CLI \(agy\)›Helium›Low/);
   } finally { again.w.close(); }
 });
 
@@ -199,7 +199,7 @@ test("a saved model that is no longer offered falls back to the CLI's default", 
   const { deliver, q, tick } = setup({ agentChoice: { tool: "claude", model: "claude-opus-5-5", effort: "max" } });
   await tick();
   ready(deliver);
-  assert.match(q(".gpt-picker-button").textContent, /Claude CLI›Haiku›Medium/);
+  assert.match(q(".gpr-picker-button").textContent, /Claude CLI›Haiku›Medium/);
 });
 
 test("when the Guide is posted, the dialog closes and the Guide reloads (once)", async () => {
@@ -207,11 +207,11 @@ test("when the Guide is posted, the dialog closes and the Guide reloads (once)",
   try {
     await tick();
     deliver({ type: "state", state: { status: "running", step: "agent", message: "Running Claude CLI…", startedAt: Date.now(), tool: "claude", model: "haiku" } });
-    assert.equal(q(".gpt-picker-button").disabled, true);
+    assert.equal(q(".gpr-picker-button").disabled, true);
     const done = { status: "done", finishedAt: 42, commentUrl: "https://github.com/O/R/pull/3#issuecomment-9", warnings: [], blocks: 4 };
     deliver({ type: "state", state: done });
     deliver({ type: "state", state: done });
-    assert.equal(q(".gpt-overlay"), null);
+    assert.equal(q(".gpr-overlay"), null);
     assert.equal(doneCalls.length, 1);
     assert.equal(doneCalls[0].commentUrl, done.commentUrl);
     assert.equal(sent.filter((m) => m.type === "forget").length, 1);
@@ -221,20 +221,20 @@ test("when the Guide is posted, the dialog closes and the Guide reloads (once)",
 test("the dialog warns that the agent reads untrusted code", async () => {
   const { w, q } = setup();
   try {
-    assert.match(q(".gpt-dialog-warning").textContent, /read-only, without shell access.*only regenerate Guides for repositories and pull requests you trust/);
-    assert.ok(q(".gpt-dialog-warning .octicon-alert"));
+    assert.match(q(".gpr-dialog-warning").textContent, /read-only, without shell access.*only regenerate Guides for repositories and pull requests you trust/);
+    assert.ok(q(".gpr-dialog-warning .octicon-alert"));
   } finally { w.close(); }
 });
 
 test("the dialog says Generate for a PR without a Guide, Regenerate otherwise", () => {
   for (const [first, word] of [[true, "Generate Guide"], [false, "Regenerate Guide"]]) {
     const { w } = setup();
-    w.document.querySelector(".gpt-overlay").remove(); // setup opened one already
-    w.GPTAgent.openDialog(w.document, PR, () => {}, first);
-    const dialogs = w.document.querySelectorAll(".gpt-dialog");
+    w.document.querySelector(".gpr-overlay").remove(); // setup opened one already
+    w.GuidedPRAgent.openDialog(w.document, PR, () => {}, first);
+    const dialogs = w.document.querySelectorAll(".gpr-dialog");
     const dialog = dialogs[dialogs.length - 1];
-    assert.equal(dialog.querySelector(".gpt-dialog-title").textContent, word);
-    assert.equal(dialog.querySelector(".gpt-button-primary").textContent, word);
+    assert.equal(dialog.querySelector(".gpr-dialog-title").textContent, word);
+    assert.equal(dialog.querySelector(".gpr-button-primary").textContent, word);
     assert.match(dialog.textContent, first ? /Generating the Guide/ : /Regenerating the Guide/);
   }
 });
@@ -246,13 +246,13 @@ test("a running job shows its steps and the agent's action; a failed step is red
   const now = Date.now();
   deliver({ type: "state", state: { status: "running", message: "Running Claude CLI…", startedAt: now - 5000, activity: "Reading core.js",
     steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "agent", startedAt: now - 2000 }] } });
-  const steps = Array.from(document().querySelectorAll(".gpt-step"), (li) => li.className.replace("gpt-step ", "") + " " + li.querySelector(".gpt-step-label").textContent);
-  assert.deepEqual(steps, ["gpt-step-done Clone the repository", "gpt-step-running Write the Guide"]);
-  assert.equal(q(".gpt-step-running .gpt-step-activity").textContent, "Reading core.js");
-  assert.equal(q(".gpt-step-done .gpt-step-time").textContent, "3 s");
+  const steps = Array.from(document().querySelectorAll(".gpr-step"), (li) => li.className.replace("gpr-step ", "") + " " + li.querySelector(".gpr-step-label").textContent);
+  assert.deepEqual(steps, ["gpr-step-done Clone the repository", "gpr-step-running Write the Guide"]);
+  assert.equal(q(".gpr-step-running .gpr-step-activity").textContent, "Reading core.js");
+  assert.equal(q(".gpr-step-done .gpr-step-time").textContent, "3 s");
 
   deliver({ type: "state", state: { status: "error", message: "gh failed", startedAt: now - 5000,
     steps: [{ id: "clone", startedAt: now - 5000, endedAt: now - 2000 }, { id: "post", startedAt: now - 2000, endedAt: now, failed: true }] } });
-  assert.match(q(".gpt-step-failed").textContent, /Post the comment/);
+  assert.match(q(".gpr-step-failed").textContent, /Post the comment/);
   function document() { return q("body").ownerDocument; }
 });

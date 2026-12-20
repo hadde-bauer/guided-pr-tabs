@@ -3,8 +3,8 @@
    GitLab adapter implements the same one. */
 (function (root) {
   "use strict";
-  var Core = root.GPTCore;
-  var Ext = root.GPTExt;
+  var Core = root.GuidedPRCore;
+  var Ext = root.GuidedPRExt;
 
   function parsePrUrl(location) {
     var match = (location.pathname || "").match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/(files|changes|commits|checks))?/);
@@ -237,14 +237,14 @@
   /* The PR's own tabs, excluding ours. */
   function nativeTabs(nav) {
     return Array.prototype.filter.call(nav.querySelectorAll("a[href]"), function (a) {
-      return !a.classList.contains("gpt-tab");
+      return !a.classList.contains("gpr-tab");
     });
   }
 
   /* The class a native tab carries while selected (React hashes it, e.g.
      selected__NLIm71; classic uses "selected"). */
   function selectedClass(nav) {
-    var current = nav.querySelector('a[aria-current="page"]:not(.gpt-tab)') || nav.querySelector("a.selected:not(.gpt-tab)");
+    var current = nav.querySelector('a[aria-current="page"]:not(.gpr-tab)') || nav.querySelector("a.selected:not(.gpr-tab)");
     if (!current) return "selected";
     var cls = (current.className || "").split(/\s+/).filter(function (c) { return /^selected/.test(c); })[0];
     return cls || "selected";
@@ -252,7 +252,7 @@
 
   /* Files changed, from the PR's own tab (its URL differs by layout). */
   function filesHref(nav, pr) {
-    var link = nav && nav.querySelector('a[href$="/changes"]:not(.gpt-tab), a[href$="/files"]:not(.gpt-tab)');
+    var link = nav && nav.querySelector('a[href$="/changes"]:not(.gpr-tab), a[href$="/files"]:not(.gpr-tab)');
     return link ? link.getAttribute("href") : pr.base + "/files";
   }
 
@@ -323,9 +323,9 @@
       if (attr.name !== "class") tab.removeAttribute(attr.name);
     });
     tab.setAttribute("class", (tab.getAttribute("class") || "").split(/\s+/)
-      .filter(function (c) { return c && !/^selected/.test(c); }).concat("gpt-tab").join(" "));
+      .filter(function (c) { return c && !/^selected/.test(c); }).concat("gpr-tab").join(" "));
     var svg = tab.querySelector("svg.octicon");
-    if (svg && root.GPTIcons) svg.parentNode.replaceChild(root.GPTIcons.icon(doc, iconName, svg), svg);
+    if (svg && root.GuidedPRIcons) svg.parentNode.replaceChild(root.GuidedPRIcons.icon(doc, iconName, svg), svg);
     var textEl = tab.querySelector('[data-component="text"]');
     if (textEl) {
       textEl.textContent = label;
@@ -346,7 +346,7 @@
       counter.className = "Counter";
       tab.appendChild(counter);
     }
-    counter.classList.add("gpt-counter");
+    counter.classList.add("gpr-counter");
     Array.prototype.forEach.call(tab.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
     return tab;
   }
@@ -354,7 +354,7 @@
   /* The tab's counter; none (hidden) when count is null. */
   function setTabCount(tab, count) {
     var value = count == null ? "" : String(count);
-    var counter = tab.querySelector(".gpt-counter");
+    var counter = tab.querySelector(".gpr-counter");
     if (counter) counter.hidden = count == null;
     if (counter && counter.textContent !== value) {
       counter.textContent = value;
@@ -383,10 +383,10 @@
     if (sample.parentElement && sample.parentElement.tagName === "LI") {
       item = sample.parentElement.cloneNode(false);
       item.removeAttribute("id");
-      item.classList.add("gpt-tab-item");
+      item.classList.add("gpr-tab-item");
       item.appendChild(tab);
     }
-    var ours = nav.querySelectorAll(".gpt-tab");
+    var ours = nav.querySelectorAll(".gpr-tab");
     var natives = nativeTabs(nav);
     var after = ours.length ? itemOf(ours[ours.length - 1]) : natives.length ? itemOf(natives[natives.length - 1]) : null;
     if (after && after.parentElement) after.insertAdjacentElement("afterend", item);
@@ -400,13 +400,13 @@
   var deselected = null; // { tab, cls }
   function select(nav, tab) {
     var cls = deselected ? deselected.cls : selectedClass(nav);
-    var current = nav.querySelector('a[aria-current="page"]:not(.gpt-tab)') || nav.querySelector("a." + cls + ":not(.gpt-tab)");
+    var current = nav.querySelector('a[aria-current="page"]:not(.gpr-tab)') || nav.querySelector("a." + cls + ":not(.gpr-tab)");
     if (current) {
       deselected = { tab: current, cls: cls };
       current.classList.remove(cls);
       current.removeAttribute("aria-current");
     }
-    nav.querySelectorAll(".gpt-tab").forEach(function (other) {
+    nav.querySelectorAll(".gpr-tab").forEach(function (other) {
       other.classList.toggle(cls, other === tab);
       if (other === tab) other.setAttribute("aria-current", "page");
       else other.removeAttribute("aria-current");
@@ -419,14 +419,14 @@
       deselected.tab.setAttribute("aria-current", "page");
     }
     var cls = deselected ? deselected.cls : "selected";
-    doc.querySelectorAll(".gpt-tab").forEach(function (tab) {
+    doc.querySelectorAll(".gpr-tab").forEach(function (tab) {
       tab.classList.remove(cls);
       tab.removeAttribute("aria-current");
     });
     deselected = null;
   }
 
-  root.GPTGitHub = {
+  root.GuidedPRGitHub = {
     id: "github",
     name: "GitHub",
     cli: "gh",
@@ -457,6 +457,6 @@
     nativeTabs: nativeTabs,
     selectedClass: selectedClass,
   };
-  Ext.registerPlatform(root.GPTGitHub);
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGitHub;
+  Ext.registerPlatform(root.GuidedPRGitHub);
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRGitHub;
 })(typeof window !== "undefined" ? window : globalThis);

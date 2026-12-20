@@ -9,30 +9,30 @@
      overview   signed in, the "Overview" preview (UnderlineNav tabs, new
                 timeline; needs the account's Overview preview turned on)
 
-   The signed-in layouts need GPT_PROFILE, a Firefox profile signed in to
-   GitHub (see tools/shoot.js login). GPT_LAYOUTS=overview,react picks
-   layouts; GPT_ONLY=regex picks scenarios by name; GPT_EXT tests another
+   The signed-in layouts need GPR_PROFILE, a Firefox profile signed in to
+   GitHub (see tools/shoot.js login). GPR_LAYOUTS=overview,react picks
+   layouts; GPR_ONLY=regex picks scenarios by name; GPR_EXT tests another
    copy of the extension.
-   Usage: [GPT_PROFILE=dir] node tools/e2e.js */
+   Usage: [GPR_PROFILE=dir] node tools/e2e.js */
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
 
-const EXT = process.env.GPT_EXT || path.resolve(__dirname, "..", "extension");
-const BASE = "https://github.com/" + (process.env.GPT_REPO || "hadde-bauer/guided-pr-tabs") + "/pull/";
+const EXT = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
+const BASE = "https://github.com/" + (process.env.GPR_REPO || "hadde-bauer/guided-pr-tabs") + "/pull/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// GPT_E2E_WRITE=1: also post a review comment and a reply on PR 12 from the
+// GPR_E2E_WRITE=1: also post a review comment and a reply on PR 12 from the
 // Guide (in the first layout only), and delete them again afterwards.
-const WRITE = process.env.GPT_E2E_WRITE === "1";
-const MARKER = "[gpt-e2e " + Date.now().toString(36) + "]";
+const WRITE = process.env.GPR_E2E_WRITE === "1";
+const MARKER = "[gpr-e2e " + Date.now().toString(36) + "]";
 
 /* ---------- page state, evaluated in the page ---------- */
 
 function snapshot() {
-  const tab = document.querySelector(".gpt-tab");
+  const tab = document.querySelector(".gpr-tab");
   const nav = tab && tab.closest("nav");
-  const view = document.querySelector(".gpt-view");
+  const view = document.querySelector(".gpr-view");
   const shown = (e) => getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
   const after = view ? Array.from(view.parentElement.children).slice(Array.from(view.parentElement.children).indexOf(view) + 1) : [];
   const layout = document.querySelector('nav[aria-label="Pull request"]') ? "overview"
@@ -40,56 +40,56 @@ function snapshot() {
     : document.querySelector('nav.tabnav-tabs[aria-label="Pull request tabs"]') ? "classic" : null;
   const anyNav = nav || document.querySelector('nav[aria-label="Pull request"], nav[aria-label="Pull request navigation"], nav.tabnav-tabs[aria-label="Pull request tabs"]');
   const links = anyNav ? Array.from(anyNav.querySelectorAll("a[href]")) : [];
-  const natives = links.filter((a) => !a.classList.contains("gpt-tab"));
-  const ours = links.filter((a) => a.classList.contains("gpt-tab"));
+  const natives = links.filter((a) => !a.classList.contains("gpr-tab"));
+  const ours = links.filter((a) => a.classList.contains("gpr-tab"));
   const label = (a) => {
     const text = a.querySelector('[data-component="text"]');
     return (text ? text.textContent : Array.from(a.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ")).trim();
   };
   const lastNative = natives[natives.length - 1];
-  const reviewed = document.querySelector(".gpt-reviewed-count");
+  const reviewed = document.querySelector(".gpr-reviewed-count");
   return {
     path: location.pathname,
     search: location.search,
     hash: location.hash,
     layout,
     natives: natives.map(label),
-    tabs: ours.map((t) => t.getAttribute("data-gpt")),
+    tabs: ours.map((t) => t.getAttribute("data-gpr")),
     labels: ours.map(label),
-    counts: ours.map((t) => { const c = t.querySelector(".gpt-counter"); return c && !c.hidden && c.getClientRects().length ? c.textContent.trim() : ""; }),
-    icons: ours.filter((t) => t.querySelector("svg.gpt-icon")).length,
+    counts: ours.map((t) => { const c = t.querySelector(".gpr-counter"); return c && !c.hidden && c.getClientRects().length ? c.textContent.trim() : ""; }),
+    icons: ours.filter((t) => t.querySelector("svg.gpr-icon")).length,
     inListItems: ours.filter((t) => t.parentElement.tagName === "LI").length,
     afterNatives: ours.every((t) => !lastNative || (lastNative.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    duplicateTabs: document.querySelectorAll(".gpt-tab").length - ours.length,
-    selected: anyNav ? Array.from(anyNav.querySelectorAll('a[aria-current="page"]')).map((a) => a.getAttribute("data-gpt") || label(a)) : [],
-    tabsInEditor: document.querySelectorAll("form .gpt-tab").length,
+    duplicateTabs: document.querySelectorAll(".gpr-tab").length - ours.length,
+    selected: anyNav ? Array.from(anyNav.querySelectorAll('a[aria-current="page"]')).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
+    tabsInEditor: document.querySelectorAll("form .gpr-tab").length,
     view: view ? view.id : null,
-    diffSource: view ? view.getAttribute("data-gpt-diff-source") : null,
+    diffSource: view ? view.getAttribute("data-gpr-diff-source") : null,
     leaks: after.filter(shown).length,
-    blocks: document.querySelectorAll(".gpt-block:not(.gpt-leftover)").length,
-    remaining: document.querySelectorAll(".gpt-remaining .gpt-file").length,
-    rows: document.querySelectorAll(".gpt-view .gpt-line").length,
-    splitRows: document.querySelectorAll(".gpt-view .gpt-split-row").length,
-    split: !!(view && view.classList.contains("gpt-layout-split")),
-    railItems: document.querySelectorAll(".gpt-rail-item").length,
-    railSelected: Array.from(document.querySelectorAll(".gpt-rail-item")).findIndex((i) => i.classList.contains("gpt-selected")),
-    warnings: document.querySelectorAll(".gpt-flash-warn").length,
-    placeholders: document.querySelectorAll(".gpt-placeholder").length,
-    hiddenSources: document.querySelectorAll(".gpt-source-hidden").length,
-    errors: Array.from(document.querySelectorAll(".gpt-blankslate")).map((b) => b.textContent.trim()),
-    flashes: Array.from(document.querySelectorAll(".gpt-flash")).map((b) => b.textContent.trim()),
-    coverage: (document.querySelector(".gpt-coverage") || {}).textContent || null,
+    blocks: document.querySelectorAll(".gpr-block:not(.gpr-leftover)").length,
+    remaining: document.querySelectorAll(".gpr-remaining .gpr-file").length,
+    rows: document.querySelectorAll(".gpr-view .gpr-line").length,
+    splitRows: document.querySelectorAll(".gpr-view .gpr-split-row").length,
+    split: !!(view && view.classList.contains("gpr-layout-split")),
+    railItems: document.querySelectorAll(".gpr-rail-item").length,
+    railSelected: Array.from(document.querySelectorAll(".gpr-rail-item")).findIndex((i) => i.classList.contains("gpr-selected")),
+    warnings: document.querySelectorAll(".gpr-flash-warn").length,
+    placeholders: document.querySelectorAll(".gpr-placeholder").length,
+    hiddenSources: document.querySelectorAll(".gpr-source-hidden").length,
+    errors: Array.from(document.querySelectorAll(".gpr-blankslate")).map((b) => b.textContent.trim()),
+    flashes: Array.from(document.querySelectorAll(".gpr-flash")).map((b) => b.textContent.trim()),
+    coverage: (document.querySelector(".gpr-coverage") || {}).textContent || null,
     reviewed: reviewed ? reviewed.textContent.trim() : null,
-    regenerate: !!document.querySelector(".gpt-toolbar .gpt-regenerate"),
+    regenerate: !!document.querySelector(".gpr-toolbar .gpr-regenerate"),
     // An empty Review Guide / Assets tab: its title and its button.
-    empty: ((document.querySelector(".gpt-view .gpt-empty-title") || {}).textContent || ""),
-    emptyAction: ((document.querySelector(".gpt-view .gpt-empty-actions button") || {}).textContent || "").trim(),
-    images: Array.from(document.querySelectorAll(".gpt-view .gpt-binary img")).map((i) => (i.complete && i.naturalWidth > 0 ? "ok" : "pending")),
-    threads: Array.from(document.querySelectorAll(".gpt-view .gpt-thread:not(.gpt-thread-new)")).map((t) => t.querySelectorAll(".gpt-comment").length),
-    threadText: Array.from(document.querySelectorAll(".gpt-view .gpt-comment-body")).map((b) => b.textContent.trim()),
-    addButtons: document.querySelectorAll(".gpt-view .gpt-add-comment").length,
-    commentForm: !!document.querySelector(".gpt-view .gpt-thread-new textarea"),
-    commentError: ((document.querySelector(".gpt-view .gpt-comment-error") || {}).textContent || "").trim(),
+    empty: ((document.querySelector(".gpr-view .gpr-empty-title") || {}).textContent || ""),
+    emptyAction: ((document.querySelector(".gpr-view .gpr-empty-actions button") || {}).textContent || "").trim(),
+    images: Array.from(document.querySelectorAll(".gpr-view .gpr-binary img")).map((i) => (i.complete && i.naturalWidth > 0 ? "ok" : "pending")),
+    threads: Array.from(document.querySelectorAll(".gpr-view .gpr-thread:not(.gpr-thread-new)")).map((t) => t.querySelectorAll(".gpr-comment").length),
+    threadText: Array.from(document.querySelectorAll(".gpr-view .gpr-comment-body")).map((b) => b.textContent.trim()),
+    addButtons: document.querySelectorAll(".gpr-view .gpr-add-comment").length,
+    commentForm: !!document.querySelector(".gpr-view .gpr-thread-new textarea"),
+    commentError: ((document.querySelector(".gpr-view .gpr-comment-error") || {}).textContent || "").trim(),
   };
 }
 
@@ -98,7 +98,7 @@ function snapshot() {
 // A native tab of the PR navigation, by its label.
 function clickNative(text) {
   const nav = document.querySelector('nav[aria-label="Pull request"], nav[aria-label="Pull request navigation"], nav.tabnav-tabs[aria-label="Pull request tabs"]');
-  const a = nav && Array.from(nav.querySelectorAll("a[href]:not(.gpt-tab)")).find((e) => e.textContent.replace(/\s+/g, " ").trim().startsWith(text));
+  const a = nav && Array.from(nav.querySelectorAll("a[href]:not(.gpr-tab)")).find((e) => e.textContent.replace(/\s+/g, " ").trim().startsWith(text));
   if (a) a.click();
   return !!a;
 }
@@ -112,7 +112,7 @@ function clickLink(text) {
 
 // A button inside our views or placeholders, by text.
 function clickButton(text) {
-  const b = Array.from(document.querySelectorAll(".gpt-view button, .gpt-placeholder button, .gpt-menu [role=menuitemradio], .gpt-menu button"))
+  const b = Array.from(document.querySelectorAll(".gpr-view button, .gpr-placeholder button, .gpr-menu [role=menuitemradio], .gpr-menu button"))
     .find((e) => e.textContent.replace(/\s+/g, " ").trim().startsWith(text) && e.getClientRects().length);
   if (b) b.click();
   return !!b;
@@ -126,16 +126,16 @@ function clickSelector(selector) {
 
 // Type into the open comment or reply form and submit it.
 function writeComment(text) {
-  const area = document.querySelector(".gpt-view .gpt-comment-form textarea");
+  const area = document.querySelector(".gpr-view .gpr-comment-form textarea");
   if (!area) return false;
   area.value = text;
   area.dispatchEvent(new Event("input", { bubbles: true }));
-  area.closest(".gpt-comment-form").querySelector(".gpt-comment-submit").click();
+  area.closest(".gpr-comment-form").querySelector(".gpr-comment-submit").click();
   return true;
 }
 
 function pressEscape() {
-  const area = document.querySelector(".gpt-view .gpt-comment-form textarea");
+  const area = document.querySelector(".gpr-view .gpr-comment-form textarea");
   if (!area) return false;
   area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   return true;
@@ -143,7 +143,7 @@ function pressEscape() {
 
 // Scroll every Guide image into view so the lazy ones load.
 async function revealImages() {
-  for (const img of document.querySelectorAll(".gpt-view .gpt-binary img")) {
+  for (const img of document.querySelectorAll(".gpr-view .gpr-binary img")) {
     img.scrollIntoView({ block: "center" });
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -165,96 +165,96 @@ function suite(L) {
         s.counts.join() === "1,2" && s.icons === 2 && s.inListItems === (L.listItems ? 2 : 0) &&
         s.selected.join() === conv && noView(s) },
     { name: "conversation: Guide post replaced by a placeholder", check: (s) => s.placeholders === 1 && s.hiddenSources === 1 },
-    { name: "Guide opens in place, Guide tab selected", do: [["click", '[data-gpt="guide"]']],
-      check: (s) => s.view === "gpt-guide-panel" && s.selected.join() === "guide" && s.leaks === 0 && s.blocks === 1 &&
-        s.rows > 0 && s.hash === "#gpt-guide" && s.diffSource === "compare" && s.regenerate },
-    { name: "Assets replaces Guide", do: [["click", '[data-gpt="assets"]']],
-      check: (s) => s.view === "gpt-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 && s.railSelected === 0 && s.leaks === 0 },
-    { name: "Assets: picking another file", do: [["eval", () => { document.querySelectorAll(".gpt-rail-item")[1].click(); return true; }]], check: (s) => s.railSelected === 1 },
-    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpt-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpt-guide" },
-    { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpt-assets-panel" && s.selected.join() === "assets" },
+    { name: "Guide opens in place, Guide tab selected", do: [["click", '[data-gpr="guide"]']],
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.leaks === 0 && s.blocks === 1 &&
+        s.rows > 0 && s.hash === "#gpr-guide" && s.diffSource === "compare" && s.regenerate },
+    { name: "Assets replaces Guide", do: [["click", '[data-gpr="assets"]']],
+      check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" && s.railItems === 2 && s.railSelected === 0 && s.leaks === 0 },
+    { name: "Assets: picking another file", do: [["eval", () => { document.querySelectorAll(".gpr-rail-item")[1].click(); return true; }]], check: (s) => s.railSelected === 1 },
+    { name: "Back returns to Guide", do: [["back"]], check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "clicking the current native tab closes the view in place", do: [["native", conv]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === conv && s.placeholders === 1 && ok(s, "guide", "assets") },
     { name: "placeholder: Open Review Guide", do: [["button", "Open Review Guide"]],
-      check: (s) => s.view === "gpt-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpt-guide" },
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.hash === "#gpr-guide" },
     { name: "placeholder: Show source / Hide source", do: [["native", conv], ["button", "Show source"]],
       check: (s) => noView(s) && s.hiddenSources === 0 },
     { name: "placeholder: Hide source again", do: [["button", "Hide source"]], check: (s) => s.hiddenSources === 1 },
-    { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '[data-gpt="guide"]'], ["wait", 1500], ["native", "Commits"]],
+    { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '[data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
     { name: "Back from Commits returns to the Guide", do: [["back"]],
-      check: (s) => /\/pull\/9$/.test(s.path) && s.hash === "#gpt-guide" && s.view === "gpt-guide-panel" && s.selected.join() === "guide" },
+      check: (s) => /\/pull\/9$/.test(s.path) && s.hash === "#gpr-guide" && s.view === "gpr-guide-panel" && s.selected.join() === "guide" },
     { name: "reload keeps the Guide open", do: [["reload"]],
-      check: (s) => s.view === "gpt-guide-panel" && s.selected.join() === "guide" && s.blocks === 1 && ok(s, "guide", "assets") },
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.blocks === 1 && ok(s, "guide", "assets") },
 
     // --- Files changed ---
-    { name: "Files changed: Guide with split blocks and remaining changes", go: u(3, L.files, "#gpt-guide"),
-      check: (s) => s.layout === L.filesLayout && s.view === "gpt-guide-panel" && s.blocks === 3 && s.remaining === 1 &&
+    { name: "Files changed: Guide with split blocks and remaining changes", go: u(3, L.files, "#gpr-guide"),
+      check: (s) => s.layout === L.filesLayout && s.view === "gpr-guide-panel" && s.blocks === 3 && s.remaining === 1 &&
         s.leaks === 0 && s.errors.length === 0 && s.diffSource === "compare" && s.selected.join() === "guide" },
     { name: "Files changed: clicking the native tab closes the Guide", do: [["native", "Files changed"]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === "Files changed" && ok(s, "guide", "assets") },
-    { name: "Files changed: Guide again, then native conversation tab", do: [["click", '[data-gpt="guide"]'], ["wait", 1500], ["native", conv]],
+    { name: "Files changed: Guide again, then native conversation tab", do: [["click", '[data-gpr="guide"]'], ["wait", 1500], ["native", conv]],
       check: (s) => /\/pull\/3$/.test(s.path) && noView(s) && ok(s, "guide", "assets") && s.counts.join() === "3,0" && s.placeholders === 1 },
 
     // --- other PR pages ---
-    { name: "Checks page: Guide in place", go: u(7, "checks", "#gpt-guide"),
-      check: (s) => s.view === "gpt-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
-    { name: "Commits page: Guide in place", go: u(7, "commits", "#gpt-guide"),
-      check: (s) => s.view === "gpt-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
-    { name: "Commits page: switching to Assets and back to Commits", go: u(5, "commits"), do: [["click", '[data-gpt="assets"]'], ["wait", 1200], ["native", "Commits"]],
+    { name: "Checks page: Guide in place", go: u(7, "checks", "#gpr-guide"),
+      check: (s) => s.view === "gpr-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
+    { name: "Commits page: Guide in place", go: u(7, "commits", "#gpr-guide"),
+      check: (s) => s.view === "gpr-guide-panel" && s.leaks === 0 && s.selected.join() === "guide" },
+    { name: "Commits page: switching to Assets and back to Commits", go: u(5, "commits"), do: [["click", '[data-gpr="assets"]'], ["wait", 1200], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
 
     // --- Guide and Assets content ---
-    { name: "stale + broken latest Guide shows two warnings", go: u(4, "", "#gpt-guide"),
+    { name: "stale + broken latest Guide shows two warnings", go: u(4, "", "#gpr-guide"),
       // (The stale-commit warning needs a "Guide for commit" line in PR 4's
       // v2 comment; it only had the commit in the old XML metadata.)
-      check: (s) => s.view === "gpt-guide-panel" && s.warnings >= 1 },
-    { name: "Assets: every type listed", go: u(5, "", "#gpt-assets"), check: (s) => s.view === "gpt-assets-panel" && s.railItems === 11 },
-    { name: "Assets repost: newest set wins", go: u(6, "", "#gpt-assets"), check: (s) => s.view === "gpt-assets-panel" && s.railItems === 3 },
-    { name: "large diff renders", go: u(8, "", "#gpt-guide"), check: (s) => s.view === "gpt-guide-panel" && s.rows > 100 },
+      check: (s) => s.view === "gpr-guide-panel" && s.warnings >= 1 },
+    { name: "Assets: every type listed", go: u(5, "", "#gpr-assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 11 },
+    { name: "Assets repost: newest set wins", go: u(6, "", "#gpr-assets"), check: (s) => s.view === "gpr-assets-panel" && s.railItems === 3 },
+    { name: "large diff renders", go: u(8, "", "#gpr-guide"), check: (s) => s.view === "gpr-guide-panel" && s.rows > 100 },
     { name: "PR without posts: both tabs counting 0, no placeholders", go: u(10), wait: 4000,
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 && s.natives.length >= 4 },
-    { name: "PR without posts: Review Guide shows how to generate one", do: [["click", '[data-gpt="guide"]']],
-      check: (s) => s.view === "gpt-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" &&
-        s.selected.join() === "guide" && s.hash === "#gpt-guide" },
-    { name: "PR without posts: Review Assets explains how to add them", do: [["click", '[data-gpt="assets"]']],
-      check: (s) => s.view === "gpt-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" && s.selected.join() === "assets" },
+    { name: "PR without posts: Review Guide shows how to generate one", do: [["click", '[data-gpr="guide"]']],
+      check: (s) => s.view === "gpr-guide-panel" && s.empty === "No Review Guide yet" && s.emptyAction === "Generate Guide locally" &&
+        s.selected.join() === "guide" && s.hash === "#gpr-guide" },
+    { name: "PR without posts: Review Assets explains how to add them", do: [["click", '[data-gpr="assets"]']],
+      check: (s) => s.view === "gpr-assets-panel" && s.empty === "No Review Assets yet" && s.emptyAction === "" && s.selected.join() === "assets" },
     { name: "PR without posts: the native tab closes the empty view", do: [["native", conv]],
       check: (s) => noView(s) && s.hash === "" && s.selected.join() === conv },
 
     // --- PR 12: several Guides and Assets, images, layout, review state ---
     // (Regenerating a Guide on PR 12 adds posts: at least the four
     // fixture posts have placeholders.)
-    { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#gpt-guide"),
-      check: (s) => s.view === "gpt-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
+    { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#gpr-guide"),
+      check: (s) => s.view === "gpr-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
         /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 },
-    { name: "PR 12: Split layout", do: [["click", ".gpt-menu-wrap > button"], ["button", "Split"]],
+    { name: "PR 12: Split layout", do: [["click", ".gpr-menu-wrap > button"], ["button", "Split"]],
       check: (s) => s.split && s.splitRows > 0 },
-    { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpt-guide-panel" && s.split && s.splitRows > 0 },
-    { name: "PR 12: back to Unified", do: [["click", ".gpt-menu-wrap > button"], ["button", "Unified"]],
+    { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpr-guide-panel" && s.split && s.splitRows > 0 },
+    { name: "PR 12: back to Unified", do: [["click", ".gpr-menu-wrap > button"], ["button", "Unified"]],
       check: (s) => !s.split && s.splitRows === 0 && s.rows > 0 },
-    { name: "PR 12: expanding context adds lines", do: [["count"], ["click", ".gpt-view .gpt-expand"]],
+    { name: "PR 12: expanding context adds lines", do: [["count"], ["click", ".gpr-view .gpr-expand"]],
       check: (s, before) => s.rows > before.rows },
-    { name: "PR 12: marking a block reviewed", do: [["click", ".gpt-block input[type=checkbox]"]], check: (s) => s.reviewed === "1 / 21 reviewed" },
-    { name: "PR 12: unmarking it", do: [["click", ".gpt-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / 21 reviewed" },
+    { name: "PR 12: marking a block reviewed", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "1 / 21 reviewed" },
+    { name: "PR 12: unmarking it", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / 21 reviewed" },
     { name: "PR 12: Guide images load (Before and After)", do: [["eval", revealImages]],
       check: (s) => s.images.length >= 2 && s.images.every((i) => i === "ok") },
-    { name: "PR 12: Assets", do: [["click", '[data-gpt="assets"]']], check: (s) => s.view === "gpt-assets-panel" && s.railItems === 12 },
+    { name: "PR 12: Assets", do: [["click", '[data-gpr="assets"]']], check: (s) => s.view === "gpr-assets-panel" && s.railItems === 12 },
 
     // --- review comments in the Guide (PR 7 has two threads, one with a reply) ---
-    { name: "review threads show under their lines", go: u(7, "", "#gpt-guide"),
-      check: (s) => s.view === "gpt-guide-panel" && s.threads.join() === "2,1" && s.addButtons > 0 &&
+    { name: "review threads show under their lines", go: u(7, "", "#gpr-guide"),
+      check: (s) => s.view === "gpr-guide-panel" && s.threads.join() === "2,1" && s.addButtons > 0 &&
         s.threadText.some((t) => /625 the intended fee/.test(t)) },
-    { name: "the + opens a comment form, Escape closes it", do: [["click", ".gpt-view tr.gpt-addition .gpt-add-comment"]],
+    { name: "the + opens a comment form, Escape closes it", do: [["click", ".gpr-view tr.gpr-addition .gpr-add-comment"]],
       check: (s) => s.commentForm },
     { name: "comment form: Escape", do: [["eval", pressEscape]], check: (s) => !s.commentForm && s.threads.join() === "2,1" },
     ...(L.writes ? [
-      { name: "posting a comment from the Guide (PR 12)", go: u(12, "", "#gpt-guide"),
-        do: [["wait", 2500], ["click", ".gpt-view tr.gpt-addition .gpt-add-comment"], ["eval", writeComment, MARKER + " comment"]],
+      { name: "posting a comment from the Guide (PR 12)", go: u(12, "", "#gpr-guide"),
+        do: [["wait", 2500], ["click", ".gpr-view tr.gpr-addition .gpr-add-comment"], ["eval", writeComment, MARKER + " comment"]],
         check: (s) => !s.commentForm && s.threadText.includes(MARKER + " comment") && !s.commentError },
       { name: "replying from the Guide", do: [["eval", (marker) => {
-          const thread = Array.from(document.querySelectorAll(".gpt-thread")).find((t) => t.textContent.includes(marker));
-          thread.querySelector(".gpt-reply").click();
+          const thread = Array.from(document.querySelectorAll(".gpr-thread")).find((t) => t.textContent.includes(marker));
+          thread.querySelector(".gpr-reply").click();
           return true;
         }, MARKER], ["eval", writeComment, MARKER + " reply"]],
         check: (s) => s.threadText.includes(MARKER + " reply") && !s.commentError },
@@ -263,13 +263,13 @@ function suite(L) {
     ] : []),
 
     // --- GitHub's soft navigation between pages and PRs ---
-    { name: "soft navigation PR → PR list drops the tabs", go: u(9, "", "#gpt-guide"), do: [["wait", 2000], ["link", "Pull requests"]],
+    { name: "soft navigation PR → PR list drops the tabs", go: u(9, "", "#gpr-guide"), do: [["wait", 2000], ["link", "Pull requests"]],
       check: (s) => /\/pulls$/.test(s.path) && noView(s) && s.tabs.length === 0 },
     // The live document can keep the previous PR's embedded data after a
     // soft navigation: #12's Guide must still use #12's commits and diff.
     // (Fixture PRs are found by number: their titles change.)
-    { name: "soft navigation → PR 12 uses its own data", do: [["click", 'a[href$="/pull/12"]'], ["wait", 2500], ["click", '[data-gpt="guide"]']],
-      check: (s) => /\/pull\/12$/.test(s.path) && s.view === "gpt-guide-panel" && s.flashes.length === 0 && s.diffSource === "compare" &&
+    { name: "soft navigation → PR 12 uses its own data", do: [["click", 'a[href$="/pull/12"]'], ["wait", 2500], ["click", '[data-gpr="guide"]']],
+      check: (s) => /\/pull\/12$/.test(s.path) && s.view === "gpr-guide-panel" && s.flashes.length === 0 && s.diffSource === "compare" &&
         s.blocks === 21 && s.counts.join() === "21,12" && /\(\d+\/383\)/.test(s.coverage || "") },
     { name: "soft navigation PR 12 → PR 10 (no posts): empty tabs, PR 10's own", go: u(12), do: [["wait", 2000], ["link", "Pull requests"], ["wait", 2500], ["link", "Closed"], ["wait", 2500], ["click", 'a[href$="/pull/10"]']],
       check: (s) => /\/pull\/10$/.test(s.path) && ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
@@ -305,7 +305,7 @@ async function runLayout(name, profile, writes) {
     userDataDir: profile,
     defaultViewport: { width: 1440, height: 1000 },
   });
-  const only = process.env.GPT_ONLY ? new RegExp(process.env.GPT_ONLY, "i") : null;
+  const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
   let passed = 0;
   try {
@@ -316,8 +316,8 @@ async function runLayout(name, profile, writes) {
       const user = await page.evaluate(() => (document.querySelector('meta[name="user-login"]') || {}).content || "");
       if (!user) throw new Error(name + ": the profile is not signed in to GitHub");
     }
-    await page.evaluate(() => { try { localStorage.removeItem("gpt:diff-layout"); } catch (e) {} });
-    // GPT_ONLY picks whole groups (a page load and the steps after it),
+    await page.evaluate(() => { try { localStorage.removeItem("gpr:diff-layout"); } catch (e) {} });
+    // GPR_ONLY picks whole groups (a page load and the steps after it),
     // since each scenario builds on the ones before it.
     const groups = [];
     for (const sc of suite(L)) {
@@ -329,7 +329,7 @@ async function runLayout(name, profile, writes) {
       if (sc.go) {
         await page.goto(sc.go, { waitUntil: "load", timeout: 60000 });
         // Wait for our tabs (or give up quietly: some PRs have none).
-        await page.waitForSelector(".gpt-tab", { timeout: 8000 }).catch(() => {});
+        await page.waitForSelector(".gpr-tab", { timeout: 8000 }).catch(() => {});
       }
       let before = null;
       let stepFailed = null;
@@ -363,7 +363,7 @@ async function runLayout(name, profile, writes) {
 /* Deletes the review comments this run posted (found by MARKER). */
 function cleanUp() {
   const { execFileSync } = require("child_process");
-  const repo = process.env.GPT_REPO || "hadde-bauer/guided-pr-tabs";
+  const repo = process.env.GPR_REPO || "hadde-bauer/guided-pr-tabs";
   const pages = JSON.parse(execFileSync("gh", ["api", "--paginate", "--slurp", "repos/" + repo + "/pulls/12/comments?per_page=100"], { encoding: "utf8" }));
   const mine = [].concat(...pages).filter((c) => (c.body || "").includes(MARKER));
   // Replies first, then the comments they answer.
@@ -373,15 +373,15 @@ function cleanUp() {
 }
 
 async function main() {
-  const signedInProfile = process.env.GPT_PROFILE ? path.resolve(process.env.GPT_PROFILE) : null;
-  const wanted = process.env.GPT_LAYOUTS ? process.env.GPT_LAYOUTS.split(",")
+  const signedInProfile = process.env.GPR_PROFILE ? path.resolve(process.env.GPR_PROFILE) : null;
+  const wanted = process.env.GPR_LAYOUTS ? process.env.GPR_LAYOUTS.split(",")
     : signedInProfile ? ["overview", "react", "loggedout"] : ["loggedout"];
   let failed = 0;
   let passed = 0;
   for (const name of wanted) {
     if (!LAYOUTS[name]) throw new Error("unknown layout " + name);
-    if (LAYOUTS[name].signedIn && !signedInProfile) throw new Error(name + " needs GPT_PROFILE (a signed-in Firefox profile)");
-    const temp = LAYOUTS[name].signedIn ? null : fs.mkdtempSync(path.join(os.tmpdir(), "gpt-e2e-"));
+    if (LAYOUTS[name].signedIn && !signedInProfile) throw new Error(name + " needs GPR_PROFILE (a signed-in Firefox profile)");
+    const temp = LAYOUTS[name].signedIn ? null : fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-"));
     try {
       const result = await runLayout(name, temp || signedInProfile, WRITE && name === wanted[0]);
       failed += result.failed;

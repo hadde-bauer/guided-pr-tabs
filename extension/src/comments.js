@@ -6,7 +6,7 @@
    token passes through the page. */
 (function (root) {
   "use strict";
-  var Ext = root.GPTExt;
+  var Ext = root.GuidedPRExt;
 
   /* The PR's comments as threads: { root, replies[] } keyed by
      path, side and line. Outdated threads (no current line) are left out:
@@ -101,6 +101,6 @@
     return model;
   }
 
-  root.GPTComments = { create: create, Threads: Threads };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTComments;
+  root.GuidedPRComments = { create: create, Threads: Threads };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRComments;
 })(typeof window !== "undefined" ? window : globalThis);

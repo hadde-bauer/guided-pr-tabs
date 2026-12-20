@@ -16,7 +16,7 @@ feature by feature.
 | --- | --- | --- |
 | Review Guide and Review Assets tabs beside the PR's own tabs, with counts (0 when empty) | ✅ | ⬜ |
 | Every page layout (GitHub: logged out, React, Overview preview) | ✅ | ⬜ |
-| Links that open a tab (`#gpt-guide`, `#gpt-assets`), Back/Forward, reload | ✅ | ⬜ |
+| Links that open a tab (`#gpr-guide`, `#gpr-assets`), Back/Forward, reload | ✅ | ⬜ |
 | Soft navigation between PRs; tabs come back when the page re-renders | ✅ | ⬜ |
 | Posts read from the comments' Markdown source (JSON), never the rendered page | ✅ | ⬜ |
 | Only trusted authors count (author, owner, member, collaborator); newest valid post wins; a broken newer post keeps the last good one with a warning | ✅ | ⬜ |
@@ -209,8 +209,8 @@ output and the temporary folder with the prompt and diff it was given.
 npm test                 # parsers, the content script on captured pages of every layout, comments, helper
 npm run lint             # syntax + manifest check
 sh tools/package.sh      # build dist/guided-pr-tabs.xpi
-GPT_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
-GPT_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
+GPR_PROFILE=dir npm run e2e   # real Firefox, fixture PRs #3–#12, in all three layouts
+GPR_PROFILE=dir node tools/capture-fixtures.js   # refresh test/fixtures from GitHub
 node tools/shoot.js out "https://github.com/o/r/pull/1|guide"   # screenshots
 node tools/agent-client.js '{"type":"detect"}'                 # talk to the local agent helper
 ```
@@ -220,16 +220,16 @@ reload, native tabs, placeholders, Files changed, Commits, Checks, soft
 navigation between PRs, layout menu, expanding, review state, images,
 review threads) in each layout: `loggedout` (a fresh profile), `react`
 (`?overview=false`) and `overview` (the account's Overview preview).
-`GPT_PROFILE` is a Firefox profile signed in to GitHub
-(`GPT_PROFILE=dir HEADFUL=1 node tools/shoot.js login` creates one: sign in in the window that opens); `GPT_LAYOUTS=overview,react`
-picks layouts, `GPT_ONLY=regex` picks scenarios, and `GPT_E2E_WRITE=1`
+`GPR_PROFILE` is a Firefox profile signed in to GitHub
+(`GPR_PROFILE=dir HEADFUL=1 node tools/shoot.js login` creates one: sign in in the window that opens); `GPR_LAYOUTS=overview,react`
+picks layouts, `GPR_ONLY=regex` picks scenarios, and `GPR_E2E_WRITE=1`
 also posts a review comment and a reply on PR #12 from the Guide and
 deletes them afterwards.
 
 ### Structure
 
 Content scripts load in manifest order; each module is a global
-(`GPTCore`, `GPTExt`, …) without a build step.
+(`GuidedPRCore`, `GuidedPRExt`, …) without a build step.
 
 - `core.js`: posts, diffs and Guide plans; no DOM and no platform (also
   runs in Node).

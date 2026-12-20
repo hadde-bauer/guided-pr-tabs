@@ -8,15 +8,15 @@ const fs = require("fs");
 const os = require("os");
 const puppeteer = require("puppeteer-core");
 
-const EXT = process.env.GPT_EXT || path.resolve(__dirname, "..", "extension");
+const EXT = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 
 async function main() {
   const [outdir, ...specs] = process.argv.slice(2);
   if (!outdir || (!specs.length && outdir !== "login")) { console.error("usage: shoot.js <outdir> <url|actions>..."); process.exit(2); }
   if (outdir !== "login") fs.mkdirSync(outdir, { recursive: true });
-  // GPT_PROFILE keeps a persistent (e.g. signed-in) profile between runs.
-  const persistent = !!process.env.GPT_PROFILE;
-  const profile = persistent ? path.resolve(process.env.GPT_PROFILE) : fs.mkdtempSync(path.join(os.tmpdir(), "gpt-ff-"));
+  // GPR_PROFILE keeps a persistent (e.g. signed-in) profile between runs.
+  const persistent = !!process.env.GPR_PROFILE;
+  const profile = persistent ? path.resolve(process.env.GPR_PROFILE) : fs.mkdtempSync(path.join(os.tmpdir(), "gpr-ff-"));
   fs.mkdirSync(profile, { recursive: true });
   const browser = await puppeteer.launch({
     browser: "firefox",
@@ -32,7 +32,7 @@ async function main() {
     const id = await browser.installExtension(EXT);
     console.log("installed", id);
     const page = await browser.newPage();
-    page.on("console", (m) => { if (/gpt|GPT|Guided/.test(m.text())) console.log("console:", m.text()); });
+    page.on("console", (m) => { if (/gpr|GuidedPR|Guided/.test(m.text())) console.log("console:", m.text()); });
     page.on("pageerror", (e) => console.log("pageerror:", e.message));
     if (outdir === "login") {
       await page.goto("https://github.com/login");
@@ -55,7 +55,7 @@ async function main() {
         if (verb === "wait") await new Promise((r) => setTimeout(r, Number(arg)));
         else if (verb === "full") full = true;
         else if (verb === "click") {
-          const sel = arg === "guide" || arg === "assets" ? `[data-gpt="${arg}"]` : arg;
+          const sel = arg === "guide" || arg === "assets" ? `[data-gpr="${arg}"]` : arg;
           const el = await page.$(sel);
           if (!el) console.log("missing for click:", sel);
           else { await el.evaluate((e) => e.click()); await new Promise((r) => setTimeout(r, 2500)); }
@@ -94,9 +94,9 @@ async function main() {
       }
       const info = await page.evaluate(() => ({
         url: location.href,
-        tabs: Array.from(document.querySelectorAll(".gpt-tab")).map((t) => t.textContent.trim() + (t.closest("form,.CommentBox,[class*=Editor]") ? " (IN EDITOR!)" : "")),
-        panels: Array.from(document.querySelectorAll("[id^=gpt-][id$=-panel]")).map((p) => p.id),
-        placeholders: document.querySelectorAll(".gpt-placeholder").length,
+        tabs: Array.from(document.querySelectorAll(".gpr-tab")).map((t) => t.textContent.trim() + (t.closest("form,.CommentBox,[class*=Editor]") ? " (IN EDITOR!)" : "")),
+        panels: Array.from(document.querySelectorAll("[id^=gpr-][id$=-panel]")).map((p) => p.id),
+        placeholders: document.querySelectorAll(".gpr-placeholder").length,
       }));
       const file = path.join(outdir, String(++n).padStart(2, "0") + ".png");
       await page.screenshot({ path: file, fullPage: full });

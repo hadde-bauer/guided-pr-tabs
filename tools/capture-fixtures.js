@@ -6,7 +6,7 @@
    holds the PR's timeline items (where placeholders go). The PR's data
    (page_data/header, description, issue_comments) is saved as JSON, the
    header trimmed to what the extension reads. The extension is not loaded.
-   Usage: GPT_PROFILE=<signed-in profile> node tools/capture-fixtures.js */
+   Usage: GPR_PROFILE=<signed-in profile> node tools/capture-fixtures.js */
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -63,7 +63,7 @@ async function capture() {
   // No React content area (classic pages): the timeline after the nav.
   if (!/PageLayout-PageLayoutContent/.test(node.innerHTML) && timeline.length) {
     const main = document.createElement("div");
-    main.className = "gpt-fixture-timeline";
+    main.className = "gpr-fixture-timeline";
     timeline.forEach((item) => main.appendChild(clean(item.cloneNode(true))));
     node.appendChild(main);
   }
@@ -87,8 +87,8 @@ async function capture() {
 }
 
 async function main() {
-  if (!process.env.GPT_PROFILE) throw new Error("GPT_PROFILE (a Firefox profile signed in to GitHub) is required");
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gpt-capture-"));
+  if (!process.env.GPR_PROFILE) throw new Error("GPR_PROFILE (a Firefox profile signed in to GitHub) is required");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-capture-"));
   fs.mkdirSync(OUT, { recursive: true });
   try {
     for (const signedIn of [true, false]) {
@@ -96,7 +96,7 @@ async function main() {
         browser: "firefox",
         executablePath: process.env.FIREFOX || "/usr/bin/firefox",
         headless: true,
-        userDataDir: signedIn ? path.resolve(process.env.GPT_PROFILE) : temp,
+        userDataDir: signedIn ? path.resolve(process.env.GPR_PROFILE) : temp,
         defaultViewport: { width: 1440, height: 1000 },
       });
       try {

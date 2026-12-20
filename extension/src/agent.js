@@ -6,10 +6,10 @@
    When it is posted, the dialog closes and the Guide reloads in place. */
 (function (root) {
   "use strict";
-  var Ext = root.GPTExt;
+  var Ext = root.GuidedPRExt;
   var api = Ext.api();
   var el = Ext.el;
-  var Icons = root.GPTIcons;
+  var Icons = root.GuidedPRIcons;
   // Saved choice ({ tool, model }): per repository, and the last one used
   // as the default for repositories without one. browser.storage.local
   // belongs to the add-on (GitHub's own scripts cannot read it).
@@ -23,17 +23,17 @@
   function spinner(doc) {
     var ns = "http://www.w3.org/2000/svg";
     var svg = doc.createElementNS(ns, "svg");
-    svg.setAttribute("class", "gpt-spinner");
+    svg.setAttribute("class", "gpr-spinner");
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("width", "16");
     svg.setAttribute("height", "16");
     svg.setAttribute("aria-hidden", "true");
     var track = doc.createElementNS(ns, "circle");
     track.setAttribute("cx", "8"); track.setAttribute("cy", "8"); track.setAttribute("r", "7");
-    track.setAttribute("class", "gpt-spinner-track");
+    track.setAttribute("class", "gpr-spinner-track");
     var arc = doc.createElementNS(ns, "path");
     arc.setAttribute("d", "M15 8a7 7 0 0 0-7-7");
-    arc.setAttribute("class", "gpt-spinner-arc");
+    arc.setAttribute("class", "gpr-spinner-arc");
     svg.appendChild(track);
     svg.appendChild(arc);
     return svg;
@@ -60,21 +60,21 @@
      with the agent's current action, a failed one in red. Times of the
      running step update on tick(). */
   function progressView(doc, state) {
-    var box = el(doc, "div", "gpt-progress");
+    var box = el(doc, "div", "gpr-progress");
     // Inside the dialog's live region: not read out on every update.
     box.setAttribute("aria-live", "off");
-    var list = el(doc, "ol", "gpt-steps");
+    var list = el(doc, "ol", "gpr-steps");
     (state.steps || []).forEach(function (step) {
       var kind = step.failed ? "failed" : step.endedAt ? "done" : "running";
-      var item = el(doc, "li", "gpt-step gpt-step-" + kind);
-      var mark = el(doc, "span", "gpt-step-mark", kind === "failed" ? "\u2715" : kind === "done" ? "\u2713" : "");
+      var item = el(doc, "li", "gpr-step gpr-step-" + kind);
+      var mark = el(doc, "span", "gpr-step-mark", kind === "failed" ? "\u2715" : kind === "done" ? "\u2713" : "");
       if (kind === "running") mark.appendChild(spinner(doc));
       item.appendChild(mark);
-      item.appendChild(el(doc, "span", "gpt-step-label", STEP_LABELS[step.id] || step.id));
-      var time = el(doc, "span", "gpt-step-time", step.endedAt ? seconds(step.endedAt - step.startedAt) : "");
+      item.appendChild(el(doc, "span", "gpr-step-label", STEP_LABELS[step.id] || step.id));
+      var time = el(doc, "span", "gpr-step-time", step.endedAt ? seconds(step.endedAt - step.startedAt) : "");
       if (!step.endedAt) time.dataset.since = String(step.startedAt);
       item.appendChild(time);
-      if (kind === "running" && state.activity) item.appendChild(el(doc, "div", "gpt-step-activity", state.activity));
+      if (kind === "running" && state.activity) item.appendChild(el(doc, "div", "gpr-step-activity", state.activity));
       list.appendChild(item);
     });
     box.appendChild(list);
@@ -83,7 +83,7 @@
 
   /* Live time of the running step. */
   function tickProgress(root, now) {
-    Array.prototype.forEach.call(root.querySelectorAll(".gpt-step-time[data-since]"), function (t) {
+    Array.prototype.forEach.call(root.querySelectorAll(".gpr-step-time[data-since]"), function (t) {
       t.textContent = seconds(now - Number(t.dataset.since));
     });
   }
@@ -117,11 +117,11 @@
   function brandIcon(doc, name) {
     if (!name || !api || !api.runtime || !api.runtime.getURL) {
       var fallback = Icons ? Icons.icon(doc, "terminal") : el(doc, "span");
-      fallback.classList.add("gpt-brand");
+      fallback.classList.add("gpr-brand");
       return fallback;
     }
-    var wrap = el(doc, "span", "gpt-brand");
-    [[name, DARK_VARIANTS[name] ? "gpt-brand-on-light" : null], [DARK_VARIANTS[name], "gpt-brand-on-dark"]].forEach(function (pair) {
+    var wrap = el(doc, "span", "gpr-brand");
+    [[name, DARK_VARIANTS[name] ? "gpr-brand-on-light" : null], [DARK_VARIANTS[name], "gpr-brand-on-dark"]].forEach(function (pair) {
       if (!pair[0]) return;
       var img = el(doc, "img", pair[1]);
       img.src = api.runtime.getURL("icons/brands/" + pair[0] + ".svg");
@@ -167,15 +167,15 @@
     if (finished[key]) return;
     finished[key] = true;
     if (port) try { port.postMessage({ type: "forget", prKey: pr.key }); } catch (e) {}
-    var overlay = doc.querySelector(".gpt-overlay");
-    if (overlay && overlay.gptClose) overlay.gptClose();
+    var overlay = doc.querySelector(".gpr-overlay");
+    if (overlay && overlay.gprClose) overlay.gprClose();
     if (onDone) onDone(state);
   }
 
   /* Toolbar button. Shows a spinner while a job for this PR is running.
      first: the PR has no Guide yet ("Generate" instead of "Regenerate"). */
   function buildButton(doc, pr, onDone, first) {
-    var button = el(doc, "button", "gpt-button gpt-button-sm gpt-button-primary gpt-regenerate");
+    var button = el(doc, "button", "gpr-button gpr-button-sm gpr-button-primary gpr-regenerate");
     button.type = "button";
     var idle = first ? "Generate Guide locally" : "Regenerate Guide locally";
     var busy = first ? "Generating Guide\u2026" : "Regenerating Guide\u2026";
@@ -184,8 +184,8 @@
     var port = connect();
     function show(state) {
       var running = state && state.status === "running";
-      button.classList.toggle("gpt-busy", !!running);
-      var spin = button.querySelector(".gpt-spinner");
+      button.classList.toggle("gpr-busy", !!running);
+      var spin = button.querySelector(".gpr-spinner");
       if (running && !spin) button.insertBefore(spinner(doc), label);
       if (!running && spin) spin.remove();
       label.textContent = running ? busy : idle;
@@ -203,7 +203,7 @@
     }
     button.addEventListener("click", function () { openDialog(doc, pr, onDone, first); });
     // The Guide view calls this when it goes away.
-    button.gptDispose = function () { if (port) try { port.disconnect(); } catch (e) {} };
+    button.gprDispose = function () { if (port) try { port.disconnect(); } catch (e) {} };
     return button;
   }
 
@@ -223,8 +223,8 @@
     this.pending = null; // { level, item, timer }: a hover put off while aiming
     var self = this;
 
-    this.root = el(doc, "div", "gpt-picker");
-    this.button = el(doc, "button", "gpt-picker-button");
+    this.root = el(doc, "div", "gpr-picker");
+    this.button = el(doc, "button", "gpr-picker-button");
     this.button.type = "button";
     this.button.setAttribute("aria-haspopup", "menu");
     this.button.setAttribute("aria-expanded", "false");
@@ -296,7 +296,7 @@
     this.pending = { level: level, item: item, timer: null };
     var depth = this.levels.indexOf(level);
     var sub = this.levels[depth + 1];
-    if (sub && sub.parentKey !== item.gptEntry.key && this.aiming(depth)) this.restHover();
+    if (sub && sub.parentKey !== item.gprEntry.key && this.aiming(depth)) this.restHover();
     else this.applyHover();
   };
   Picker.prototype.restHover = function () {
@@ -316,7 +316,7 @@
     var at = this.levels.indexOf(pending.level);
     if (at === -1 || !pending.item.isConnected) return;
     this.focusItem(pending.item);
-    if (pending.item.gptEntry.children) this.openSub(at, pending.item, false);
+    if (pending.item.gprEntry.children) this.openSub(at, pending.item, false);
     else this.closeFrom(at + 1);
   };
 
@@ -405,21 +405,21 @@
     var parts = [tool.label];
     this.button.textContent = "";
     this.button.appendChild(brandIcon(doc, tool.brand));
-    this.button.appendChild(el(doc, "span", "gpt-picker-tool", tool.label));
+    this.button.appendChild(el(doc, "span", "gpr-picker-tool", tool.label));
     if (this.value.model) {
       var modelLabel = model ? model.label : this.value.model;
       parts.push(modelLabel);
-      this.button.appendChild(el(doc, "span", "gpt-picker-sep", "\u203A"));
+      this.button.appendChild(el(doc, "span", "gpr-picker-sep", "\u203A"));
       this.button.appendChild(brandIcon(doc, model ? model.brand : tool.brand));
-      this.button.appendChild(el(doc, "span", "gpt-picker-model", modelLabel));
+      this.button.appendChild(el(doc, "span", "gpr-picker-model", modelLabel));
     }
     if (effort) {
       parts.push(effort.label + " effort");
-      this.button.appendChild(el(doc, "span", "gpt-picker-sep", "\u203A"));
-      this.button.appendChild(el(doc, "span", "gpt-picker-effort", effort.label));
+      this.button.appendChild(el(doc, "span", "gpr-picker-sep", "\u203A"));
+      this.button.appendChild(el(doc, "span", "gpr-picker-effort", effort.label));
     }
     var caret = Icons ? Icons.icon(doc, "triangle-down") : el(doc, "span", null, "\u25BE");
-    caret.classList.add("gpt-picker-caret");
+    caret.classList.add("gpr-picker-caret");
     this.button.appendChild(caret);
     this.button.setAttribute("aria-label", "Agent: " + parts.join(", "));
   };
@@ -514,12 +514,12 @@
     var doc = this.doc;
     var self = this;
     var depth = this.levels.length;
-    var menu = el(doc, "div", "gpt-picker-menu");
+    var menu = el(doc, "div", "gpr-picker-menu");
     menu.setAttribute("role", "menu");
     menu.dataset.depth = String(depth);
     var level = { menu: menu, entries: entries, parentKey: parentKey || null };
     entries.forEach(function (entry) {
-      var item = el(doc, "div", "gpt-picker-option" + (entry.current ? " gpt-picker-current" : ""));
+      var item = el(doc, "div", "gpr-picker-option" + (entry.current ? " gpr-picker-current" : ""));
       item.setAttribute("role", entry.pick ? "menuitemradio" : "menuitem");
       if (entry.pick) item.setAttribute("aria-checked", entry.current ? "true" : "false");
       item.tabIndex = -1;
@@ -527,28 +527,28 @@
       if (entry.disabled) item.setAttribute("aria-disabled", "true");
       if (entry.children) item.setAttribute("aria-haspopup", "menu");
       if (entry.brand !== undefined) item.appendChild(brandIcon(doc, entry.brand));
-      item.appendChild(el(doc, "span", "gpt-picker-label", entry.label));
+      item.appendChild(el(doc, "span", "gpr-picker-label", entry.label));
       if (entry.chips && entry.chips.length) {
         // How isolated the CLI runs (from the agent config).
-        var chips = el(doc, "span", "gpt-picker-chips");
+        var chips = el(doc, "span", "gpr-picker-chips");
         if (entry.detail) chips.title = entry.detail;
         entry.chips.forEach(function (chip) {
-          chips.appendChild(el(doc, "span", "gpt-chip" + (chip.warn ? " gpt-chip-warn" : ""), chip.text));
+          chips.appendChild(el(doc, "span", "gpr-chip" + (chip.warn ? " gpr-chip-warn" : ""), chip.text));
         });
         item.appendChild(chips);
       }
-      if (entry.note) item.appendChild(el(doc, "span", "gpt-picker-note", entry.note));
+      if (entry.note) item.appendChild(el(doc, "span", "gpr-picker-note", entry.note));
       if (entry.current && entry.pick && Icons) {
         var check = Icons.icon(doc, "check");
-        check.classList.add("gpt-picker-check");
+        check.classList.add("gpr-picker-check");
         item.appendChild(check);
       }
       if (entry.children && !entry.disabled) {
-        var chevron = el(doc, "span", "gpt-picker-chevron", "\u203A");
+        var chevron = el(doc, "span", "gpr-picker-chevron", "\u203A");
         chevron.setAttribute("aria-hidden", "true");
         item.appendChild(chevron);
       }
-      item.gptEntry = entry;
+      item.gprEntry = entry;
       item.addEventListener("mouseenter", function () {
         if (!entry.disabled) self.hover(level, item);
       });
@@ -586,7 +586,7 @@
 
   /* Opens the submenu of item (in level depth). */
   Picker.prototype.openSub = function (depth, item, focus) {
-    var entry = item.gptEntry;
+    var entry = item.gprEntry;
     var next = this.levels[depth + 1];
     if (next && next.parentKey === entry.key) {
       if (focus) this.focusItem(next.menu.querySelector('[role^="menuitem"]:not([aria-disabled="true"])'));
@@ -611,7 +611,7 @@
   };
 
   Picker.prototype.activate = function (level, item) {
-    var entry = item.gptEntry;
+    var entry = item.gprEntry;
     if (entry.disabled) return;
     if (entry.pick) entry.pick();
     else this.openSub(this.levels.indexOf(level), item, true);
@@ -645,7 +645,7 @@
       this.focusItem(target);
       return;
     }
-    if (event.key === "ArrowRight" && item.gptEntry.children) {
+    if (event.key === "ArrowRight" && item.gprEntry.children) {
       event.preventDefault();
       this.openSub(depth, item, true);
     } else if (event.key === "Enter" || event.key === " ") {
@@ -688,59 +688,59 @@
     var action = first ? "Generate Guide" : "Regenerate Guide";
     var platform = Ext.platformOf(pr);
     var cli = platform ? platform.cli : "gh";
-    if (doc.querySelector(".gpt-overlay")) return;
+    if (doc.querySelector(".gpr-overlay")) return;
     var port = connect();
-    var overlay = el(doc, "div", "gpt-overlay");
-    var dialog = el(doc, "div", "gpt-dialog");
+    var overlay = el(doc, "div", "gpr-overlay");
+    var dialog = el(doc, "div", "gpr-dialog");
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-labelledby", "gpt-dialog-title");
+    dialog.setAttribute("aria-labelledby", "gpr-dialog-title");
     overlay.appendChild(dialog);
 
-    var header = el(doc, "div", "gpt-dialog-header");
-    var title = el(doc, "h2", "gpt-dialog-title", action);
-    title.id = "gpt-dialog-title";
-    var close = el(doc, "button", "gpt-dialog-close", "\u00D7");
+    var header = el(doc, "div", "gpr-dialog-header");
+    var title = el(doc, "h2", "gpr-dialog-title", action);
+    title.id = "gpr-dialog-title";
+    var close = el(doc, "button", "gpr-dialog-close", "\u00D7");
     close.type = "button";
     close.setAttribute("aria-label", "Close");
     header.appendChild(title);
     header.appendChild(close);
     dialog.appendChild(header);
 
-    var body = el(doc, "div", "gpt-dialog-body");
-    var warning = el(doc, "div", "gpt-dialog-warning");
+    var body = el(doc, "div", "gpr-dialog-body");
+    var warning = el(doc, "div", "gpr-dialog-warning");
     if (Icons) warning.appendChild(Icons.icon(doc, "alert"));
     warning.appendChild(el(doc, "p", null,
       (first ? "Generating" : "Regenerating") + " the Guide clones this pull request into a temporary folder and summarizes its changes " +
       "with the agent CLI installed on your computer. The agent runs read-only, without shell access. " +
       "To be safe, only " + (first ? "generate" : "regenerate") + " Guides for repositories and pull requests you trust."));
     body.appendChild(warning);
-    body.appendChild(el(doc, "p", "gpt-dialog-text",
+    body.appendChild(el(doc, "p", "gpr-dialog-text",
       "The new Guide for pull request #" + pr.number + " is posted as your comment (via " + cli + " CLI), and the Guide tab updates."));
 
-    var field = el(doc, "div", "gpt-field");
-    var fieldLabel = el(doc, "span", "gpt-field-label", "Agent");
-    fieldLabel.id = "gpt-agent-label";
+    var field = el(doc, "div", "gpr-field");
+    var fieldLabel = el(doc, "span", "gpr-field-label", "Agent");
+    fieldLabel.id = "gpr-agent-label";
     field.appendChild(fieldLabel);
     var picker = new Picker(doc, function () {
       if (current && current.status === "error" && !current.type) render(null);
       else if (!current) render(null);
     });
-    picker.button.setAttribute("aria-describedby", "gpt-agent-label");
+    picker.button.setAttribute("aria-describedby", "gpr-agent-label");
     field.appendChild(picker.root);
-    field.appendChild(el(doc, "p", "gpt-field-hint", "Remembered for this repository."));
+    field.appendChild(el(doc, "p", "gpr-field-hint", "Remembered for this repository."));
     body.appendChild(field);
 
-    var status = el(doc, "div", "gpt-dialog-status");
+    var status = el(doc, "div", "gpr-dialog-status");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     body.appendChild(status);
     dialog.appendChild(body);
 
-    var footer = el(doc, "div", "gpt-dialog-footer");
-    var secondary = el(doc, "button", "gpt-button", "Cancel");
+    var footer = el(doc, "div", "gpr-dialog-footer");
+    var secondary = el(doc, "button", "gpr-button", "Cancel");
     secondary.type = "button";
-    var primary = el(doc, "button", "gpt-button gpt-button-primary", action);
+    var primary = el(doc, "button", "gpr-button gpr-button-primary", action);
     primary.type = "button";
     footer.appendChild(secondary);
     footer.appendChild(primary);
@@ -751,17 +751,17 @@
 
     function setStatus(kind, text, extra) {
       status.textContent = "";
-      status.className = "gpt-dialog-status" + (kind ? " gpt-status-" + kind : "");
+      status.className = "gpr-dialog-status" + (kind ? " gpr-status-" + kind : "");
       if (!kind) return;
-      var line = el(doc, "div", "gpt-status-line");
+      var line = el(doc, "div", "gpr-status-line");
       if (kind === "running" || kind === "loading") line.appendChild(spinner(doc));
-      line.appendChild(el(doc, "span", "gpt-status-text", text));
-      if (kind === "running") line.appendChild(el(doc, "span", "gpt-status-time"));
+      line.appendChild(el(doc, "span", "gpr-status-text", text));
+      if (kind === "running") line.appendChild(el(doc, "span", "gpr-status-time"));
       status.appendChild(line);
       if (extra) status.appendChild(extra);
     }
     function tick() {
-      var timeEl = status.querySelector(".gpt-status-time");
+      var timeEl = status.querySelector(".gpr-status-time");
       if (timeEl && current && current.startedAt) timeEl.textContent = elapsed(Date.now() - current.startedAt);
       tickProgress(status, Date.now());
     }
@@ -789,7 +789,7 @@
         secondary.textContent = "Stop";
         var running = el(doc, "div");
         running.appendChild(progressView(doc, state));
-        running.appendChild(el(doc, "p", "gpt-status-note", "You can close this window: the agent keeps running, and the Guide updates when it is posted."));
+        running.appendChild(el(doc, "p", "gpr-status-note", "You can close this window: the agent keeps running, and the Guide updates when it is posted."));
         setStatus("running", state.message || "Working\u2026", running);
         tick();
         timer = setInterval(tick, 1000);
@@ -801,8 +801,8 @@
         secondary.textContent = "Close";
         var more = el(doc, "div");
         if (state.steps && state.steps.length > 1) more.appendChild(progressView(doc, state));
-        if (state.detail) more.appendChild(el(doc, "pre", "gpt-status-detail", state.detail));
-        if (state.workdir) more.appendChild(el(doc, "p", "gpt-status-note", "The checkout, prompt and agent output are kept in " + state.workdir + "."));
+        if (state.detail) more.appendChild(el(doc, "pre", "gpr-status-detail", state.detail));
+        if (state.workdir) more.appendChild(el(doc, "p", "gpr-status-note", "The checkout, prompt and agent output are kept in " + state.workdir + "."));
         setStatus("error", state.message || "Something went wrong.", more);
       }
     }
@@ -814,7 +814,7 @@
       doc.removeEventListener("keydown", onKey, true);
       if (port) try { port.disconnect(); } catch (e) {}
     }
-    overlay.gptClose = dismiss;
+    overlay.gprClose = dismiss;
     function onKey(event) {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -890,6 +890,6 @@
     picker.button.focus();
   }
 
-  root.GPTAgent = { buildButton: buildButton, openDialog: openDialog, Picker: Picker };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTAgent;
+  root.GuidedPRAgent = { buildButton: buildButton, openDialog: openDialog, Picker: Picker };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRAgent;
 })(typeof window !== "undefined" ? window : globalThis);

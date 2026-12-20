@@ -1,12 +1,12 @@
 /* Guide tab: the PR's changes regrouped into the author's semantic blocks.
-   Renders from the parsed unified diff (GPTCore.parseUnifiedDiff), so it
+   Renders from the parsed unified diff (GuidedPRCore.parseUnifiedDiff), so it
    works on every PR page and does not depend on the platform's diff DOM.
    Each block shows its explanation next to its slice of the diff.
    Registers the "guide" tab (tabs.js). */
 (function (root) {
   "use strict";
-  var Core = root.GPTCore;
-  var Ext = root.GPTExt;
+  var Core = root.GuidedPRCore;
+  var Ext = root.GuidedPRExt;
   var el = Ext.el;
 
   // Unchanged lines shown above and below each change, as in Files changed.
@@ -47,18 +47,18 @@
   }
 
   function diffStat(doc, add, del) {
-    var stat = el(doc, "span", "gpt-diffstat");
-    stat.appendChild(el(doc, "span", "gpt-add", "+" + add));
-    stat.appendChild(el(doc, "span", "gpt-del", "\u2212" + del));
+    var stat = el(doc, "span", "gpr-diffstat");
+    stat.appendChild(el(doc, "span", "gpr-add", "+" + add));
+    stat.appendChild(el(doc, "span", "gpr-del", "\u2212" + del));
     return stat;
   }
 
   var EXPAND_STEP = 20;
   var IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|tiff?)$/i;
-  var LAYOUT_KEY = "gpt:diff-layout";
+  var LAYOUT_KEY = "gpr:diff-layout";
 
   function icon(doc, name) {
-    return root.GPTIcons ? root.GPTIcons.icon(doc, name) : doc.createTextNode("");
+    return root.GuidedPRIcons ? root.GuidedPRIcons.icon(doc, name) : doc.createTextNode("");
   }
 
   function readLayout() {
@@ -69,38 +69,38 @@
 
   /* addButton: the "+" that opens a review comment on this line, or null. */
   function codeCell(doc, kind, text, addButton) {
-    var code = el(doc, "td", "gpt-code");
+    var code = el(doc, "td", "gpr-code");
     if (addButton) code.appendChild(addButton);
-    code.appendChild(el(doc, "span", "gpt-marker", Core.lineSide({ kind: kind })));
+    code.appendChild(el(doc, "span", "gpr-marker", Core.lineSide({ kind: kind })));
     code.appendChild(doc.createTextNode(text));
     return code;
   }
 
   /* row: { kind, text, oldLine, newLine, expanded } */
   function unifiedRow(doc, row, addButton) {
-    var tr = el(doc, "tr", "gpt-line gpt-" + row.kind + (row.expanded ? " gpt-expanded" : ""));
-    tr.appendChild(el(doc, "td", "gpt-num", row.oldLine != null ? String(row.oldLine) : ""));
-    tr.appendChild(el(doc, "td", "gpt-num", row.newLine != null ? String(row.newLine) : ""));
+    var tr = el(doc, "tr", "gpr-line gpr-" + row.kind + (row.expanded ? " gpr-expanded" : ""));
+    tr.appendChild(el(doc, "td", "gpr-num", row.oldLine != null ? String(row.oldLine) : ""));
+    tr.appendChild(el(doc, "td", "gpr-num", row.newLine != null ? String(row.newLine) : ""));
     tr.appendChild(codeCell(doc, row.kind, row.text, addButton));
     return tr;
   }
 
   function splitHalf(doc, tr, row, side, addButton) {
     if (!row) {
-      tr.appendChild(el(doc, "td", "gpt-num gpt-empty"));
-      tr.appendChild(el(doc, "td", "gpt-code gpt-empty"));
+      tr.appendChild(el(doc, "td", "gpr-num gpr-empty"));
+      tr.appendChild(el(doc, "td", "gpr-code gpr-empty"));
       return;
     }
     var num = side === "old" ? row.oldLine : row.newLine;
-    var numCell = el(doc, "td", "gpt-num gpt-" + row.kind, num != null ? String(num) : "");
+    var numCell = el(doc, "td", "gpr-num gpr-" + row.kind, num != null ? String(num) : "");
     var code = codeCell(doc, row.kind, row.text, addButton);
-    code.className += " gpt-" + row.kind;
+    code.className += " gpr-" + row.kind;
     tr.appendChild(numCell);
     tr.appendChild(code);
   }
 
   function splitRow(doc, left, right, expanded, buttons) {
-    var tr = el(doc, "tr", "gpt-line gpt-split-row" + (expanded ? " gpt-expanded" : ""));
+    var tr = el(doc, "tr", "gpr-line gpr-split-row" + (expanded ? " gpr-expanded" : ""));
     splitHalf(doc, tr, left, "old", buttons && buttons.left);
     splitHalf(doc, tr, right, "new", buttons && buttons.right);
     return tr;
@@ -112,7 +112,7 @@
      active. Sanitised once per comment; renders clone it. */
   var renderedBodies = new WeakMap();
   function commentBody(doc, comment) {
-    var box = el(doc, "div", "gpt-comment-body markdown-body");
+    var box = el(doc, "div", "gpr-comment-body markdown-body");
     if (!comment.bodyHtml) {
       box.appendChild(el(doc, "p", null, comment.body || ""));
       return box;
@@ -138,8 +138,8 @@
      send(body) -> Promise posts it; close() drops the form; rerender()
      shows the busy and error states. */
   function commentForm(doc, state, labels, send, close, rerender) {
-    var form = el(doc, "div", "gpt-comment-form");
-    var area = el(doc, "textarea", "gpt-input gpt-comment-input");
+    var form = el(doc, "div", "gpr-comment-form");
+    var area = el(doc, "textarea", "gpr-input gpr-comment-input");
     area.rows = 4;
     area.placeholder = labels.placeholder;
     area.setAttribute("aria-label", labels.placeholder);
@@ -151,15 +151,15 @@
       else if (event.key === "Escape") { event.preventDefault(); close(); }
     });
     form.appendChild(area);
-    var actions = el(doc, "div", "gpt-comment-actions");
-    actions.appendChild(el(doc, "span", "gpt-comment-status" + (state.error ? " gpt-comment-error" : ""),
+    var actions = el(doc, "div", "gpr-comment-actions");
+    actions.appendChild(el(doc, "span", "gpr-comment-status" + (state.error ? " gpr-comment-error" : ""),
       state.busy ? labels.busy : state.error || ""));
-    var cancel = el(doc, "button", "gpt-button gpt-button-sm", "Cancel");
+    var cancel = el(doc, "button", "gpr-button gpr-button-sm", "Cancel");
     cancel.type = "button";
     cancel.disabled = !!state.busy;
     cancel.addEventListener("click", close);
     actions.appendChild(cancel);
-    var ok = el(doc, "button", "gpt-button gpt-button-sm gpt-button-primary gpt-comment-submit", labels.submit);
+    var ok = el(doc, "button", "gpr-button gpr-button-sm gpr-button-primary gpr-comment-submit", labels.submit);
     ok.type = "button";
     ok.disabled = !!state.busy;
     ok.addEventListener("click", submit);
@@ -183,7 +183,7 @@
 
   /* Without the local helper: how to comment instead. */
   function helperNote(doc, ctx, file, target) {
-    var note = el(doc, "div", "gpt-comment-note");
+    var note = el(doc, "div", "gpr-comment-note");
     note.appendChild(doc.createTextNode("Commenting from the Guide uses the local helper and your " +
       (ctx.platform ? ctx.platform.cli : "CLI") + " login: run native/install.sh once. Or "));
     var link = el(doc, "a", null, "comment in Files changed");
@@ -215,9 +215,9 @@
     this.replies = {};      // open reply forms by thread root id: { draft, busy, error }
     var self = this;
     Core.withContext(file, claimed, CONTEXT_LINES).forEach(function (i) { self.shownLines[i] = true; });
-    this.element = el(doc, "div", "gpt-file");
+    this.element = el(doc, "div", "gpr-file");
     this.element.appendChild(this.header());
-    this.body = el(doc, "div", "gpt-file-body");
+    this.body = el(doc, "div", "gpr-file-body");
     this.element.appendChild(this.body);
     this.render();
   }
@@ -226,16 +226,16 @@
     var doc = this.doc;
     var file = this.file;
     var options = this.options;
-    var header = el(doc, "div", "gpt-file-header");
+    var header = el(doc, "div", "gpr-file-header");
     var lines = this.claimed.map(function (i) { return file.lines[i]; });
-    header.appendChild(el(doc, "span", "gpt-file-path", file.path));
-    if (file.binary) header.appendChild(el(doc, "span", "gpt-range", file.status === "added" ? "Added" : file.status === "removed" ? "Removed" : "Binary"));
+    header.appendChild(el(doc, "span", "gpr-file-path", file.path));
+    if (file.binary) header.appendChild(el(doc, "span", "gpr-range", file.status === "added" ? "Added" : file.status === "removed" ? "Removed" : "Binary"));
     else header.appendChild(diffStat(doc,
       lines.filter(function (l) { return l.kind === "addition"; }).length,
       lines.filter(function (l) { return l.kind === "deletion"; }).length));
-    if (options.label) header.appendChild(el(doc, "span", "gpt-range", options.label));
+    if (options.label) header.appendChild(el(doc, "span", "gpr-range", options.label));
     if (this.ctx.filesHref) {
-      var link = el(doc, "a", "gpt-file-link", "View in Files changed");
+      var link = el(doc, "a", "gpr-file-link", "View in Files changed");
       var first = lines.filter(function (l) { return l.newLine != null; })[0];
       link.href = this.ctx.fileLink(file, "RIGHT", first ? first.newLine : null);
       header.appendChild(link);
@@ -327,13 +327,13 @@
     else if (!next) buttons.push(!unknown && known <= EXPAND_STEP ? "all" : "down");
     else if (known > EXPAND_STEP) buttons.push("down", "up");
     else buttons.push("all");
-    var tr = el(doc, "tr", "gpt-expander");
-    var nums = el(doc, "td", "gpt-num gpt-expander-buttons");
+    var tr = el(doc, "tr", "gpr-expander");
+    var nums = el(doc, "td", "gpr-num gpr-expander-buttons");
     nums.colSpan = split ? 1 : 2;
     var labels = { up: "Expand up", down: "Expand down", all: "Expand all" };
     var icons = { up: "fold-up", down: "fold-down", all: "unfold" };
     buttons.forEach(function (dir) {
-      var b = el(doc, "button", "gpt-expand");
+      var b = el(doc, "button", "gpr-expand");
       b.type = "button";
       b.title = labels[dir] + (known && !unknown ? " (" + known + " hidden " + (known === 1 ? "line" : "lines") + ")" : "");
       b.setAttribute("aria-label", b.title);
@@ -348,7 +348,7 @@
       var hunk = self.file.lines[next.i].hunk;
       if (!prev || prev.t !== "l" || self.file.lines[prev.i].hunk !== hunk) text = hunk.text;
     }
-    var code = el(doc, "td", "gpt-code gpt-expander-text", self.loading ? "Loading\u2026" : text);
+    var code = el(doc, "td", "gpr-code gpr-expander-text", self.loading ? "Loading\u2026" : text);
     if (split) code.colSpan = 3;
     tr.appendChild(code);
     return tr;
@@ -360,7 +360,7 @@
     this.body.textContent = "";
     if (this.file.binary) { this.body.appendChild(this.binaryPreview()); return; }
     if (!this.claimed.length) {
-      this.body.appendChild(el(doc, "p", "gpt-file-note", "No changed lines fall in this range."));
+      this.body.appendChild(el(doc, "p", "gpr-file-note", "No changed lines fall in this range."));
       return;
     }
     var split = this.ctx.layout() === "split";
@@ -381,11 +381,11 @@
     });
     if (run.length) items.push({ run: run, prev: prev, next: null });
 
-    var scroller = el(doc, "div", "gpt-diff-scroll");
-    var table = el(doc, "table", "gpt-diff" + (split ? " gpt-diff-split" : ""));
+    var scroller = el(doc, "div", "gpr-diff-scroll");
+    var table = el(doc, "table", "gpr-diff" + (split ? " gpr-diff-split" : ""));
     if (split) {
       var cols = el(doc, "colgroup");
-      ["gpt-col-num", "gpt-col-code", "gpt-col-num", "gpt-col-code"].forEach(function (c) { cols.appendChild(el(doc, "col", c)); });
+      ["gpr-col-num", "gpr-col-code", "gpr-col-num", "gpr-col-code"].forEach(function (c) { cols.appendChild(el(doc, "col", c)); });
       table.appendChild(cols);
     }
     var tbody = el(doc, "tbody");
@@ -447,7 +447,7 @@
   DiffCard.prototype.addButton = function (target) {
     if (!target || !this.ctx.comments) return null;
     var self = this;
-    var button = el(this.doc, "button", "gpt-add-comment");
+    var button = el(this.doc, "button", "gpr-add-comment");
     button.type = "button";
     button.title = "Comment on line " + target.line;
     button.setAttribute("aria-label", "Comment on line " + target.line + (target.side === "LEFT" ? " (before)" : ""));
@@ -456,7 +456,7 @@
       event.preventDefault();
       if (!self.form || self.form.key !== target.key) self.form = { key: target.key, draft: "", busy: false, error: null };
       self.render();
-      var area = self.body.querySelector(".gpt-thread-new textarea");
+      var area = self.body.querySelector(".gpr-thread-new textarea");
       if (area) area.focus();
     });
     return button;
@@ -472,8 +472,8 @@
     targets.forEach(function (t) { threads = threads.concat(comments.threads.at(t.path, t.side, t.line)); });
     var open = this.form && targets.filter(function (t) { return t.key === self.form.key; })[0];
     if (!threads.length && !open) return;
-    var tr = el(doc, "tr", "gpt-annotation-row");
-    var td = el(doc, "td", "gpt-annotation");
+    var tr = el(doc, "tr", "gpr-annotation-row");
+    var td = el(doc, "td", "gpr-annotation");
     td.colSpan = colspan;
     threads.forEach(function (thread) { td.appendChild(self.thread(thread)); });
     if (open) td.appendChild(this.newCommentForm(open));
@@ -485,16 +485,16 @@
     var doc = this.doc;
     var self = this;
     var comments = this.ctx.comments;
-    var box = el(doc, "div", "gpt-thread");
+    var box = el(doc, "div", "gpr-thread");
     box.setAttribute("data-thread", String(thread.root.id));
     [thread.root].concat(thread.replies).forEach(function (c) {
-      var item = el(doc, "div", "gpt-comment");
-      var head = el(doc, "div", "gpt-comment-header");
+      var item = el(doc, "div", "gpr-comment");
+      var head = el(doc, "div", "gpr-comment-header");
       head.appendChild(el(doc, "strong", null, c.author || "unknown"));
       if (c.association && c.association !== "NONE") {
-        head.appendChild(el(doc, "span", "gpt-label", c.association.charAt(0) + c.association.slice(1).toLowerCase()));
+        head.appendChild(el(doc, "span", "gpr-label", c.association.charAt(0) + c.association.slice(1).toLowerCase()));
       }
-      var when = el(doc, c.url ? "a" : "span", "gpt-muted gpt-comment-time", relativeTime(c.createdAt));
+      var when = el(doc, c.url ? "a" : "span", "gpr-muted gpr-comment-time", relativeTime(c.createdAt));
       if (c.url) { when.href = c.url; when.target = "_blank"; when.rel = "noopener"; }
       if (c.createdAt) when.title = c.createdAt;
       head.appendChild(when);
@@ -503,11 +503,11 @@
       box.appendChild(item);
     });
     var id = thread.root.id;
-    var footer = el(doc, "div", "gpt-thread-footer");
+    var footer = el(doc, "div", "gpr-thread-footer");
     if (comments.helper === false) {
       // Without the helper there is no way to post from here.
       if (thread.root.url) {
-        var link = el(doc, "a", "gpt-button gpt-button-sm", "Reply on GitHub");
+        var link = el(doc, "a", "gpr-button gpr-button-sm", "Reply on GitHub");
         link.href = thread.root.url;
         link.target = "_blank";
         link.rel = "noopener";
@@ -519,7 +519,7 @@
         function () { delete self.replies[id]; self.render(); },
         function () { self.render(); }));
     } else {
-      var replyButton = el(doc, "button", "gpt-button gpt-button-sm gpt-reply", "Reply\u2026");
+      var replyButton = el(doc, "button", "gpr-button gpr-button-sm gpr-reply", "Reply\u2026");
       replyButton.type = "button";
       replyButton.addEventListener("click", function () {
         self.replies[id] = { draft: "", busy: false, error: null };
@@ -537,16 +537,16 @@
     var doc = this.doc;
     var self = this;
     var comments = this.ctx.comments;
-    var wrap = el(doc, "div", "gpt-thread gpt-thread-new");
-    wrap.appendChild(el(doc, "div", "gpt-comment-header gpt-muted",
+    var wrap = el(doc, "div", "gpr-thread gpr-thread-new");
+    wrap.appendChild(el(doc, "div", "gpr-comment-header gpr-muted",
       "Comment on " + (target.side === "LEFT" ? "the old " : "") + "line " + target.line));
     var close = function () { self.form = null; self.render(); };
     if (comments.helper === false) {
       wrap.appendChild(helperNote(doc, this.ctx, this.file, target));
-      var closeButton = el(doc, "button", "gpt-button gpt-button-sm", "Close");
+      var closeButton = el(doc, "button", "gpr-button gpr-button-sm", "Close");
       closeButton.type = "button";
       closeButton.addEventListener("click", close);
-      var footer = el(doc, "div", "gpt-comment-actions");
+      var footer = el(doc, "div", "gpr-comment-actions");
       footer.appendChild(closeButton);
       wrap.appendChild(footer);
       return wrap;
@@ -565,16 +565,16 @@
     var doc = this.doc;
     var ctx = this.ctx;
     var file = this.file;
-    var wrap = el(doc, "div", "gpt-binary");
+    var wrap = el(doc, "div", "gpr-binary");
     var sides = [];
     if (file.status !== "added" && ctx.baseSha) sides.push({ label: "Before", sha: ctx.baseSha, path: file.oldPath || file.path });
     if (file.status !== "removed" && ctx.headSha) sides.push({ label: "After", sha: ctx.headSha, path: file.path });
     if (IMAGE_RE.test(file.path) && sides.length) {
-      wrap.classList.add("gpt-binary-images");
+      wrap.classList.add("gpr-binary-images");
       sides.forEach(function (side) {
-        var figure = el(doc, "figure", "gpt-binary-side gpt-binary-" + side.label.toLowerCase());
+        var figure = el(doc, "figure", "gpr-binary-side gpr-binary-" + side.label.toLowerCase());
         if (sides.length > 1) figure.appendChild(el(doc, "figcaption", null, side.label));
-        var link = el(doc, "a", "gpt-binary-frame");
+        var link = el(doc, "a", "gpr-binary-frame");
         link.href = ctx.blobUrl(side.sha, side.path);
         link.target = "_blank";
         link.rel = "noopener";
@@ -584,7 +584,7 @@
         img.src = ctx.rawUrl(side.sha, side.path);
         img.addEventListener("error", function () {
           link.textContent = "";
-          link.appendChild(el(doc, "span", "gpt-file-note", "Image could not be loaded \u2014 open the file."));
+          link.appendChild(el(doc, "span", "gpr-file-note", "Image could not be loaded \u2014 open the file."));
         });
         link.appendChild(img);
         figure.appendChild(link);
@@ -593,10 +593,10 @@
       return wrap;
     }
     wrap.appendChild(icon(doc, "file"));
-    wrap.appendChild(el(doc, "span", "gpt-file-note", "Binary file not shown."));
+    wrap.appendChild(el(doc, "span", "gpr-file-note", "Binary file not shown."));
     var last = sides[sides.length - 1];
     if (last) {
-      var open = el(doc, "a", "gpt-file-link", "View file");
+      var open = el(doc, "a", "gpr-file-link", "View file");
       open.href = ctx.blobUrl(last.sha, last.path);
       open.target = "_blank";
       open.rel = "noopener";
@@ -633,24 +633,24 @@
 
   /* Toolbar menu like the Files changed gear: Layout · Unified / Split. */
   function layoutMenu(doc, current, onChange) {
-    var wrap = el(doc, "div", "gpt-menu-wrap");
-    var button = el(doc, "button", "gpt-button gpt-button-sm gpt-button-icon");
+    var wrap = el(doc, "div", "gpr-menu-wrap");
+    var button = el(doc, "button", "gpr-button gpr-button-sm gpr-button-icon");
     button.type = "button";
     button.title = "Diff view settings";
     button.setAttribute("aria-label", "Diff view settings");
     button.setAttribute("aria-haspopup", "true");
     button.setAttribute("aria-expanded", "false");
     button.appendChild(icon(doc, "gear"));
-    var menu = el(doc, "div", "gpt-menu");
+    var menu = el(doc, "div", "gpr-menu");
     menu.setAttribute("role", "menu");
     menu.hidden = true;
-    menu.appendChild(el(doc, "div", "gpt-menu-heading", "Layout"));
+    menu.appendChild(el(doc, "div", "gpr-menu-heading", "Layout"));
     var items = {};
     ["unified", "split"].forEach(function (mode) {
-      var item = el(doc, "button", "gpt-menu-item");
+      var item = el(doc, "button", "gpr-menu-item");
       item.type = "button";
       item.setAttribute("role", "menuitemradio");
-      var check = el(doc, "span", "gpt-menu-check");
+      var check = el(doc, "span", "gpr-menu-check");
       check.appendChild(icon(doc, "check"));
       item.appendChild(check);
       item.appendChild(el(doc, "span", null, mode === "unified" ? "Unified" : "Split"));
@@ -688,7 +688,7 @@
   }
 
   function reviewedKey(prKey, sha, blockTitle) {
-    return "gpt:reviewed:" + prKey + ":" + (sha || "unknown") + ":" + blockTitle;
+    return "gpr:reviewed:" + prKey + ":" + (sha || "unknown") + ":" + blockTitle;
   }
 
   function readReviewed(key) {
@@ -723,7 +723,7 @@
     var marked = -1;
     function mark(index) {
       if (index === marked) return;
-      blocks.forEach(function (b, i) { b.item.classList.toggle("gpt-outline-current", i === index); });
+      blocks.forEach(function (b, i) { b.item.classList.toggle("gpr-outline-current", i === index); });
       marked = index;
     }
     function stop() {
@@ -769,14 +769,14 @@
      files: Core.parseUnifiedDiff result for the PR.
      options: { pr, platform (adapter: links to Files changed, raw files),
                 headSha, baseSha, prKey, filesHref, actions,
-                comments (GPTComments model: review threads, posting) } */
+                comments (GuidedPRComments model: review threads, posting) } */
   function buildGuideView(doc, selection, files, options) {
     options = options || {};
     var guide = selection.active.guide;
     var plan = Core.planGuide(guide, files);
-    var view = root.GPTTabs.panel(doc, "guide");
+    var view = root.GuidedPRTabs.panel(doc, "guide");
     var layoutMode = readLayout();
-    view.classList.toggle("gpt-layout-split", layoutMode === "split");
+    view.classList.toggle("gpr-layout-split", layoutMode === "split");
     var cards = [];
     var disposers = [];
     var fileCache = {};
@@ -821,30 +821,30 @@
     }
 
     // Toolbar, like the Files changed toolbar: what this is and progress.
-    var toolbar = el(doc, "div", "gpt-toolbar");
-    var title = el(doc, "div", "gpt-toolbar-title");
+    var toolbar = el(doc, "div", "gpr-toolbar");
+    var title = el(doc, "div", "gpr-toolbar-title");
     title.appendChild(el(doc, "strong", null, "Review Guide"));
-    title.appendChild(el(doc, "span", "gpt-muted",
+    title.appendChild(el(doc, "span", "gpr-muted",
       plan.blocks.length + (plan.blocks.length === 1 ? " block" : " blocks") +
       " \u00B7 by @" + (selection.active.author || "unknown")));
     toolbar.appendChild(title);
-    var progress = el(doc, "div", "gpt-toolbar-progress");
+    var progress = el(doc, "div", "gpr-toolbar-progress");
     if (plan.total) {
       var pct = Math.round((plan.covered / plan.total) * 100);
-      var meter = el(doc, "span", "gpt-meter");
-      var fill = el(doc, "span", "gpt-meter-fill");
+      var meter = el(doc, "span", "gpr-meter");
+      var fill = el(doc, "span", "gpr-meter-fill");
       fill.style.width = pct + "%";
       meter.appendChild(fill);
       progress.appendChild(meter);
-      progress.appendChild(el(doc, "span", "gpt-muted gpt-coverage",
+      progress.appendChild(el(doc, "span", "gpr-muted gpr-coverage",
         pct + "% of changed lines assigned (" + plan.covered + "/" + plan.total + ")"));
     }
-    var reviewedCount = el(doc, "span", "gpt-muted gpt-reviewed-count");
+    var reviewedCount = el(doc, "span", "gpr-muted gpr-reviewed-count");
     progress.appendChild(reviewedCount);
     progress.appendChild(layoutMenu(doc, layoutMode, function (mode) {
       layoutMode = mode;
       try { root.localStorage.setItem(LAYOUT_KEY, mode); } catch (e) {}
-      view.classList.toggle("gpt-layout-split", mode === "split");
+      view.classList.toggle("gpr-layout-split", mode === "split");
       cards.forEach(function (c) { c.render(); });
     }));
     if (options.actions) progress.appendChild(options.actions);
@@ -853,22 +853,22 @@
 
     if (guide.commit && options.headSha && guide.commit !== options.headSha &&
         options.headSha.indexOf(guide.commit) !== 0) {
-      view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
+      view.appendChild(el(doc, "div", "gpr-flash gpr-flash-warn",
         "This Guide was written for commit " + guide.commit.slice(0, 7) +
         ", but the pull request is now at " + options.headSha.slice(0, 7) +
         ". Line ranges may be out of date."));
     }
     if (selection.warning) {
-      view.appendChild(el(doc, "div", "gpt-flash gpt-flash-warn",
+      view.appendChild(el(doc, "div", "gpr-flash gpr-flash-warn",
         "A newer Guide by @" + (selection.warning.author || "unknown") +
         " could not be read (" + ((selection.warning.guide.errors || [])[0] || "invalid") +
         "), so the last valid version is shown."));
     }
 
-    var layout = el(doc, "div", "gpt-guide-layout");
-    var outline = el(doc, "nav", "gpt-outline");
+    var layout = el(doc, "div", "gpr-guide-layout");
+    var outline = el(doc, "nav", "gpr-outline");
     outline.setAttribute("aria-label", "Guide outline");
-    var main = el(doc, "div", "gpt-guide-main");
+    var main = el(doc, "div", "gpr-guide-main");
     layout.appendChild(outline);
     layout.appendChild(main);
     view.appendChild(layout);
@@ -881,10 +881,10 @@
     }
 
     function outlineItem(label, target, extraClass) {
-      var item = el(doc, "a", "gpt-outline-item" + (extraClass ? " " + extraClass : ""));
+      var item = el(doc, "a", "gpr-outline-item" + (extraClass ? " " + extraClass : ""));
       item.href = "#" + target;
-      item.appendChild(el(doc, "span", "gpt-outline-check"));
-      item.appendChild(el(doc, "span", "gpt-outline-label", label));
+      item.appendChild(el(doc, "span", "gpr-outline-check"));
+      item.appendChild(el(doc, "span", "gpr-outline-label", label));
       item.addEventListener("click", function (event) {
         event.preventDefault();
         var section = doc.getElementById(target);
@@ -898,20 +898,20 @@
     plan.blocks.forEach(function (entry, index) {
       var block = entry.block;
       if (block.chapter && block.chapter !== lastChapter) {
-        main.appendChild(el(doc, "h3", "gpt-chapter", block.chapter));
-        outline.appendChild(el(doc, "div", "gpt-outline-chapter", block.chapter));
+        main.appendChild(el(doc, "h3", "gpr-chapter", block.chapter));
+        outline.appendChild(el(doc, "div", "gpr-outline-chapter", block.chapter));
         lastChapter = block.chapter;
       }
-      var id = "gpt-block-" + (index + 1) + "-" + slug(block.title);
-      var section = el(doc, "section", "gpt-block");
+      var id = "gpr-block-" + (index + 1) + "-" + slug(block.title);
+      var section = el(doc, "section", "gpr-block");
       section.id = id;
-      var note = el(doc, "div", "gpt-block-note");
-      var noteInner = el(doc, "div", "gpt-block-note-inner");
-      noteInner.appendChild(el(doc, "h4", "gpt-block-title", block.title));
+      var note = el(doc, "div", "gpr-block-note");
+      var noteInner = el(doc, "div", "gpr-block-note-inner");
+      noteInner.appendChild(el(doc, "h4", "gpr-block-title", block.title));
       (block.description || "").split(/\n\n+/).forEach(function (para) {
-        if (para) noteInner.appendChild(inlineMarkdown(doc, el(doc, "p", "gpt-block-desc"), para));
+        if (para) noteInner.appendChild(inlineMarkdown(doc, el(doc, "p", "gpr-block-desc"), para));
       });
-      var toggle = el(doc, "label", "gpt-viewed");
+      var toggle = el(doc, "label", "gpr-viewed");
       var checkbox = doc.createElement("input");
       checkbox.type = "checkbox";
       var key = reviewedKey(options.prKey, options.headSha, block.title);
@@ -922,10 +922,10 @@
       note.appendChild(noteInner);
       section.appendChild(note);
 
-      var diffs = el(doc, "div", "gpt-block-diffs");
+      var diffs = el(doc, "div", "gpr-block-diffs");
       mergeRefs(entry.refs).forEach(function (resolved) {
         if (!resolved.file) {
-          diffs.appendChild(el(doc, "div", "gpt-flash",
+          diffs.appendChild(el(doc, "div", "gpr-flash",
             "\u201C" + resolved.ref.file + "\u201D is not part of this pull request\u2019s diff."));
           return;
         }
@@ -936,8 +936,8 @@
 
       var item = outlineItem(block.title, id);
       function sync() {
-        section.classList.toggle("gpt-is-reviewed", checkbox.checked);
-        item.classList.toggle("gpt-is-reviewed", checkbox.checked);
+        section.classList.toggle("gpr-is-reviewed", checkbox.checked);
+        item.classList.toggle("gpr-is-reviewed", checkbox.checked);
         updateCount();
       }
       checkbox.addEventListener("change", function () {
@@ -953,16 +953,16 @@
        then the ignored ones (blank lines, whitespace-only changes and
        imports, which need no block but are never hidden). */
     function leftovers(id, title, text, items, label, outlineText, outlineClass) {
-      // Both are outside the Guide's blocks (gpt-leftover); only the first is unassigned.
-      var section = el(doc, "section", "gpt-block gpt-leftover " + id);
+      // Both are outside the Guide's blocks (gpr-leftover); only the first is unassigned.
+      var section = el(doc, "section", "gpr-block gpr-leftover " + id);
       section.id = id;
-      var note = el(doc, "div", "gpt-block-note");
-      var inner = el(doc, "div", "gpt-block-note-inner");
-      inner.appendChild(el(doc, "h4", "gpt-block-title", title));
-      inner.appendChild(el(doc, "p", "gpt-block-desc", text));
+      var note = el(doc, "div", "gpr-block-note");
+      var inner = el(doc, "div", "gpr-block-note-inner");
+      inner.appendChild(el(doc, "h4", "gpr-block-title", title));
+      inner.appendChild(el(doc, "p", "gpr-block-desc", text));
       note.appendChild(inner);
       section.appendChild(note);
-      var diffs = el(doc, "div", "gpt-block-diffs");
+      var diffs = el(doc, "div", "gpr-block-diffs");
       items.forEach(function (item) {
         diffs.appendChild(card(item.file, item.indexes, { label: label }));
       });
@@ -973,23 +973,23 @@
     function lines(n) { return n + " changed " + (n === 1 ? "line" : "lines"); }
     var ignoredItems = plan.ignored || [];
     if (plan.remaining.length || ignoredItems.length) {
-      main.appendChild(el(doc, "h3", "gpt-chapter", "Remaining changes"));
-      outline.appendChild(el(doc, "div", "gpt-outline-chapter", "Remaining"));
+      main.appendChild(el(doc, "h3", "gpr-chapter", "Remaining changes"));
+      outline.appendChild(el(doc, "div", "gpr-outline-chapter", "Remaining"));
     }
     if (plan.remaining.length) {
       var count = plan.total - plan.covered;
-      leftovers("gpt-remaining", "Not covered by the Guide",
+      leftovers("gpr-remaining", "Not covered by the Guide",
         lines(count) + (count === 1 ? " is" : " are") + " not assigned to any block. Review them like a normal diff.",
-        plan.remaining, "Unassigned", count + " unassigned " + (count === 1 ? "line" : "lines"), "gpt-outline-remaining");
+        plan.remaining, "Unassigned", count + " unassigned " + (count === 1 ? "line" : "lines"), "gpr-outline-remaining");
     }
     if (ignoredItems.length) {
-      leftovers("gpt-ignored", "Ignored changes",
+      leftovers("gpr-ignored", "Ignored changes",
         lines(plan.ignoredCount) + " in no block: blank lines, whitespace-only changes and imports. They don't count toward coverage.",
-        ignoredItems, "Ignored", plan.ignoredCount + " ignored " + (plan.ignoredCount === 1 ? "line" : "lines"), "gpt-outline-remaining");
+        ignoredItems, "Ignored", plan.ignoredCount + " ignored " + (plan.ignoredCount === 1 ? "line" : "lines"), "gpr-outline-remaining");
     }
     updateCount();
     if (blockNav.length) {
-      outline.appendChild(el(doc, "p", "gpt-outline-keys", "j / k next / previous block \u00b7 x reviewed"));
+      outline.appendChild(el(doc, "p", "gpr-outline-keys", "j / k next / previous block \u00b7 x reviewed"));
       disposers.push(keyboard(doc, view, blockNav));
     }
     // Review threads arrive after the view: show them when they do (only
@@ -1000,9 +1000,9 @@
       }));
       ctx.comments.load();
     }
-    if (options.actions && options.actions.gptDispose) disposers.push(options.actions.gptDispose);
+    if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);
     // Called when the view goes away: listeners, ports.
-    view.gptDispose = function () {
+    view.gprDispose = function () {
       disposers.splice(0).forEach(function (dispose) { dispose(); });
     };
     return view;
@@ -1025,11 +1025,11 @@
   /* Review threads: one model per PR and head commit, so reopening the
      Guide does not load them again. */
   function commentsOf(ctx) {
-    if (!root.GPTComments) return null;
+    if (!root.GuidedPRComments) return null;
     var key = ctx.refs.headSha || "";
     if (!ctx.cache.comments || ctx.cache.commentsKey !== key) {
       ctx.cache.commentsKey = key;
-      ctx.cache.comments = root.GPTComments.create(ctx.pr, { headSha: ctx.refs.headSha, platform: ctx.platform });
+      ctx.cache.comments = root.GuidedPRComments.create(ctx.pr, { headSha: ctx.refs.headSha, platform: ctx.platform });
     }
     return ctx.cache.comments;
   }
@@ -1045,19 +1045,19 @@
         baseSha: ctx.refs.baseSha,
         prKey: ctx.pr.key,
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
-        actions: root.GPTAgent ? root.GPTAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
+        actions: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
       });
-      view.setAttribute("data-gpt-diff-source", files.source || "");
+      view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);
     }).catch(function (error) {
       if (!ctx.isActive()) return;
-      ctx.replace(root.GPTTabs.message(doc, "guide", "Could not load this pull request\u2019s diff (" + error.message + ").", ctx.reopen));
+      ctx.replace(root.GuidedPRTabs.message(doc, "guide", "Could not load this pull request\u2019s diff (" + error.message + ").", ctx.reopen));
     });
-    return root.GPTTabs.message(doc, "guide", "Loading the pull request diff\u2026");
+    return root.GuidedPRTabs.message(doc, "guide", "Loading the pull request diff\u2026");
   }
 
-  root.GPTTabs.register({
+  root.GuidedPRTabs.register({
     id: "guide",
     label: "Review Guide",
     icon: "book",
@@ -1070,13 +1070,13 @@
         title: "No Review Guide yet",
         text: "A Review Guide walks through this pull request\u2019s changes in meaningful blocks, each explained and shown " +
           "with its part of the diff. Generate one with an agent CLI on your computer.",
-        action: root.GPTAgent ? root.GPTAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
+        action: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(ctx.doc, ctx.pr, ctx.refresh, true) : null,
         hint: "Or post a comment that starts with \u201C## Guide\u201D, with \u201C####\u201D blocks that link to their changes in Files changed.",
       };
     },
     render: render,
   });
 
-  root.GPTGuide = { buildGuideView: buildGuideView };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.GPTGuide;
+  root.GuidedPRGuide = { buildGuideView: buildGuideView };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GuidedPRGuide;
 })(typeof window !== "undefined" ? window : globalThis);
