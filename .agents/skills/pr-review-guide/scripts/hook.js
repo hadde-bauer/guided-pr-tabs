@@ -60,8 +60,12 @@ function writes(cmd) {
   if (at < 0) return false;
   const args = cmd.slice(at + 1);
   const words = args.filter((w, k) => !w.startsWith("-") && !/^(-R|--repo)$/.test(args[k - 1] || ""));
-  if (path.basename(cmd[at]) === "gh" && /^(pr|issue)$/.test(words[0]) && /^(comment|edit|create|review)$/.test(words[1])) return true;
-  if (words[0] === "mr" && /^(note|update|create)$/.test(words[1])) return !(words[1] === "note" && /^(draft )?list\b/.test(words.slice(2).join(" ")));
+  if (path.basename(cmd[at]) === "gh" && /^(pr|issue)$/.test(words[0])) {
+    if (/^(comment|edit|create|review)$/.test(words[1])) return true;
+    // Closing or reopening with a comment posts it.
+    if (/^(close|reopen)$/.test(words[1]) && args.some((w) => /^(-c|--comment)(=|$)|^-c./.test(w))) return true;
+  }
+  if (words[0] === "mr" && /^(note|comment|update|create)$/.test(words[1])) return !(words[1] === "note" && /^(draft )?list\b/.test(words.slice(2).join(" ")));
   if (words[0] !== "api") return false;
   const method = args.map((w, k) => (/^(-X|--method)$/.test(args[k - 1] || "") ? w : (/^(-X|--method=)(\w+)$/.exec(w) || [])[2])).filter(Boolean).pop();
   const fields = args.some((w) => /^(-[fF]|--(raw-)?field|--form|--input)(=|$)|^-[fF]./.test(w));

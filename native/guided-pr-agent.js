@@ -2,14 +2,17 @@
 /* Guided PR Tabs local agent: a native-messaging host the extension talks
    to (browser.runtime.connectNative("guided_pr_tabs_agent")). It
    regenerates a pull request's Guide with a local agent CLI and posts it
-   as a PR comment with the platform's CLI (platforms/: gh for GitHub). The
+   as a PR comment with the platform's CLI (platforms/: gh for GitHub,
+   glab for GitLab). The
    PR's text and code are untrusted input to the agent, so it runs
    read-only (see TOOLS, stripAgentConfig).
 
    Messages in (one JSON object each, length-prefixed as the browser sends):
      { type: "detect" }
-     { type: "regenerate", platform?: "github", repo: "owner/name", number: 12, tool: "claude", model: "haiku", effort: "medium", label? }
-     { type: "review-comments" | "comment" | "reply", platform?, repo, number, … }
+     { type: "regenerate", platform?: "github", host: "github.com", repo: "owner/name", number: 12, tool: "claude", model: "haiku", effort: "medium", label? }
+     { type: "review-comments" | "comment" | "reply", platform?, host, repo, number, … }
+   host is the page's host (GitLab: e.g. "gitlab.com", with repo
+   "group/sub/app"; GitHub: github.com only).
      { type: "cancel" }
    Messages out:
      { type: "tools", tools: [{ id, label, available, note }], clis: { gh: bool } }
@@ -270,10 +273,9 @@ function detect() {
   });
 }
 
-/* The PR a message names: its platform, project and number, checked. */
-/* The platform, project and number a request names. The project is the
-   platform's own name for it (platform.project: GitLab's includes the
-   host), and message is the request with that name as its repo. */
+/* The platform, project and number a request names, checked. The
+   project is the platform's own name for it (platform.project: GitLab's
+   includes the host). */
 function prTarget(message) {
   const platform = PLATFORMS[message.platform || "github"];
   if (!platform) throw new Error("Unknown platform.");
@@ -281,7 +283,7 @@ function prTarget(message) {
   const number = String(message.number || "");
   if (!platform.validProject(repo)) throw new Error("Invalid repository name.");
   if (!/^\d{1,9}$/.test(number)) throw new Error("Invalid pull request number.");
-  return { platform, repo, number, message: Object.assign({}, message, { repo }) };
+  return { platform, repo, number };
 }
 
 function requireBin(bin, label) {

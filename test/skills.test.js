@@ -470,6 +470,17 @@ test("the hooks block every gh and glab write of a comment, note, review or desc
     "bash <<'EOF'\ngh pr comment 14 -F d.md\nEOF",
     "cat > d.md <<'EOF'\nit's done\nEOF\ngh pr comment 14 -F d.md",
     'glab api -f "body=a;b" projects/:id/merge_requests/7/notes',
+    'gh api "repos/o/r/issues/14/comments" -f body=hi',
+    "gh api -X 'POST' repos/o/r/issues/14/comments -f body=x",
+    'gh --repo "o/r" pr comment 14 --body-file d.md',
+    "for i in 1; do gh pr comment 14 -F d.md; done",
+    "if true; then gh pr comment 14 -F d.md; fi",
+    "env -u FOO gh pr comment 14 -F d.md",
+    "glab api -X POST projects/:id/merge_requests/7/notes -F body=@/tmp/uploads/g.md",
+    "gh pr close 14 --comment done",
+    "gh issue reopen 14 -c again",
+    "glab mr comment 7 -m hi",
+    "gh api graphql -f query=@m.graphql",
   ];
   const READS = [
     "gh pr view --json number,url,headRefOid,baseRefName",
@@ -490,6 +501,8 @@ test("the hooks block every gh and glab write of a comment, note, review or desc
     "node .agents/skills/pr-review-guide/scripts/guide.js post /tmp/w/guide.md",
     "cat > d.md <<'EOF'\nthen gh pr comment 14 -F d.md\nEOF",
     "# gh pr comment 14\nls",
+    "gh pr close 14",
+    'git commit -m "gh pr create flow fixed"',
   ];
   for (const file of HOOKS) {
     const hook = require(file);
