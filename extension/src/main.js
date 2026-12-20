@@ -443,9 +443,9 @@
 
     var navEl = nav();
     if (!navEl) return;
-    // Both tabs on every PR: without a post they show how to get one.
-    ensureTab(navEl, "guide", "Review Guide", guideSel.active ? guideSel.active.guide.blocks.length : null);
-    ensureTab(navEl, "assets", "Review Assets", assetsSel.active ? assetsSel.active.assets.assets.length : null);
+    // Both tabs on every PR (0 without a post; the tab shows how to get one).
+    ensureTab(navEl, "guide", "Review Guide", guideSel.active ? guideSel.active.guide.blocks.length : 0);
+    ensureTab(navEl, "assets", "Review Assets", assetsSel.active ? assetsSel.active.assets.assets.length : 0);
 
     if (pr.page === "conversation") {
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });

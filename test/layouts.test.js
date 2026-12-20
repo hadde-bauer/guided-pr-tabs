@@ -234,14 +234,15 @@ for (const layout of ["overview", "loggedout"]) {
   });
 }
 
-test("a PR without posts: both tabs, no counters, empty states with a way to get one", async () => {
+test("a PR without posts: both tabs counting 0, empty states with a way to get one", async () => {
   const listeners = [];
   const port = { postMessage() {}, onMessage: { addListener: (fn) => listeners.push(fn) }, disconnect() {} };
   const broken = Object.assign({}, COMMENTS[0], { id: "5", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
   const { w, doc } = load("overview", { port, comments: () => [broken], description: { body: "Just a PR.", editInformation: {} } });
   const tabs = await until(() => doc.querySelectorAll(".gpt-tab").length === 2 && doc.querySelectorAll(".gpt-tab"));
   assert.deepEqual(Array.from(tabs).map(label), ["Review Guide", "Review Assets"]);
-  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").hidden), [true, true]);
+  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").textContent), ["0", "0"]);
+  assert.deepEqual(Array.from(tabs, (t) => t.querySelector(".gpt-counter").hidden), [false, false]);
   tabs[0].click();
   const guide = await until(() => doc.querySelector("#gpt-guide-panel.gpt-view .gpt-empty-state"));
   assert.match(guide.textContent, /No Review Guide yet/);

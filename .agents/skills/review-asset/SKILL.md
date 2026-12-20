@@ -21,7 +21,7 @@ tab of the pull request for the current branch.
    - keep every asset that is still current,
    - add the new files,
    - for a replacement, drop the old file and include the new upload
-     under the same title (and `id` in the metadata, if one was used),
+     under the same title,
    - for a removal, leave the file out.
 3. Prepare the files to attach. Images, video, HTML, Markdown, PDF and
    text files get viewers in the Assets tab; anything else gets a
@@ -36,13 +36,12 @@ tab of the pull request for the current branch.
      own line, so reviewers without the extension still see them.
      Link HTML, Markdown, PDF, and other files as `[Title](url)`.
    - Put a one-line caption paragraph under each asset.
-   - End with the metadata block inside `<details>`: a fenced xml block
-     with `<assets version="1">` and an
-     `<asset src="..." type="image|video|html|markdown|pdf|text|other" title="..."/>`
-     entry only for assets that need an explicit type (extensionless
-     URLs), a different title, a stable `id`, or `loop="true"` on a
-     video. Assets visible in the Markdown but missing from the
-     metadata are still shown; keep the two in sync anyway.
+   - There is no hidden metadata: the type comes from the URL's file
+     extension (png/jpg/gif/webp/svg/avif, mp4/webm/mov, html, md, pdf,
+     txt/log/json, zip). A bare `github.com/user-attachments/assets/…`
+     URL on its own line is a video. A link whose URL has none of these
+     extensions is treated as an ordinary link, not an asset.
+   - No `<details>`, XML or other hidden sections.
 5. Post it as a new PR comment with `gh pr comment <number> --body-file`.
    Do not edit earlier Assets comments; the new post supersedes them.
 6. Report the comment URL and the final asset list with types, noting
