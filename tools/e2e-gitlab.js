@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* End-to-end check in real Firefox against the local GitLab
+/* End-to-end check in real Firefox (or Chrome: GPR_BROWSER=chrome) against the local GitLab
    (tools/gitlab-local: up, seed), like tools/e2e.js for GitHub. The
    extension is loaded as a temporary add-on, and the local host is added
    in its settings (tools/dev-hosts.js). Merge requests are found by
@@ -18,8 +18,8 @@
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const puppeteer = require("puppeteer-core");
-const { LAUNCH, addHosts } = require("./dev-hosts.js");
+const browsers = require("./browser.js");
+const { LAUNCH, UUID, addHosts } = require("./dev-hosts.js");
 const { loadEnv, mrNotes, versionsFixture } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
@@ -287,22 +287,20 @@ async function signIn(page) {
 
 async function runLayout(name, ext, mrs) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-gitlab-"));
-  const browser = await puppeteer.launch({
-    browser: "firefox",
-    executablePath: process.env.FIREFOX || "/usr/bin/firefox",
-    headless: !process.env.HEADFUL,
-    userDataDir: profile,
+  const browser = await browsers.launch({
+    profile,
     // Wide enough that the fixed-width layout's limit (1296px) shows;
     // GPR_WIDTH for a narrower screen when watching (HEADFUL).
-    defaultViewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
-    ...LAUNCH,
+    viewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
+    firefox: LAUNCH,
   });
+  let installed = null;
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
   let passed = 0;
   try {
-    await browser.installExtension(ext);
-    await addHosts(browser, [BASE]);
+    installed = await browsers.install(browser, ext, [BASE], UUID);
+    await addHosts(browser, [BASE], installed.settings);
     const page = await browser.newPage();
     if (name === "signedin") await signIn(page);
     else await page.goto(BASE + "/explore", { waitUntil: "load", timeout: 60000 });
@@ -343,6 +341,7 @@ async function runLayout(name, ext, mrs) {
     }
   } finally {
     await browser.close();
+    if (installed) installed.cleanUp();
     fs.rmSync(profile, { recursive: true, force: true });
   }
   return { passed, failed };

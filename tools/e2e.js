@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* End-to-end check in real Firefox against the fixture PRs of
+/* End-to-end check in real Firefox (or Chrome: GPR_BROWSER=chrome) against the fixture PRs of
    hadde-bauer/guided-pr-tabs (PRs 4-12), with the extension loaded as a
    temporary add-on. GitHub serves three PR layouts, and every scenario runs
    in each:
@@ -17,7 +17,7 @@
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const puppeteer = require("puppeteer-core");
+const browsers = require("./browser.js");
 
 const EXT = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 const BASE = "https://github.com/" + (process.env.GPR_REPO || "hadde-bauer/guided-pr-tabs") + "/pull/";
@@ -340,18 +340,12 @@ async function act(page, step) {
 
 async function runLayout(name, profile, writes) {
   const L = Object.assign({}, LAYOUTS[name], { writes });
-  const browser = await puppeteer.launch({
-    browser: "firefox",
-    executablePath: process.env.FIREFOX || "/usr/bin/firefox",
-    headless: !process.env.HEADFUL,
-    userDataDir: profile,
-    defaultViewport: { width: 1440, height: 1000 },
-  });
+  const browser = await browsers.launch({ profile, viewport: { width: +process.env.GPR_WIDTH || 1440, height: 1000 } });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
   let passed = 0;
   try {
-    await browser.installExtension(EXT);
+    await browsers.install(browser, EXT);
     const page = await browser.newPage();
     if (L.signedIn) {
       await page.goto("https://github.com/", { waitUntil: "load", timeout: 60000 });

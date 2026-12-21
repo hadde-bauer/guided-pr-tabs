@@ -44,12 +44,12 @@ async function poll(page, what, fn, arg) {
 
 /* Saves hosts (addresses) as the settings' hosts and waits until the
    background script has registered the content scripts for them. */
-async function addHosts(browser, hosts) {
+async function addHosts(browser, hosts, settingsUrl) {
   if (!hosts.length) return;
   const page = await browser.newPage();
   try {
     // An extension page's load event never reaches the remote protocol.
-    page.goto(SETTINGS).catch(() => {});
+    page.goto(settingsUrl || SETTINGS).catch(() => {});
     await poll(page, "did not open", () => !!document.getElementById("save"));
     const settings = { hosts: hosts.map((url) => ({ url, platform: "gitlab" })) };
     await page.$eval("#settings", (el, text) => { el.value = text; }, JSON.stringify(settings));
@@ -65,4 +65,4 @@ async function addHosts(browser, hosts) {
   }
 }
 
-module.exports = { LAUNCH, devHosts, addHosts };
+module.exports = { LAUNCH, UUID, devHosts, addHosts };
