@@ -360,8 +360,9 @@
       // The tab of this moment: GitLab may have rebuilt the main list
       // since the mirror was made.
       mirror.addEventListener("click", function (event) {
-        event.preventDefault();
         event.stopPropagation();
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
         var nav = findTabNav(mirror.ownerDocument);
         var current = nav && nav.querySelector('[data-gpr="' + id + '"]');
         if (current) current.click();

@@ -406,3 +406,36 @@ test("versions: a missing or broken comment shows the latest with a notice", asy
   await until(() => /Newer block/.test(outline(doc)));
   assert.match(doc.querySelector("#gpr-guide-panel .gpr-flash-warn").textContent, /A newer Guide post by @hadde-bauer could not be read/);
 });
+
+for (const layout of ["overview", "react"]) {
+  test(layout + ": View in Files changed closes the view and hands the selection to Files changed", async () => {
+    const { w, doc } = load(layout);
+    (await until(() => doc.querySelector('[data-gpr="guide"]'))).click();
+    const link = await until(() => doc.querySelector("#gpr-guide-panel .gpr-file-link"));
+    let defaultPrevented = null;
+    doc.addEventListener("click", (event) => { defaultPrevented = event.defaultPrevented; event.preventDefault(); });
+    link.click();
+    assert.equal(defaultPrevented, false, "the page's router gets the click");
+    assert.ok(doc.querySelector(".gpr-view"), "still attached while the click is handled");
+    await until(() => !doc.querySelector(".gpr-view"));
+    assert.deepEqual(current(doc), ["Files changed"]);
+    assert.equal(w.location.hash, "#guide", "Back returns to the Guide");
+  });
+}
+
+test("Ctrl/Cmd+click on a tab leaves it to the browser; on a native tab the view stays", async () => {
+  const { doc } = load("react");
+  const guideTab = await until(() => doc.querySelector('[data-gpr="guide"]'));
+  const ctrl = new doc.defaultView.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+  guideTab.dispatchEvent(ctrl);
+  assert.equal(ctrl.defaultPrevented, false);
+  assert.equal(doc.querySelector(".gpr-view"), null);
+  guideTab.click();
+  await until(() => doc.querySelector("#gpr-guide-panel"));
+  const commits = Array.from(doc.querySelectorAll("a[href]:not(.gpr-tab)")).find((a) => label(a).startsWith("Commits"));
+  const meta = new doc.defaultView.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+  doc.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  commits.dispatchEvent(meta);
+  assert.ok(doc.querySelector(".gpr-view"));
+  assert.deepEqual(current(doc), ["guide"]);
+});

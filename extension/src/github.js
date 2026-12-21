@@ -348,9 +348,22 @@
     return tab;
   }
 
+  /* The native tab of a path (the longest tab path it starts with). */
+  function tabForPath(nav, pathname) {
+    var path = String(pathname).replace(/\/$/, "");
+    var best = null;
+    var bestLength = -1;
+    nativeTabs(nav).forEach(function (a) {
+      var p = new URL(a.getAttribute("href"), root.location.href).pathname.replace(/\/$/, "");
+      if ((path === p || path.indexOf(p + "/") === 0) && p.length > bestLength) { best = a; bestLength = p.length; }
+    });
+    return best;
+  }
+
   /* Selection: our tab looks selected, the native one it took the
-     selection from does not; unselect gives it back (or to handTo, the
-     native tab being opened). */
+     selection from does not; unselect gives it to handTo (the native tab
+     being opened), else to the tab of the page now showing (GitHub may
+     have selected it already, on Back/Forward), else back. */
   var deselected = null; // { tab, cls }
   function select(nav, tab) {
     var cls = deselected ? deselected.cls : selectedClass(nav);
@@ -367,16 +380,22 @@
     });
   }
   function unselect(doc, handTo) {
-    if (deselected && handTo) deselected.tab = handTo;
-    if (deselected && deselected.tab.isConnected) {
-      deselected.tab.classList.add(deselected.cls);
-      deselected.tab.setAttribute("aria-current", "page");
-    }
     var cls = deselected ? deselected.cls : "selected";
     doc.querySelectorAll(".gpr-tab").forEach(function (tab) {
       tab.classList.remove(cls);
       tab.removeAttribute("aria-current");
     });
+    var nav = findTabNav(doc);
+    var back = handTo || (nav && tabForPath(nav, root.location.pathname)) || (deselected && deselected.tab);
+    if (deselected && back && back.isConnected) {
+      if (nav) nativeTabs(nav).forEach(function (other) {
+        if (other === back) return;
+        other.classList.remove(cls);
+        other.removeAttribute("aria-current");
+      });
+      back.classList.add(cls);
+      back.setAttribute("aria-current", "page");
+    }
     deselected = null;
   }
 

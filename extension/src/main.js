@@ -87,8 +87,10 @@
       if (!el) return null;
       el.setAttribute("data-gpr", tab.id);
       el.addEventListener("click", function (event) {
-        event.preventDefault();
         event.stopPropagation();
+        // Ctrl/Cmd/Shift+click: the browser opens #guide in a new tab or window.
+        if (opensElsewhere(event)) return;
+        event.preventDefault();
         // On an older version, the tab goes back to the latest.
         if (state.active !== tab.id || state.version) activate(tab.id, true, null);
       });
@@ -96,6 +98,22 @@
     el.href = location.pathname + location.search + Core.tabHash(tab.id);
     state.platform.setTabCount(el, count);
     return el;
+  }
+
+  function opensElsewhere(event) {
+    return event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+  }
+
+  /* The native tab of a path (the longest tab path it starts with). */
+  function navLinkTo(navEl, pathname) {
+    var path = pathname.replace(/\/$/, "");
+    var best = null;
+    var bestLength = -1;
+    Array.prototype.forEach.call(navEl.querySelectorAll("a[href]:not(.gpr-tab)"), function (a) {
+      var p = new URL(a.href, location.href).pathname.replace(/\/$/, "");
+      if ((path === p || path.indexOf(p + "/") === 0) && p.length > bestLength) { best = a; bestLength = p.length; }
+    });
+    return best;
   }
 
   /* The hash names one of our tabs: { tab, version } or null. */
@@ -390,12 +408,29 @@
   // A click on a native PR tab while our view is open: close the view. For
   // the tab whose page is already showing, that is all (no navigation).
   document.addEventListener("click", function (event) {
-    if (!state.active || !event.target || !event.target.closest) return;
+    if (!state.active || !event.target || !event.target.closest || opensElsewhere(event)) return;
     var link = event.target.closest("a[href]");
     var navEl = nav();
-    if (!link || !navEl || !navEl.contains(link) || link.classList.contains("gpr-tab")) return;
+    if (!link || !navEl || link.classList.contains("gpr-tab") || link.target === "_blank") return;
     var target = new URL(link.href, location.href);
     var same = target.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
+    if (state.view && state.view.contains(link)) {
+      // A link out of the view (View in Files changed): close the view
+      // before the page shows the target, or it scrolls to a line that is
+      // hidden behind the view. Elsewhere on this page: at once, for the
+      // browser's own scroll to the #anchor; on another page, once the
+      // page's router has seen the click on the still attached link.
+      if (target.origin !== location.origin || link.hasAttribute("download") || (same && (!target.hash || ourHash(target.hash)))) return;
+      var leave = function () {
+        if (!state.active) return;
+        deactivate(false, same ? null : navLinkTo(navEl, target.pathname));
+        state.leftFor = same ? null : target.pathname;
+      };
+      if (same) leave();
+      else setTimeout(leave, 0);
+      return;
+    }
+    if (!navEl.contains(link)) return;
     // Leaving for another tab: hand the selection to that tab, not back to
     // the one we took it from (the page does not always clear it again).
     // Leaving for another page keeps #guide on this history entry, so Back

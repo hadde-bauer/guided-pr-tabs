@@ -285,3 +285,33 @@ test("ignored changes in no block get their own section and don't count", () => 
   assert.deepEqual(changed, ["+import { fee } from \"./fee\";", "+", "-  return a;", "+    return a;"]);
   assert.match(view.querySelector(".gpr-outline").textContent, /4 ignored lines/);
 });
+
+function selectedTabs(w) {
+  return Array.from(w.document.querySelectorAll("nav a[aria-current=page]"), (a) => a.textContent.trim().split(/\s+/)[0]);
+}
+
+test("closing the view gives the selection to the tab of the page now showing", () => {
+  const w = makeWindow(CONVERSATION_REACT, "https://github.com/o/r/pull/7");
+  const gh = w.GuidedPRGitHub;
+  const nav = gh.findTabNav(w.document);
+  const ours = gh.addTab(nav, "guide", "Review Guide", "book");
+  gh.select(nav, ours);
+  assert.deepEqual(selectedTabs(w), ["Review"]);
+  w.history.pushState(null, "", "/o/r/pull/7/changes");
+  const files = nav.querySelector('a[href$="/changes"]');
+  files.classList.add("selected__abc");
+  files.setAttribute("aria-current", "page");
+  gh.unselect(w.document);
+  assert.deepEqual(selectedTabs(w), ["Files"]);
+  assert.ok(!nav.querySelector('a[href="/o/r/pull/7"]').classList.contains("selected__abc"));
+});
+
+test("closing the view before the page has moved on still picks the page's tab", () => {
+  const w = makeWindow(CONVERSATION_REACT, "https://github.com/o/r/pull/7");
+  const gh = w.GuidedPRGitHub;
+  const nav = gh.findTabNav(w.document);
+  gh.select(nav, gh.addTab(nav, "guide", "Review Guide", "book"));
+  w.history.pushState(null, "", "/o/r/pull/7/changes/abc123");
+  gh.unselect(w.document);
+  assert.deepEqual(selectedTabs(w), ["Files"]);
+});
