@@ -220,15 +220,37 @@
     this.render();
   }
 
+  /* A path that breaks only after its slashes. */
+  function pathText(doc, path) {
+    var span = el(doc, "span", "gpr-file-path");
+    span.title = path;
+    String(path).split("/").forEach(function (part, i, parts) {
+      span.appendChild(doc.createTextNode(part + (i < parts.length - 1 ? "/" : "")));
+      if (i < parts.length - 1) span.appendChild(doc.createElement("wbr"));
+    });
+    return span;
+  }
+
+  var STATUS_LABEL = { added: "Added", removed: "Deleted", renamed: "Renamed" };
+
   DiffCard.prototype.header = function () {
     var doc = this.doc;
     var file = this.file;
     var options = this.options;
     var header = el(doc, "div", "gpr-file-header");
     var lines = this.claimed.map(function (i) { return file.lines[i]; });
-    header.appendChild(el(doc, "span", "gpr-file-path", file.path));
-    if (file.binary) header.appendChild(el(doc, "span", "gpr-range", file.status === "added" ? "Added" : file.status === "removed" ? "Removed" : "Binary"));
-    else header.appendChild(diffStat(doc,
+    if (file.status === "renamed" && file.oldPath && file.oldPath !== file.path) {
+      var names = el(doc, "span", "gpr-file-names");
+      names.appendChild(pathText(doc, file.oldPath));
+      names.appendChild(el(doc, "span", "gpr-file-arrow", "\u2192"));
+      names.appendChild(pathText(doc, file.path));
+      header.appendChild(names);
+    } else {
+      header.appendChild(pathText(doc, file.path));
+    }
+    if (STATUS_LABEL[file.status]) header.appendChild(el(doc, "span", "gpr-range", STATUS_LABEL[file.status]));
+    else if (file.binary) header.appendChild(el(doc, "span", "gpr-range", "Binary"));
+    if (!file.binary) header.appendChild(diffStat(doc,
       lines.filter(function (l) { return l.kind === "addition"; }).length,
       lines.filter(function (l) { return l.kind === "deletion"; }).length));
     if (options.label) header.appendChild(el(doc, "span", "gpr-range", options.label));
@@ -381,7 +403,8 @@
     this.body.textContent = "";
     if (this.file.binary) { this.body.appendChild(this.binaryPreview()); return; }
     if (!this.claimed.length) {
-      this.body.appendChild(el(doc, "p", "gpr-file-note", "No changed lines fall in this range."));
+      var pureRename = this.file.status === "renamed" && !this.file.lines.length;
+      this.body.appendChild(el(doc, "p", "gpr-file-note", pureRename ? "Renamed without changes." : "No changed lines fall in this range."));
       return;
     }
     var split = this.ctx.layout() === "split";
@@ -390,17 +413,22 @@
     var items = [];
     var run = [];
     var prev = null;
+    // A single hidden line shows itself: its expand row would be as tall.
+    function endRun(next) {
+      if (run.length === 1 && run[0].t !== "u" && (run[0].t === "l" || self.content)) items.push({ atom: run[0] });
+      else if (run.length) items.push({ run: run, prev: prev, next: next });
+      run = [];
+    }
     atoms.forEach(function (a) {
       if (self.shown(a)) {
-        if (run.length) items.push({ run: run, prev: prev, next: a });
-        run = [];
+        endRun(a);
         items.push({ atom: a });
         prev = a;
       } else {
         run.push(a);
       }
     });
-    if (run.length) items.push({ run: run, prev: prev, next: null });
+    endRun(null);
 
     var scroller = el(doc, "div", "gpr-diff-scroll" + (this.ctx.platform && this.ctx.platform.diffClasses ? " " + this.ctx.platform.diffClasses : ""));
     var highlight = function (row) { return self.ctx.highlight ? self.ctx.highlight(self.file.path, row) : null; };
@@ -445,9 +473,33 @@
       splitPair(row, row);
     });
     if (split) flush();
+    this.collapse(tbody, split ? 4 : 3);
     table.appendChild(tbody);
     scroller.appendChild(table);
     this.body.appendChild(scroller);
+  };
+
+  /* A very long excerpt (a generated file) shows its start and a button
+     for the rest, unless a review thread is further down. */
+  var COLLAPSE_ROWS = 400;
+  var COLLAPSED_ROWS = 100;
+  DiffCard.prototype.collapse = function (tbody, colspan) {
+    var rows = Array.prototype.slice.call(tbody.rows);
+    if (this.showAll || rows.length <= COLLAPSE_ROWS) return;
+    var rest = rows.slice(COLLAPSED_ROWS);
+    if (rest.some(function (r) { return r.classList.contains("gpr-annotation-row"); })) return;
+    var self = this;
+    var lines = rest.filter(function (r) { return r.classList.contains("gpr-line") || r.classList.contains("gpr-split-row"); }).length;
+    rest.forEach(function (r) { r.remove(); });
+    var tr = el(this.doc, "tr", "gpr-collapsed");
+    var td = el(this.doc, "td");
+    td.colSpan = colspan;
+    var more = el(this.doc, "button", "gpr-button gpr-button-sm", "Show " + lines + " more lines");
+    more.type = "button";
+    more.addEventListener("click", function () { self.showAll = true; self.render(); });
+    td.appendChild(more);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
   };
 
   /* Where a review comment on this row goes: GitHub's API takes a line of

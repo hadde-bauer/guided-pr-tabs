@@ -149,8 +149,14 @@
 }
 .gpr-file-path {
   font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-weight: 600; color: var(--fgColor-default, #1f2328); word-break: break-all;
+  font-weight: 600; color: var(--fgColor-default, #1f2328); overflow-wrap: anywhere;
 }
+.gpr-file-names { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+.gpr-file-arrow { color: var(--fgColor-muted, #59636e); }
+.gpr-viewer > .gpr-file-header { flex-wrap: nowrap; }
+.gpr-viewer > .gpr-file-header > * { flex: none; }
+.gpr-viewer > .gpr-file-header > .gpr-spacer { flex: 1; }
+.gpr-viewer-title { flex: 0 1 auto !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gpr-diffstat { display: inline-flex; gap: 4px; font-weight: 600; }
 .gpr-add { color: var(--fgColor-success, #1a7f37); }
 .gpr-del { color: var(--fgColor-danger, #d1242f); }
@@ -173,7 +179,12 @@
   width: 1%; min-width: 50px; padding: 0 10px !important; text-align: right; white-space: nowrap;
   color: var(--diffBlob-numText-fgColor, var(--fgColor-muted, #59636e)); user-select: none;
 }
-.gpr-code { padding: 0 16px 0 8px !important; white-space: pre; color: var(--fgColor-default, #1f2328); }
+/* Long lines wrap (as in the Split layout and GitLab's diffs), under the
+   text rather than the +/- marker. */
+.gpr-code {
+  padding: 0 16px 0 24px !important; text-indent: -16px;
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fgColor-default, #1f2328);
+}
 .gpr-marker { display: inline-block; width: 16px; user-select: none; }
 .gpr-addition .gpr-num { background: var(--diffBlob-additionNum-bgColor, #d1f8d9); color: var(--diffBlob-additionNum-fgColor, var(--fgColor-default, #1f2328)); }
 .gpr-addition .gpr-code { background: var(--diffBlob-additionLine-bgColor, #dafbe1); }
@@ -198,6 +209,7 @@
 .gpr-viewer-body:has(> img:not(.gpr-img-fit)) { overflow: auto; }
 .gpr-viewer-body video { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; }
 .gpr-frame { display: block; width: 100%; height: 70vh; border: 0; background: #fff; }
+.gpr-frame-video { height: auto; aspect-ratio: 16 / 9; max-height: 75vh; background: #000; }
 .gpr-viewer-body:has(> .gpr-frame) { padding: 0; }
 .gpr-text pre {
   margin: 0; padding: 0; overflow: auto; max-height: 70vh; background: none;
@@ -370,8 +382,9 @@
   vertical-align: middle; padding-top: 4px !important; padding-bottom: 4px !important;
   background: var(--diffBlob-hunkLine-bgColor, #ddf4ff);
   color: var(--diffBlob-hunkLine-fgColor, var(--fgColor-muted, #59636e));
-  white-space: pre-wrap;
+  white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 0;
 }
+.gpr-collapsed td { padding: 8px 16px !important; text-align: center; border-top: 1px solid var(--borderColor-muted, #d1d9e0b3); }
 .gpr-expand {
   display: flex; align-items: center; justify-content: center; width: 100%; height: 22px;
   padding: 0; border: 0; background: transparent; cursor: pointer;
@@ -446,8 +459,10 @@
 
 /* Review comments: the "+" on a diff line, threads and forms below it. */
 .gpr-code { position: relative; }
+/* In the number column, clear of the +/- marker; on a wrapped line, at
+   its first line. */
 .gpr-add-comment {
-  position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
+  position: absolute; left: -22px; top: 0;
   display: none; width: 20px; height: 20px; padding: 0; z-index: 1;
   align-items: center; justify-content: center;
   color: var(--fgColor-onEmphasis, #fff);
@@ -668,6 +683,7 @@ html.gpr-on-gitlab .gpr-diff-split td.gpr-num {
 }
 html.gpr-on-gitlab .gpr-code { padding: 0 1.5em 0 .75em !important; color: var(--gl-text-color-default); }
 html.gpr-on-gitlab .gpr-marker { width: 1.25em; }
+html.gpr-on-gitlab .gpr-code { padding-left: calc(8px + 1.25em) !important; text-indent: -1.25em; }
 html.gpr-on-gitlab .gpr-addition .gpr-num, html.gpr-on-gitlab .gpr-num.gpr-addition {
   background: var(--rd-line-added-background-color); color: var(--rd-line-added-number-color);
 }
