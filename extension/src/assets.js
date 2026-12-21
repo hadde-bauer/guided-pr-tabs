@@ -242,6 +242,18 @@
     view.appendChild(layout);
     var confirmedExternal = {};
     var buttons = [];
+    /* The picked file, kept in this history entry (Back, Forward, reload). */
+    function remember(index) {
+      var history = doc.defaultView && doc.defaultView.history;
+      if (!history) return;
+      try { history.replaceState(Object.assign({}, history.state, { gprAsset: assets[index].src }), ""); } catch (e) {}
+    }
+    function remembered() {
+      var history = doc.defaultView && doc.defaultView.history;
+      var src = history && history.state && history.state.gprAsset;
+      var index = src ? assets.map(function (a) { return a.src; }).indexOf(src) : -1;
+      return index < 0 ? 0 : index;
+    }
     function show(index) {
       buttons.forEach(function (b, i) {
         b.classList.toggle("gpr-selected", i === index);
@@ -270,6 +282,7 @@
       button.appendChild(el(doc, "span", "gpr-outline-label", asset.title));
       button.addEventListener("click", function () {
         show(index);
+        remember(index);
         // One column (narrow): the file shows below the list, maybe out of sight.
         var stageTop = stage.getBoundingClientRect().top;
         var win = doc.defaultView;
@@ -280,7 +293,7 @@
       buttons.push(button);
       rail.appendChild(button);
     });
-    if (assets.length) show(0);
+    if (assets.length) show(remembered());
     return view;
   }
 

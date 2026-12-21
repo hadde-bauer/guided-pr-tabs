@@ -159,6 +159,28 @@ test("a failed post keeps the draft and shows the error", async () => {
   assert.match(view.querySelector(".gpr-comment-error").textContent, /part of the diff/);
 });
 
+test("Escape or Cancel asks before a typed comment goes", () => {
+  const w = makeWindow();
+  const { model } = fakeModel(w, [], true);
+  const view = guideView(w, model);
+  const answers = [false, true];
+  const asked = [];
+  w.confirm = (text) => { asked.push(text); return answers.shift(); };
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  const area = view.querySelector(".gpr-thread-new textarea");
+  area.value = "Half a thought";
+  area.dispatchEvent(new w.Event("input"));
+  area.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(view.querySelector(".gpr-thread-new textarea").value, "Half a thought");
+  Array.from(view.querySelectorAll(".gpr-thread-new button")).find((b) => b.textContent === "Cancel").click();
+  assert.equal(view.querySelector(".gpr-thread-new"), null);
+  assert.deepEqual(asked, ["Discard this comment?", "Discard this comment?"]);
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  view.querySelector(".gpr-thread-new textarea").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(view.querySelector(".gpr-thread-new"), null, "an empty form closes without asking");
+  assert.equal(asked.length, 2);
+});
+
 test("replying from a thread", async () => {
   const w = makeWindow();
   const { model, calls } = fakeModel(w, [

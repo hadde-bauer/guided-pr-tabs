@@ -146,7 +146,7 @@
     area.addEventListener("input", function () { state.draft = area.value; });
     area.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
-      else if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (event.key === "Escape") { event.preventDefault(); discard(); }
     });
     form.appendChild(area);
     var actions = el(doc, "div", "gpr-comment-actions");
@@ -155,7 +155,7 @@
     var cancel = el(doc, "button", "gpr-button gpr-button-sm", "Cancel");
     cancel.type = "button";
     cancel.disabled = !!state.busy;
-    cancel.addEventListener("click", close);
+    cancel.addEventListener("click", discard);
     actions.appendChild(cancel);
     var ok = el(doc, "button", "gpr-button gpr-button-sm gpr-button-primary gpr-comment-submit", labels.submit);
     ok.type = "button";
@@ -163,6 +163,12 @@
     ok.addEventListener("click", submit);
     actions.appendChild(ok);
     form.appendChild(actions);
+    // Typed text goes only when the reviewer says so, as on GitHub.
+    function discard() {
+      var win = doc.defaultView;
+      if (area.value.trim() && win && !win.confirm("Discard this comment?")) { area.focus(); return; }
+      close();
+    }
     function submit() {
       if (state.busy) return;
       if (!area.value.trim()) { area.focus(); return; }
@@ -211,6 +217,14 @@
     this.contentFailed = false;
     this.form = null;       // open new-comment form: { key, draft, busy, error }
     this.replies = {};      // open reply forms by thread root id: { draft, busy, error }
+    // What was expanded, kept across views of this diff (options.kept).
+    var kept = this.kept = options.kept || null;
+    if (kept) {
+      this.shownLines = kept.shownLines || (kept.shownLines = {});
+      this.shownGaps = kept.shownGaps || (kept.shownGaps = {});
+      this.content = kept.content || null;
+      this.showAll = !!kept.showAll;
+    }
     var self = this;
     Core.withContext(file, claimed, CONTEXT_LINES).forEach(function (i) { self.shownLines[i] = true; });
     this.element = el(doc, "div", "gpr-file");
@@ -319,6 +333,7 @@
       this.render();
       this.ctx.loadFile(this.file).then(function (lines) {
         self.content = lines;
+        if (self.kept) self.kept.content = lines;
       }, function () {
         self.contentFailed = true;
       }).then(function () {
@@ -496,7 +511,11 @@
     td.colSpan = colspan;
     var more = el(this.doc, "button", "gpr-button gpr-button-sm", "Show " + lines + " more lines");
     more.type = "button";
-    more.addEventListener("click", function () { self.showAll = true; self.render(); });
+    more.addEventListener("click", function () {
+      self.showAll = true;
+      if (self.kept) self.kept.showAll = true;
+      self.render();
+    });
     td.appendChild(more);
     tr.appendChild(td);
     tbody.appendChild(tr);
@@ -918,6 +937,10 @@
       },
     };
     function card(file, indexes, cardOptions) {
+      if (options.kept) {
+        var keptKey = [options.headSha || "", file.path, cardOptions.label || "", indexes[0], indexes[indexes.length - 1]].join("|");
+        cardOptions = Object.assign({ kept: options.kept[keptKey] || (options.kept[keptKey] = {}) }, cardOptions);
+      }
       var c = new DiffCard(doc, ctx, file, indexes, cardOptions);
       cards.push(c);
       return c.element;
@@ -1159,6 +1182,7 @@
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
         actions: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
+        kept: ctx.cache.guideExpanded || (ctx.cache.guideExpanded = {}),
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);

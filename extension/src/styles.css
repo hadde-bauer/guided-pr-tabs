@@ -229,6 +229,7 @@
   border: 1px solid var(--borderColor-default, #d1d9e0); border-radius: 6px;
   background: var(--bgColor-muted, #f6f8fa); font-size: 14px;
 }
+.gpr-placeholder { scroll-margin-top: 80px; }
 .gpr-placeholder-text { margin-right: auto; color: var(--fgColor-muted, #59636e); }
 .gpr-placeholder-text strong { color: var(--fgColor-default, #1f2328); }
 

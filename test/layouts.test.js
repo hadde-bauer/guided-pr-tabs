@@ -494,3 +494,42 @@ test("placeholders tell versions apart; a post that could not be read stays in s
   assert.equal(doc.querySelector("#gpr-ph-issuecomment-7900000002 button"), null);
   assert.ok(!doc.getElementById("issuecomment-7900000002").classList.contains("gpr-source-hidden"));
 });
+
+test("a permalink to a post behind its placeholder scrolls to the placeholder", async () => {
+  const { w, doc } = load("overview");
+  const holder = await until(() => doc.querySelector(".gpr-placeholder"));
+  const scrolled = [];
+  w.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.id); };
+  w.history.pushState(null, "", w.location.pathname + "#issuecomment-7876638099");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => scrolled.length);
+  assert.deepEqual(scrolled, [holder.id]);
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(scrolled.length, 1, "once per address");
+});
+
+test("the picked asset comes back with its history entry; expanded lines come back with the Guide", async () => {
+  const { w, doc } = load("overview");
+  (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  assert.ok(w.history.state.gprAsset);
+  doc.querySelector('[data-gpr="guide"]').click();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(w.history.state && w.history.state.gprAsset, undefined, "not carried to the Guide's entry");
+  const rows = () => doc.querySelectorAll("#gpr-guide-panel .gpr-block:not(.gpr-leftover) .gpr-line").length;
+  const before = rows();
+  const expand = doc.querySelector("#gpr-guide-panel .gpr-block:not(.gpr-leftover) .gpr-expand");
+  if (expand) {
+    expand.click();
+    await until(() => rows() > before);
+  }
+  const expanded = rows();
+  w.history.back();
+  await until(() => doc.querySelector("#gpr-assets-panel"));
+  assert.equal(doc.querySelectorAll(".gpr-rail-item")[1].getAttribute("aria-current"), "true");
+  w.history.forward();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(rows(), expanded);
+});

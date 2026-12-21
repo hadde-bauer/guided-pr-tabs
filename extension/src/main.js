@@ -26,6 +26,7 @@
     version: null,    // the post it shows (Core.postSlug), or null for the latest
     view: null,       // mounted view element
     navWasAbove: false, // the tab bar was scrolled away when the view opened
+    permalink: null,  // the address whose placeholder was scrolled to
     token: null,      // the open view's render (async views check it)
     leftFor: null,    // path of the native tab clicked while a view was open
   };
@@ -222,7 +223,12 @@
       platform: state.platform,
       sel: sel,
       versions: Tabs.versionUi(document, tab, sel, function (version) {
-        if (ctx.isActive()) activate(tab.id, true, version);
+        if (!ctx.isActive()) return;
+        activate(tab.id, true, version);
+        // The menu went with the old view: focus to the new one's.
+        var active = document.activeElement;
+        var button = state.view && state.view.querySelector(".gpr-version-button");
+        if (button && (!active || active === document.body || !active.isConnected)) button.focus({ preventScroll: true });
       }),
       refs: data.refs,
       nav: nav(),
@@ -274,11 +280,25 @@
     })();
   }
 
+  /* A new entry's state: the page's, without what belongs to this one. */
   function withoutScroll(entry) {
     if (!entry || typeof entry !== "object") return entry;
     var copy = Object.assign({}, entry);
     delete copy.gprScroll;
+    delete copy.gprAsset;
     return copy;
+  }
+
+  /* #issuecomment-N / #note_N of a post behind its placeholder: the
+     placeholder, once per address. */
+  function revealPermalink() {
+    var hash = location.hash.slice(1);
+    if (!hash || ourHash(location.hash) || state.permalink === location.href) return;
+    var holder = document.getElementById("gpr-ph-" + hash);
+    var source = document.getElementById(hash);
+    if (!holder || !source || !source.classList.contains("gpr-source-hidden")) return;
+    state.permalink = location.href;
+    holder.scrollIntoView({ block: "start", behavior: "instant" });
   }
 
   /* The view's top in sight: scrolled to the tab bar when that was out
@@ -518,6 +538,7 @@
     } else if (state.active) {
       markSelection();
     }
+    if (!state.active) revealPermalink();
   }
 
   var scheduled = null;
