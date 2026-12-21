@@ -215,7 +215,7 @@
 .gpr-frame-video { height: auto; aspect-ratio: 16 / 9; max-height: 75vh; background: #000; }
 .gpr-viewer-body:has(> .gpr-frame) { padding: 0; }
 .gpr-text pre {
-  margin: 0; padding: 0; overflow: auto; max-height: 70vh; background: none;
+  margin: 0; padding: 0; border: 0; border-radius: 0; overflow: auto; max-height: 70vh; background: none;
   font-family: var(--fontStack-monospace, ui-monospace, monospace); font-size: 12px;
 }
 .gpr-text h1, .gpr-text h2, .gpr-text h3 { margin: 16px 0 8px; }
