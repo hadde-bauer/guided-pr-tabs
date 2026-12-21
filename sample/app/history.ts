@@ -34,3 +34,9 @@ export function completedTrips(trips: Trip[]): Trip[] {
 export function earningsCents(trips: Trip[]): number {
   return completedTrips(trips).reduce((sum, trip) => sum + trip.fareCents, 0);
 }
+
+export function cancelledShare(trips: Trip[]): number {
+  if (trips.length === 0) return 0;
+  const cancelled = trips.filter((trip) => trip.status === "cancelled").length;
+  return cancelled / trips.length;
+}
