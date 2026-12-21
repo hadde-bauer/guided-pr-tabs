@@ -362,13 +362,33 @@
 
   /* ---------- conversation placeholders ---------- */
 
-  function placeholderFor(post) {
-    if (document.getElementById("gpr-ph-" + post.id)) return;
+  /* What a post holds, for its placeholder: "a Guide (21 blocks; version
+     2 of 3)", or that it could not be read. */
+  function describePost(post, tab, posts) {
+    var part = post[tab.id];
+    if (!part.valid) return tab.broken + " (" + ((part.errors || [])[0] || "invalid") + ")";
+    var valid = Core.selectVersion(posts, tab.id).versions.filter(function (v) { return v.valid; });
+    var index = valid.map(function (v) { return v.post; }).indexOf(post);
+    var version = valid.length > 1 && index >= 0
+      ? "; " + (index === valid.length - 1 ? "latest of " + valid.length : "version " + (index + 1) + " of " + valid.length)
+      : "";
+    return tab.describe(part) + version + ")";
+  }
+
+  function placeholderFor(post, posts) {
     var kinds = Tabs.list().filter(function (tab) { return post[tab.id] && post[tab.id].present; });
     if (!kinds.length) return;
     // The comment on the page (issuecomment-N, note_N).
     var container = document.getElementById(post.id);
     if (!container || !container.parentElement) return;
+    var text = " posted " + kinds.map(function (tab) { return describePost(post, tab, posts); }).join(" and ");
+    var existing = document.getElementById("gpr-ph-" + post.id);
+    if (existing) {
+      var line = existing.querySelector(".gpr-placeholder-line");
+      if (line && line.textContent !== text) line.textContent = text;
+      return;
+    }
+    var readable = kinds.filter(function (tab) { return post[tab.id].valid; });
     var holder = document.createElement("div");
     holder.className = "gpr-placeholder";
     holder.id = "gpr-ph-" + post.id;
@@ -377,23 +397,26 @@
     var who = document.createElement("strong");
     who.textContent = post.author || "unknown";
     textBox.appendChild(who);
-    textBox.appendChild(document.createTextNode(" posted " + kinds.map(function (tab) {
-      return tab.describe(post[tab.id]);
-    }).join(" and ")));
+    var line = document.createElement("span");
+    line.className = "gpr-placeholder-line";
+    line.textContent = text;
+    textBox.appendChild(line);
     holder.appendChild(textBox);
-    kinds.forEach(function (tab) {
+    readable.forEach(function (tab) {
       // Opens this post's own version (#guide-123).
       var open = Ext.button(document, "gpr-button gpr-button-sm", "Open " + tab.label,
         function () { activate(tab.id, true, Core.postSlug(post)); });
       open.setAttribute("data-gpr-open", tab.id);
       holder.appendChild(open);
     });
+    container.parentElement.insertBefore(holder, container);
+    // Nothing readable: the comment itself stays in sight.
+    if (!readable.length) return;
     var sourceButton = Ext.button(document, "gpr-button gpr-button-sm gpr-button-invisible", "Show source", function () {
       var hidden = container.classList.toggle("gpr-source-hidden");
       sourceButton.textContent = hidden ? "Show source" : "Hide source";
     });
     holder.appendChild(sourceButton);
-    container.parentElement.insertBefore(holder, container);
     container.classList.add("gpr-source-hidden");
   }
 
@@ -479,7 +502,7 @@
     fitTabs(navEl);
 
     if (pr.page === "conversation") {
-      posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
+      posts.forEach(function (post) { if (post.trusted) placeholderFor(post, posts); });
     }
 
     var wanted = ourHash(location.hash);

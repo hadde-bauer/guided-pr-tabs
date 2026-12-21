@@ -162,7 +162,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     const holder = await until(() => doc.querySelector(".gpr-placeholder"));
     assert.equal(doc.querySelectorAll(".gpr-placeholder").length, 1);
     assert.equal(holder.id, "gpr-ph-issuecomment-7876638099");
-    assert.match(holder.textContent, /hadde-bauer posted a Guide \(1 blocks\) and Assets \(2 files\)/);
+    assert.match(holder.textContent, /hadde-bauer posted a Guide \(1 block\) and Assets \(2 files\)/);
     const source = holder.nextElementSibling;
     assert.equal(source.id, "issuecomment-7876638099");
     assert.ok(source.classList.contains("gpr-source-hidden"));
@@ -305,6 +305,7 @@ const NEWER = Object.assign({}, COMMENTS[0], {
   body: "## Guide\n\n#### Newer block\n\nNew text.\n\n#### Another block\n\nMore.\n\n- [sample/app/checkout.css \u00b7 lines 20\u201330](" + PR + "/files)\n",
 });
 const BROKEN = Object.assign({}, COMMENTS[0], { id: "7900000002", createdAt: "2026-12-22T09:00:00+01:00", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
+const PLAIN = Object.assign({}, COMMENTS[0], { id: "7900000003", createdAt: "2026-12-20T09:00:00+01:00", body: "Looks good to me." });
 
 const outline = (doc) => (doc.querySelector("#gpr-guide-panel .gpr-outline") || {}).textContent || "";
 const notice = (doc) => { const n = doc.querySelector("#gpr-guide-panel .gpr-version-notice"); return n ? n.textContent : null; };
@@ -374,12 +375,12 @@ test("versions: each placeholder opens its own version", async () => {
 });
 
 test("versions: a missing or broken comment shows the latest with a notice", async () => {
-  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
+  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN, PLAIN]) });
   await until(() => doc.querySelector('[data-gpr="guide"]'));
   w.history.pushState(null, "", w.location.pathname + "#guide-123");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => notice(doc));
-  assert.match(notice(doc), /There is no Guide post from a trusted author in comment 123 on this pull request, so the latest version is shown/);
+  assert.match(notice(doc), /^There is no comment 123 on this pull request, so the latest version is shown\.$/);
   assert.match(outline(doc), /Newer block/);
   // Latest in the menu: the plain #guide, without the notice (the same post).
   doc.querySelector(".gpr-version-button").click();
@@ -390,6 +391,12 @@ test("versions: a missing or broken comment shows the latest with a notice", asy
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /could not be read/.test(notice(doc) || ""));
   assert.match(notice(doc), /The Guide post in comment 7900000002 could not be read/);
+  assert.equal(doc.querySelectorAll("#gpr-guide-panel .gpr-flash-warn").length, 1, "the newer broken one is that same post");
+  assert.equal(doc.querySelector("#gpr-guide-panel .gpr-version-notice button"), null, "the latest shows: no Show latest");
+  w.history.pushState(null, "", w.location.pathname + "#guide-7900000003");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /7900000003/.test(notice(doc) || ""));
+  assert.match(notice(doc), /^Comment 7900000003 is not a Guide post, so the latest version is shown\.$/);
   // The broken one is listed, greyed out and not a link.
   doc.querySelector(".gpr-version-button").click();
   const broken = doc.querySelector('.gpr-version-item[data-gpr-version="7900000002"]');
@@ -468,4 +475,22 @@ test("a narrow tab bar: short labels, then no icons; the long labels come back w
   await resize(full);
   assert.deepEqual(labels(), ["Review Guide", "Review Assets"]);
   assert.equal(doc.querySelector(".gpr-tab").hasAttribute("data-gpr-fit"), false);
+});
+
+test("placeholders tell versions apart; a post that could not be read stays in sight", async () => {
+  const { doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
+  await until(() => doc.querySelector(".gpr-placeholder"));
+  const first = doc.getElementById("issuecomment-7876638099");
+  for (const id of ["7900000001", "7900000002"]) {
+    const comment = doc.createElement("div");
+    comment.id = "issuecomment-" + id;
+    first.parentElement.appendChild(comment);
+  }
+  await until(() => doc.querySelectorAll(".gpr-placeholder").length === 3);
+  const line = (id) => doc.querySelector("#gpr-ph-issuecomment-" + id + " .gpr-placeholder-line").textContent;
+  assert.equal(line("7876638099"), " posted a Guide (1 block; version 1 of 2) and Assets (2 files)");
+  assert.equal(line("7900000001"), " posted a Guide (2 blocks; latest of 2)");
+  assert.match(line("7900000002"), /^ posted a Guide that could not be read \(.+\)$/);
+  assert.equal(doc.querySelector("#gpr-ph-issuecomment-7900000002 button"), null);
+  assert.ok(!doc.getElementById("issuecomment-7900000002").classList.contains("gpr-source-hidden"));
 });

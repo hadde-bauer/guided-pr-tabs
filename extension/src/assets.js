@@ -292,7 +292,11 @@
     noun: "Assets",
     count: function (sel) { return sel.latest ? sel.latest.assets.assets.length : 0; },
     size: function (assets) { var n = assets.assets ? assets.assets.length : 0; return n + (n === 1 ? " file" : " files"); },
-    describe: function (assets) { return "Assets (" + (assets.assets ? assets.assets.length : 0) + " files)"; },
+    describe: function (assets) {
+      var count = assets.assets ? assets.assets.length : 0;
+      return "Assets (" + count + (count === 1 ? " file" : " files");
+    },
+    broken: "Assets that could not be read",
     empty: function () {
       return {
         title: "No Review Assets yet",

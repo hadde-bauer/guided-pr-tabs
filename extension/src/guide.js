@@ -1177,7 +1177,11 @@
     noun: "Guide",
     count: function (sel) { return sel.latest ? sel.latest.guide.blocks.length : 0; },
     size: function (guide) { var n = guide.blocks ? guide.blocks.length : 0; return n + (n === 1 ? " block" : " blocks"); },
-    describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
+    describe: function (guide) {
+      var count = guide.blocks ? guide.blocks.length : 0;
+      return "a Guide (" + count + (count === 1 ? " block" : " blocks");
+    },
+    broken: "a Guide that could not be read",
     empty: function (ctx) {
       var generate = !!root.GuidedPRAgent;
       return {
