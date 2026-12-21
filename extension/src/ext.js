@@ -212,11 +212,27 @@
 
   /* URL of the extension's own viewer page for an asset, or null outside
      the extension (tests). */
-  function viewerUrl(src, kind) {
+  /* The extension's viewer page for an asset (viewer/frame.js); options:
+     { dark, loop }. */
+  function viewerUrl(src, kind, options) {
     var extension = api();
     if (!extension || !extension.runtime.getURL) return null;
-    return extension.runtime.getURL("viewer/frame.html") + "#" +
-      new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
+    var params = { src: new URL(src, root.location.href).href, kind: kind };
+    if (options && options.dark) params.theme = "dark";
+    if (options && options.loop) params.loop = "1";
+    return extension.runtime.getURL("viewer/frame.html") + "#" + new URLSearchParams(params).toString();
+  }
+
+  /* Whether the page has a dark background (either platform's dark theme). */
+  function pageIsDark(doc) {
+    var node = doc.body;
+    while (node && node.nodeType === 1) {
+      var m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(doc.defaultView.getComputedStyle(node).backgroundColor || "");
+      if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 128;
+      node = node.parentElement;
+    }
+    var html = doc.documentElement;
+    return html.getAttribute("data-color-mode") === "dark" || html.classList.contains("gl-dark");
   }
 
   /* From the content script itself, with the page's own session (also in
@@ -375,6 +391,7 @@
     postParser: postParser,
     makePost: makePost,
     viewerUrl: viewerUrl,
+    pageIsDark: pageIsDark,
     connectHelper: connectHelper,
     helperChannel: helperChannel,
     askHelper: askHelper,

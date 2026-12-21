@@ -98,7 +98,9 @@
   function viewerFor(doc, asset, confirmedExternal, platform) {
     var viewer = el(doc, "div", "gpr-file gpr-viewer");
     var bar = el(doc, "div", "gpr-file-header");
-    bar.appendChild(el(doc, "span", "gpr-file-path", asset.title));
+    var title = el(doc, "span", "gpr-file-path gpr-viewer-title", asset.title);
+    title.title = asset.title;
+    bar.appendChild(title);
     bar.appendChild(el(doc, "span", "gpr-label", KIND_LABEL[asset.kind] || asset.kind));
     if (asset.kind === "html") {
       var noScripts = el(doc, "span", "gpr-muted", "Sandboxed · scripts disabled");
@@ -134,8 +136,21 @@
       return viewer;
     }
 
+    var failed = function (node) {
+      node.replaceWith(el(doc, "p", "gpr-blankslate", "Could not load this file here. Use Open or Download instead."));
+    };
+    var viewerFrame = function (src, kind) {
+      var frame = doc.createElement("iframe");
+      frame.className = "gpr-frame" + (kind === "video" ? " gpr-frame-video" : "");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.title = asset.title;
+      frame.src = src;
+      return frame;
+    };
     if (asset.kind === "image") {
       var img = doc.createElement("img");
+      if (isExternal(asset.src, platform)) img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", function () { failed(img); });
       img.src = asset.src;
       img.alt = asset.title;
       img.className = "gpr-img-fit";
@@ -145,25 +160,25 @@
       stageBody.appendChild(img);
     } else if (asset.kind === "video") {
       var video = doc.createElement("video");
-      video.src = asset.src;
       video.controls = true;
       video.loop = !!asset.loop;
       video.preload = "metadata";
+      // Chrome holds it to the page's CSP (GitHub's media-src leaves out
+      // raw.githubusercontent.com): then the extension's viewer plays it.
+      video.addEventListener("error", function () {
+        var fallback = Ext.viewerUrl(asset.src, "video", { dark: Ext.pageIsDark(doc), loop: asset.loop });
+        if (fallback && video.isConnected) video.replaceWith(viewerFrame(fallback, "video"));
+        else if (video.isConnected) failed(video);
+      });
+      if (isExternal(asset.src, platform)) video.setAttribute("referrerpolicy", "no-referrer");
+      video.src = asset.src;
       stageBody.appendChild(video);
     } else if (asset.kind === "html" || asset.kind === "pdf") {
       // GitHub's CSP blocks framing these hosts, so they open in the
       // extension's viewer page (see viewer/frame.js), which sandboxes HTML.
-      var frame = doc.createElement("iframe");
-      frame.className = "gpr-frame";
-      frame.setAttribute("referrerpolicy", "no-referrer");
-      frame.title = asset.title;
-      var viewerSrc = Ext.viewerUrl(asset.src, asset.kind);
-      if (viewerSrc) {
-        frame.src = viewerSrc;
-      } else {
-        frame.setAttribute("sandbox", asset.kind === "html" ? "allow-scripts" : "");
-        frame.src = asset.src;
-      }
+      var viewerSrc = Ext.viewerUrl(asset.src, asset.kind, { dark: Ext.pageIsDark(doc) });
+      var frame = viewerFrame(viewerSrc || asset.src, asset.kind);
+      if (!viewerSrc) frame.setAttribute("sandbox", asset.kind === "html" ? "allow-scripts" : "");
       stageBody.appendChild(frame);
     } else if (asset.kind === "markdown" || asset.kind === "text") {
       var pre = el(doc, "div", "gpr-text", "Loading\u2026");
