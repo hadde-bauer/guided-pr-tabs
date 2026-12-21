@@ -345,7 +345,7 @@ async function runLayout(name, profile, writes) {
   let failed = 0;
   let passed = 0;
   try {
-    await browsers.install(browser, EXT);
+    await browsers.install(browser, EXT, [], null, profile);
     const page = await browser.newPage();
     if (L.signedIn) {
       await page.goto("https://github.com/", { waitUntil: "load", timeout: 60000 });

@@ -59,9 +59,9 @@
          "signed-out" | "mismatch" }. Unknown yet counts as ok: a post
          waits for the page's user, and the helper checks it. */
       posting: function () {
+        if (model.pageUserKnown && !model.pageUser) return { reason: "signed-out", signIn: platform.signInUrl ? platform.signInUrl(pr) : null };
         if (model.helper === false) return { reason: "helper" };
         if (!model.pageUserKnown) return { ok: true };
-        if (!model.pageUser) return { reason: "signed-out", signIn: platform.signInUrl ? platform.signInUrl(pr) : null };
         if (model.viewer && model.viewer.toLowerCase() !== model.pageUser.toLowerCase()) {
           return { reason: "mismatch", cli: platform.cli, viewer: model.viewer, pageUser: model.pageUser };
         }

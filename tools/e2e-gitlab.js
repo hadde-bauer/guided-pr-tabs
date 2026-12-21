@@ -51,6 +51,9 @@ function snapshot() {
     inListItems: ours.filter((t) => t.parentElement.tagName === "LI").length,
     afterNatives: ours.every((t) => !lastNative || (lastNative.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
     duplicateTabs: document.querySelectorAll(".gpr-tab").length - ours.length,
+    // Firefox gets a sticky copy of the tab bar (our tabs mirrored in it);
+    // Chrome a tab bar that sticks itself.
+    stickyCopy: !!sticky,
     mirrors: sticky ? sticky.querySelectorAll(".gpr-tab-mirror").length : 0,
     selected: nav ? Array.from(nav.querySelectorAll("li.active > a")).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
     view: view ? view.id : null,
@@ -145,7 +148,7 @@ function suite(mrs) {
     // --- overview: tabs, placeholders, switching ---
     { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "2,2" && s.selected.join() === "Overview" && noView(s) && s.natives.length >= 4 },
-    { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
+    { name: "overview: the sticky tab bar has the tabs too", check: (s) => !s.stickyCopy || s.mirrors === 2 },
     { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.wide && s.selected.join() === "guide" && s.hash === "#guide" &&
@@ -165,7 +168,7 @@ function suite(mrs) {
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
       check: (s) => noView(s) && s.limited && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
-    { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"]']],
+    { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"], .merge-request-sticky-header [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.hash === "" && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
@@ -299,7 +302,7 @@ async function runLayout(name, ext, mrs) {
   let failed = 0;
   let passed = 0;
   try {
-    installed = await browsers.install(browser, ext, [BASE], UUID);
+    installed = await browsers.install(browser, ext, [BASE], UUID, profile);
     await addHosts(browser, [BASE], installed.settings);
     const page = await browser.newPage();
     if (name === "signedin") await signIn(page);

@@ -259,6 +259,8 @@ test("the comments model: posting only as the page's user", async () => {
   model.pageUser = null;
   assert.equal(model.posting().reason, "signed-out");
   model.helper = false;
+  assert.equal(model.posting().reason, "signed-out", "signed out, the helper's absence does not matter");
+  model.pageUser = "octocat";
   assert.equal(model.posting().reason, "helper");
 });
 

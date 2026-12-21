@@ -41,9 +41,24 @@ function hostPattern(host) {
   return "*://" + new URL(/:\/\//.test(host) ? host : "https://" + host).hostname + "/*";
 }
 
+/* Chrome reads native-messaging hosts from the profile folder, so the
+   throwaway profile gets the helper that native/install.sh set up (Firefox
+   finds it in the home folder). */
+function registerHelper(profile, id) {
+  const launcher = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "guided-pr-tabs", "guided-pr-agent");
+  if (!profile || !fs.existsSync(launcher)) return;
+  const dir = path.join(profile, "NativeMessagingHosts");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "guided_pr_tabs_agent.json"), JSON.stringify({
+    name: "guided_pr_tabs_agent", description: "Guided PR Tabs (tests)", path: launcher, type: "stdio",
+    allowed_origins: ["chrome-extension://" + id + "/"],
+  }, null, 2));
+}
+
 /* Installs the extension (a copy holding `hosts` in Chrome) and answers
-   { id, settings, cleanUp }: settings is the settings page's address. */
-async function install(browser, ext, hosts, firefoxUuid) {
+   { id, settings, cleanUp }: settings is the settings page's address.
+   profile: Chrome's profile folder, for the helper. */
+async function install(browser, ext, hosts, firefoxUuid, profile) {
   let source = ext;
   let copy = null;
   if (NAME === "chrome" && hosts && hosts.length) {
@@ -57,6 +72,7 @@ async function install(browser, ext, hosts, firefoxUuid) {
   }
   const installed = await browser.installExtension(source);
   const id = typeof installed === "string" ? installed : installed.id;
+  if (NAME === "chrome") registerHelper(profile, id);
   const base = NAME === "chrome" ? "chrome-extension://" + id : "moz-extension://" + firefoxUuid;
   return {
     id,

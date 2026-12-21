@@ -29,7 +29,7 @@ async function main() {
     },
   });
   try {
-    const { id } = await browsers.install(browser, EXT);
+    const { id } = await browsers.install(browser, EXT, [], null, profile);
     console.log("installed", id);
     const page = await browser.newPage();
     page.on("console", (m) => { if (/gpr|GuidedPR|Guided/.test(m.text())) console.log("console:", m.text()); });
