@@ -86,6 +86,17 @@ test("a job's steps: each ends when the next starts, the agent's action shows, a
   assert.deepEqual(state.steps.map((s) => [s.id, !!s.failed]), [["start", false], ["clone", false], ["agent", false], ["validate", true]]);
 });
 
+test("a stopped job ends as cancelled, its step not failed", async () => {
+  const { natives, received, send } = load();
+  send({ type: "start", prKey: "o/r#1", host: "github.com", repo: "o/r", number: 1, tool: "claude", model: "sonnet", effort: "medium" });
+  await settle();
+  natives[0].reply({ type: "progress", step: "agent", message: "Running…" });
+  natives[0].reply({ type: "error", message: "Cancelled.", cancelled: true });
+  const state = received.filter((m) => m.type === "state").pop().state;
+  assert.equal(state.cancelled, true);
+  assert.ok(state.steps.every((s) => !s.failed));
+});
+
 test("requests may name only the sending tab's own host", async () => {
   const tab = "http://127.0.0.1:8929/root/app/-/merge_requests/3";
   const { natives, received, send } = load({}, tab);

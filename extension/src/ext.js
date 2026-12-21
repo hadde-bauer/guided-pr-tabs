@@ -289,6 +289,43 @@
     try { return extension.runtime.connect({ name: "gpr-agent" }); } catch (e) { return null; }
   }
 
+  /* A port to the background script that outlives it: Chrome stops an
+     idle extension service worker after about 30 s and drops its ports.
+     post() and connect() reconnect, and a new connection first posts
+     hello()'s messages (what the background must know again, e.g. attach). */
+  function helperChannel(onMessage, hello) {
+    var port = null;
+    var closed = false;
+    function live() {
+      if (closed) return null;
+      if (port) return port;
+      var p = connectHelper();
+      if (!p) return null;
+      port = p;
+      p.onMessage.addListener(onMessage);
+      if (p.onDisconnect) p.onDisconnect.addListener(function () { if (port === p) port = null; });
+      (hello ? hello() : []).forEach(function (m) { try { p.postMessage(m); } catch (e) {} });
+      return p;
+    }
+    function post(message) {
+      for (var i = 0; i < 2; i++) {
+        var p = live();
+        if (!p) return false;
+        try { p.postMessage(message); return true; } catch (e) { if (port === p) port = null; }
+      }
+      return false;
+    }
+    return {
+      post: post,
+      connect: function () { return !!live(); },
+      close: function () {
+        closed = true;
+        if (port) try { port.disconnect(); } catch (e) {}
+        port = null;
+      },
+    };
+  }
+
   var nextId = 1;
   /* One request to the local helper; rejects with .unavailable when there
      is none. */
@@ -339,6 +376,7 @@
     makePost: makePost,
     viewerUrl: viewerUrl,
     connectHelper: connectHelper,
+    helperChannel: helperChannel,
     askHelper: askHelper,
     helperTarget: helperTarget,
   };

@@ -258,15 +258,17 @@
 @keyframes gpr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .gpr-spinner { animation-duration: 2.5s; } }
 
+/* Top-anchored, so the title and × stay put while a run adds steps. */
 .gpr-overlay {
   position: fixed; inset: 0; z-index: 1000;
-  display: flex; align-items: center; justify-content: center; padding: 16px;
+  display: flex; align-items: flex-start; justify-content: center; padding: max(16px, 12vh) 16px 16px;
   background: var(--overlay-backdrop-bgColor, #c8d1da66);
 }
 .gpr-dialog {
-  display: flex; flex-direction: column; width: 480px; max-width: 100%; max-height: calc(100vh - 32px);
+  display: flex; flex-direction: column; width: 480px; max-width: 100%;
   color: var(--fgColor-default, #1f2328); font-size: 14px; line-height: 1.5;
   background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+  max-height: calc(100vh - max(16px, 12vh) - 16px);
   border-radius: 12px;
   box-shadow: var(--shadow-floating-large, 0 0 0 1px #d1d9e0, 0 40px 80px #25292e3d);
 }
