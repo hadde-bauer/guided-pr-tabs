@@ -1,0 +1,238 @@
+/* Shared by the settings page and the toolbar popup: colours, buttons,
+   chips, lamps with faces, the mascot and toasts. */
+:root {
+  color-scheme: light;
+  --ink: #2a1f4f;
+  --ink-soft: #5a4f80;
+  --paper: #fffaf2;
+  --white: #ffffff;
+  --pink: #ff7ac0;
+  --pink-soft: #ffd9ee;
+  --lemon: #ffd84d;
+  --lemon-soft: #fff3b8;
+  --mint: #3fd68b;
+  --mint-soft: #c9f7df;
+  --sky: #5cb8ff;
+  --sky-soft: #d4ecff;
+  --grape: #a98bff;
+  --grape-soft: #e8ddff;
+  --coral: #ff6b6b;
+  --coral-soft: #ffd6d2;
+  --orange: #ffa94d;
+  --peach-soft: #ffe2c8;
+  --shadow: 5px 5px 0 var(--ink);
+  --shadow-lift: 7px 8px 0 var(--ink);
+  --round: 26px;
+  --font: "Nunito", "Quicksand", ui-rounded, "Varela Round", "Adwaita Sans", "Noto Sans", system-ui, sans-serif;
+  --mono: ui-monospace, "JetBrainsMono Nerd Font", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --emoji: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: var(--pink); color: var(--white); }
+
+:focus-visible {
+  outline: 4px dashed var(--grape);
+  outline-offset: 3px;
+}
+
+code, .cmd { font-family: var(--mono); font-size: 0.88em; }
+
+/* ---------- buttons ---------- */
+
+.btn {
+  --btn: var(--lemon);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  font: inherit;
+  font-weight: 800;
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--btn);
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.55em 1.15em;
+  box-shadow: 4px 4px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.18s var(--bounce), box-shadow 0.18s var(--bounce), background-color 0.2s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { transform: translate(-2px, -3px) rotate(-1.5deg); box-shadow: 6px 7px 0 var(--ink); }
+.btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); transition-duration: 0.05s; }
+.btn:disabled { cursor: progress; opacity: 0.7; }
+.btn-small { font-size: 0.88rem; padding: 0.4em 0.95em; box-shadow: 3px 3px 0 var(--ink); }
+.btn-big { font-size: 1.2rem; padding: 0.75em 1.5em; }
+.btn-mint { --btn: var(--mint); }
+.btn-pink { --btn: var(--pink-soft); }
+.btn-lemon { --btn: var(--lemon); }
+.btn-grape { --btn: var(--grape); color: var(--white); text-shadow: 1px 1px 0 var(--ink); }
+.btn-ghost { --btn: var(--white); }
+.btn-danger { --btn: var(--coral); color: var(--white); text-shadow: 1px 1px 0 var(--ink); animation: shiver 0.4s ease-in-out 2; }
+.btn-rainbow {
+  background: linear-gradient(100deg, var(--pink), var(--lemon), var(--mint), var(--sky), var(--grape), var(--pink));
+  background-size: 300% 100%;
+  animation: rainbow 6s linear infinite;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 0.18em 0.7em;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--white);
+  white-space: nowrap;
+}
+.chip-tiny { font-size: 0.7rem; padding: 0.05em 0.55em; }
+.chip-built-in { background: var(--sky-soft); }
+.chip-own { background: var(--pink-soft); }
+.chip-warn { background: var(--lemon-soft); }
+.chip-bloom { background: var(--mint-soft); animation: bob 2.4s ease-in-out infinite; }
+
+.chip-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.15em 0.7em;
+  cursor: pointer;
+  transition: transform 0.15s var(--bounce);
+}
+.chip-btn:hover { transform: scale(1.08) rotate(-3deg); background: var(--lemon-soft); }
+
+/* ---------- lamps ---------- */
+
+.lamp {
+  --lamp: #c9c3dd;
+  --lamp-hi: #f1eefa;
+  --glow: transparent;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle at 34% 28%, #fff 0 9%, var(--lamp-hi) 10% 26%, var(--lamp) 70%);
+  box-shadow: 0 0 0 4px var(--white), 0 0 18px 6px var(--glow);
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.lamp .lamp-face { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lamp .lamp-face ellipse, .lamp .lamp-face .m-busy { fill: var(--ink); }
+.lamp .lamp-face path, .lamp .lamp-face .eyes-shut { stroke: var(--ink); }
+.lamp .lamp-face .cheeks ellipse { fill: #ff7ac0; opacity: 0.55; }
+.lamp .m, .lamp .eyes-shut, .lamp .zzz { display: none; }
+.lamp .zzz { font: 900 9px var(--font); fill: var(--ink); }
+
+.lamp[data-state="ok"] { --lamp: #2fd27f; --lamp-hi: #9cf7c6; --glow: rgba(47, 210, 127, 0.55); animation: hop 3.2s var(--bounce) infinite; }
+.lamp[data-state="ok"] .m-ok { display: inline; }
+.lamp[data-state="warn"] { --lamp: #ffc21a; --lamp-hi: #fff0a6; --glow: rgba(255, 194, 26, 0.5); animation: sway 2.6s ease-in-out infinite; }
+.lamp[data-state="warn"] .m-warn { display: inline; }
+.lamp[data-state="bad"] { --lamp: #ff5a5f; --lamp-hi: #ffc2c0; --glow: rgba(255, 90, 95, 0.5); animation: shiver 1.6s ease-in-out infinite; }
+.lamp[data-state="bad"] .m-bad { display: inline; }
+.lamp[data-state="bad"] .cheeks { display: none; }
+.lamp[data-state="off"] { --lamp: #cfc9e2; --lamp-hi: #f4f1fb; }
+.lamp[data-state="off"] .m-off, .lamp[data-state="off"] .eyes-shut, .lamp[data-state="off"] .zzz { display: inline; }
+.lamp[data-state="off"] .eyes-open, .lamp[data-state="off"] .cheeks { display: none; }
+.lamp[data-state="off"] .zzz { animation: snore 2.4s ease-in-out infinite; }
+.lamp[data-state="busy"] { --lamp: #c7b6ff; --lamp-hi: #f0eaff; --glow: rgba(169, 139, 255, 0.45); }
+.lamp[data-state="busy"] .m-busy { display: inline; }
+.lamp[data-state="busy"] .eyes-open { animation: look 1.2s ease-in-out infinite; }
+.lamp[data-state="busy"]::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--pink), var(--lemon), var(--mint), var(--sky), var(--grape), var(--pink));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: spin 1s linear infinite;
+}
+
+/* ---------- the mascot ---------- */
+
+.mascot { display: block; overflow: visible; }
+.mascot .gippy-body { transform-origin: 110px 210px; animation: breathe 3.4s ease-in-out infinite; }
+.mascot .gippy-hat { transform-origin: 110px 66px; animation: hat 2.8s ease-in-out infinite; }
+.mascot .gippy-eyes { transform-origin: 110px 124px; animation: blink 4.6s infinite; }
+.mascot .gippy-pupils { animation: glance 7s ease-in-out infinite; }
+.mascot .mouth { display: none; }
+.mascot[data-mood="happy"] .mouth-happy, .mascot[data-mood="worried"] .mouth-worried, .mascot[data-mood="curious"] .mouth-curious { display: inline; }
+.mascot[data-mood="happy"] .gippy-body { animation: jump 1.1s var(--bounce) infinite; }
+.mascot[data-mood="worried"] .brow-l { transform: rotate(-14deg); transform-origin: 87px 104px; }
+.mascot[data-mood="worried"] .brow-r { transform: rotate(14deg); transform-origin: 133px 104px; }
+.mascot[data-mood="worried"] .gippy-body { animation: shiver 2.2s ease-in-out infinite; }
+.mascot .sp { transform-box: fill-box; transform-origin: center; animation: twinkle 1.8s ease-in-out infinite; }
+.mascot .sp2 { animation-delay: 0.6s; }
+.mascot .sp3 { animation-delay: 1.1s; }
+
+/* ---------- toasts ---------- */
+
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  z-index: 900;
+  pointer-events: none;
+}
+.toast {
+  font-weight: 800;
+  padding: 0.7em 1.3em;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--mint-soft);
+  box-shadow: var(--shadow);
+  animation: toast-in 0.45s var(--bounce);
+  max-width: min(680px, 92vw);
+  text-align: center;
+}
+.toast-meh { background: var(--lemon-soft); }
+.toast-oops { background: var(--coral-soft); }
+.toast-out { animation: toast-out 0.4s ease-in forwards; }
+
+.wiggle { animation: shiver 0.45s ease-in-out 2 !important; }
+
+/* ---------- motion ---------- */
+
+@keyframes rainbow { to { background-position: 300% 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes hop { 0%, 78%, 100% { transform: translateY(0); } 84% { transform: translateY(-7px) scale(1.04, 0.97); } 90% { transform: translateY(0) scale(1.05, 0.95); } }
+@keyframes sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes shiver { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-3px) rotate(-2deg); } 40% { transform: translateX(3px) rotate(2deg); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+@keyframes snore { 0%, 100% { opacity: 0.2; transform: translate(0, 2px); } 50% { opacity: 1; transform: translate(2px, -2px); } }
+@keyframes look { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.025, 0.985); } }
+@keyframes jump { 0%, 100% { transform: translateY(0) scale(1, 1); } 30% { transform: translateY(-14px) scale(0.97, 1.04); } 55% { transform: translateY(0) scale(1.05, 0.95); } }
+@keyframes hat { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(7deg); } }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes glance { 0%, 40%, 100% { transform: translateX(0); } 50%, 60% { transform: translateX(-3px); } 70%, 80% { transform: translateX(3px); } }
+@keyframes twinkle { 0%, 100% { transform: scale(0.7) rotate(0); opacity: 0.6; } 50% { transform: scale(1.15) rotate(25deg); opacity: 1; } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes toast-in { from { transform: translateY(30px) scale(0.6); opacity: 0; } }
+@keyframes toast-out { to { transform: translateY(20px) scale(0.8); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}

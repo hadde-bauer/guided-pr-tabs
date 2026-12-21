@@ -13,6 +13,8 @@
   function originOf(url) { try { return new URL(url).origin; } catch (e) { return null; } }
 
   api.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+    // "Open settings" in the pages: content scripts cannot open it themselves.
+    if (message && message.type === "gpr-open-settings") { api.runtime.openOptionsPage(); return false; }
     if (!message || message.type !== "gpr-fetch-text" || !/^https:/.test(String(message.url)) || !ALLOWED.test(String(message.url))) return false;
     var sameSite = !!sender && !!sender.url && originOf(sender.url) === originOf(message.url);
     fetch(message.url, { credentials: sameSite ? "include" : "omit" })

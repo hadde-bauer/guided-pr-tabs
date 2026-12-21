@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "lint": "for f in extension/src/*.js extension/options/*.js extension/viewer/*.js native/*.js native/platforms/*.js tools/*.js tools/gitlab-local/*.js test/*.js .agents/skills/*/scripts/*.js; do node --check \"$f\" || exit 1; done && sh -n native/install.sh && sh -n tools/package.sh && sh -n tools/icons.sh && sh -n tools/gitlab-local/gitlab.sh && node -e \"for (const f of ['extension/manifest.json', 'extension/config/agents.json']) JSON.parse(require('fs').readFileSync(f))\"",
+    "lint": "for f in extension/src/*.js extension/options/*.js extension/popup/*.js extension/viewer/*.js native/*.js native/platforms/*.js tools/*.js tools/gitlab-local/*.js test/*.js .agents/skills/*/scripts/*.js; do node --check \"$f\" || exit 1; done && sh -n native/install.sh && sh -n tools/package.sh && sh -n tools/icons.sh && sh -n tools/gitlab-local/gitlab.sh && node -e \"for (const f of ['extension/manifest.json', 'extension/config/agents.json']) JSON.parse(require('fs').readFileSync(f))\"",
     "e2e": "node tools/e2e.js",
     "e2e:gitlab": "node tools/e2e-gitlab.js",
     "dev": "node tools/dev-firefox.js",
