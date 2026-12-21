@@ -47,6 +47,7 @@ function load(page, url, options = {}) {
       return reply(JSON.stringify(DISCUSSIONS), "application/json");
     }
     if (url.pathname === "/root/guided-pr-tabs/-/merge_requests/3.diff") return reply(DIFF, "text/plain");
+    if (url.pathname === "/root/guided-pr-tabs/-/merge_requests/3/diffs_batch.json" && options.batch) return reply(JSON.stringify(options.batch(url)), "application/json");
     return { ok: false, status: 404, text: async () => "", json: async () => null, headers: { get: () => null } };
   };
   w.HTMLElement.prototype.scrollIntoView = function () {};
@@ -232,6 +233,15 @@ test("GitLab's highlighted diff lines: spans and classes only, sign and wrapper 
   assert.equal(line("+ x = 1", " x = 1"), " x = 1");
   assert.equal(line("- x", "- x"), "- x", "a line that starts with - and has no sign");
   assert.equal(frag('<span class="a&quot;b ok">x</span>'), '<span class="ok">x</span>');
+});
+
+test("highlighted lines are asked for inline, also for users of the side-by-side view", async () => {
+  const batch = (url) => url.searchParams.get("view") === "inline"
+    ? { diff_files: [{ new_path: "a.ts", highlighted_diff_lines: [{ type: "new", new_line: 3, rich_text: "<span class=\"k\">x</span>" }] }], pagination: { total_pages: 1 } }
+    : { diff_files: [{ new_path: "a.ts", parallel_diff_lines: [] }], pagination: { total_pages: 1 } };
+  const { G } = load(null, null, { main: true, batch });
+  const lines = await G.highlightedLines({ key: "root/guided-pr-tabs!3", base: "/root/guided-pr-tabs/-/merge_requests/3" }, "abc");
+  assert.equal(lines["a.ts"].new[3], "<span class=\"k\">x</span>");
 });
 
 test("outdated threads (their line gone from the diff) show under no line", async () => {

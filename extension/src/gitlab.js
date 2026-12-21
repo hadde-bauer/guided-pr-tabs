@@ -580,7 +580,9 @@
       out[file.new_path || file.old_path] = entry;
     }
     function batch(offset) {
-      return getJsonSameOrigin(pr.base + "/diffs_batch.json?diff_view=inline&w=0&page=" + offset + "&per_page=" + HIGHLIGHT_BATCH).then(function (data) {
+      // view=inline: with the side-by-side preference (diff_view cookie)
+      // GitLab sends parallel lines without highlighted_diff_lines.
+      return getJsonSameOrigin(pr.base + "/diffs_batch.json?view=inline&diff_view=inline&w=0&page=" + offset + "&per_page=" + HIGHLIGHT_BATCH).then(function (data) {
         var files = (data && data.diff_files) || [];
         files.forEach(add);
         var total = (data && data.pagination && data.pagination.total_pages) || 0;
