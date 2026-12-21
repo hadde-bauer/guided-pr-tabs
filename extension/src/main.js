@@ -25,6 +25,7 @@
     active: null,     // id of the open tab, or null
     version: null,    // the post it shows (Core.postSlug), or null for the latest
     view: null,       // mounted view element
+    navWasAbove: false, // the tab bar was scrolled away when the view opened
     token: null,      // the open view's render (async views check it)
     leftFor: null,    // path of the native tab clicked while a view was open
   };
@@ -192,6 +193,8 @@
           state.view.replaceWith(view);
         }
         state.view = view;
+        if (state.navWasAbove) reveal(view, true);
+        state.navWasAbove = false;
       },
     };
     if (!ctx.sel.active) {
@@ -202,11 +205,59 @@
     return view;
   }
 
+  /* Scroll positions per history entry, for Back and Forward: GitLab
+     scrolls a panel, which the browser does not restore, and the view is
+     built anew. */
+  function saveScroll() {
+    var box = Ext.scrollParent(state.view || nav() || document.body);
+    if (!box) return;
+    try { history.replaceState(Object.assign({}, history.state, { gprScroll: box.scrollTop }), ""); } catch (e) {}
+  }
+
+  function restoreScroll() {
+    var top = history.state && history.state.gprScroll;
+    if (typeof top !== "number") return;
+    var href = location.href;
+    var tries = 0;
+    (function attempt() {
+      if (location.href !== href) return;
+      var box = Ext.scrollParent(state.view || nav() || document.body);
+      // The view may still be loading: wait until the page is that long.
+      if (box && (box.scrollHeight - box.clientHeight >= top - 1 || tries >= 20)) { Ext.scrollBoxTo(box, top); return; }
+      tries++;
+      setTimeout(attempt, 150);
+    })();
+  }
+
+  function withoutScroll(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    var copy = Object.assign({}, entry);
+    delete copy.gprScroll;
+    return copy;
+  }
+
+  /* The view's top in sight: scrolled to the tab bar when that was out
+     of sight before the view opened (a short loading view can pull the
+     page up for a moment), or below the bar when it sticks over the view
+     (GitLab). */
+  function reveal(view, navWasAbove) {
+    var navEl = nav();
+    if (!navEl || !view || !view.isConnected) return;
+    var navBox = navEl.getBoundingClientRect();
+    if (navWasAbove || navBox.top < 0) { navEl.scrollIntoView({ block: "start", behavior: "instant" }); return; }
+    var hidden = navBox.bottom - view.getBoundingClientRect().top;
+    var box = Ext.scrollParent(view);
+    if (hidden > 0) Ext.scrollBoxTo(box, box.scrollTop - hidden);
+  }
+
   /* version: the post to show (Core.postSlug), or null for the latest. */
   function activate(id, pushHash, version) {
     var tab = Tabs.get(id);
     if (!state.ctx || !tab) return;
+    if (pushHash) saveScroll();
     if (state.active && state.active !== id) deactivate(false);
+    var navEl = nav();
+    state.navWasAbove = !!navEl && navEl.getBoundingClientRect().top < 0;
     state.active = id;
     state.version = version || null;
     // No place for it: also drop the view of the version that was open.
@@ -214,10 +265,9 @@
     markSelection();
     var hash = Core.tabHash(id, state.version);
     if (pushHash && location.hash !== hash) {
-      history.pushState(history.state, "", location.pathname + location.search + hash);
+      history.pushState(withoutScroll(history.state), "", location.pathname + location.search + hash);
     }
-    var navEl = nav();
-    if (navEl && navEl.getBoundingClientRect().top < 0) navEl.scrollIntoView({ block: "start" });
+    reveal(state.view, state.navWasAbove);
   }
 
   /* handTo: the native tab being opened, which gets the selection. */
@@ -389,8 +439,10 @@
     var wanted = ourHash(location.hash);
     if (wanted && (state.active !== wanted.tab || state.version !== wanted.version)) {
       activate(wanted.tab, false, wanted.version);
+      restoreScroll();
     } else if (!wanted && state.active) {
       deactivate(false);
+      restoreScroll();
     } else if (state.active && (!state.view || !state.view.isConnected)) {
       // The page re-rendered its content area and dropped our view.
       reopen(state.active);
@@ -421,6 +473,7 @@
       // browser's own scroll to the #anchor; on another page, once the
       // page's router has seen the click on the still attached link.
       if (target.origin !== location.origin || link.hasAttribute("download") || (same && (!target.hash || ourHash(target.hash)))) return;
+      saveScroll();
       var leave = function () {
         if (!state.active) return;
         deactivate(false, same ? null : navLinkTo(navEl, target.pathname));
@@ -435,9 +488,15 @@
     // the one we took it from (the page does not always clear it again).
     // Leaving for another page keeps #guide on this history entry, so Back
     // returns to the view; staying on this page drops it.
+    if (!same) saveScroll();
+    // The page's own tab code stays out when nothing navigates: GitLab's
+    // scrolls the panel to its tab bar.
+    if (same) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     deactivate(same, same ? null : link);
     state.leftFor = same ? null : target.pathname;
-    if (same) event.preventDefault();
   }, true);
 
   new MutationObserver(function (records) {
@@ -449,7 +508,18 @@
       return;
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("popstate", schedule);
+  // A popstate that only moves between our hashes on one page is not for
+  // the page's tab code: kept from its listeners when this one runs first,
+  // and the smooth scroll they started stopped when it runs after them.
+  window.addEventListener("popstate", function (event) {
+    var samePage = state.path === location.pathname;
+    if (state.platform && state.platform.ownsHashPopstate && samePage && (state.active || ourHash(location.hash))) {
+      event.stopImmediatePropagation();
+      var box = Ext.scrollParent(state.view || nav() || document.body);
+      if (box) Ext.scrollBoxTo(box, box.scrollTop);
+    }
+    schedule();
+  }, true);
   window.addEventListener("hashchange", schedule);
   document.addEventListener("turbo:load", schedule);
   run();

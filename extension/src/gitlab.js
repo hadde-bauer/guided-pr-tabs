@@ -660,6 +660,9 @@
     id: "gitlab",
     name: "GitLab",
     cli: "glab",
+    // Its tab code takes every popstate for a tab switch and scrolls the
+    // panel to the tab bar, also when only our #guide changes.
+    ownsHashPopstate: true,
     terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
     anchors: ANCHORS,
     parsePrUrl: parsePrUrl,

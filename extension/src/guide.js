@@ -770,12 +770,21 @@
     try { root.localStorage.setItem(key, on ? "1" : "0"); } catch (e) {}
   }
 
-  /* The block at the top of the window: the last one that starts above
-     a line just below the sticky header. */
-  function currentBlock(blocks) {
-    var line = 120;
+  /* Where a block's top lands when scrolled to: the top of the area that
+     scrolls, plus the block's scroll-margin (room for sticky headers). */
+  function blockLine(section) {
+    var win = section.ownerDocument.defaultView;
+    var box = root.GuidedPRExt.scrollParent(section);
+    var margin = parseFloat(win.getComputedStyle(section).scrollMarginTop);
+    return (box ? root.GuidedPRExt.scrollTopEdge(box) : 0) + (isNaN(margin) ? 0 : margin);
+  }
+
+  var LINE_SLACK = 12;
+
+  /* The block at the top: the last one that starts above that line. */
+  function currentBlock(blocks, line) {
     var current = 0;
-    blocks.forEach(function (b, i) { if (b.section.getBoundingClientRect().top <= line) current = i; });
+    blocks.forEach(function (b, i) { if (b.section.getBoundingClientRect().top <= line + LINE_SLACK) current = i; });
     return current;
   }
 
@@ -799,7 +808,7 @@
     }
     function stop() {
       doc.removeEventListener("keydown", onKey, true);
-      win.removeEventListener("scroll", onScroll);
+      doc.removeEventListener("scroll", onScroll, true);
     }
     function alive() {
       if (view.isConnected) return true;
@@ -813,10 +822,11 @@
       if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .gpr-menu-wrap")) return;
       var key = event.key;
       if (key !== "j" && key !== "k" && key !== "x") return;
-      var current = currentBlock(blocks);
+      var line = blockLine(blocks[0].section);
+      var current = currentBlock(blocks, line);
       var top = blocks[current].section.getBoundingClientRect().top;
-      if (key === "j") go(top > 130 ? current : current + 1);
-      else if (key === "k") go(top < 110 ? current - 1 : current);
+      if (key === "j") go(top > line + LINE_SLACK ? current : current + 1);
+      else if (key === "k") go(top < line - LINE_SLACK ? current : current - 1);
       else {
         var box = blocks[current].checkbox;
         box.checked = !box.checked;
@@ -830,13 +840,14 @@
     function onScroll() {
       if (pending || !alive()) return;
       pending = true;
-      var update = function () { pending = false; mark(currentBlock(blocks)); };
+      var update = function () { pending = false; mark(currentBlock(blocks, blockLine(blocks[0].section))); };
       // Called on win: unbound, Firefox throws (and pending would stay set).
       if (win.requestAnimationFrame) win.requestAnimationFrame(update);
       else win.setTimeout(update, 16);
     }
     doc.addEventListener("keydown", onKey, true);
-    win.addEventListener("scroll", onScroll, { passive: true });
+    // Captured: the window's scroll and a panel's (GitLab) alike.
+    doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return stop;
   }
 
