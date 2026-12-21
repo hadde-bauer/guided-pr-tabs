@@ -1,0 +1,5 @@
+{
+  "enabled": true,
+  "cap": 2.5,
+  "regions": ["north", "south", "east", "west"]
+}
