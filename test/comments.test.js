@@ -266,6 +266,10 @@ test("page and CLI signed in as different users: posting is off and says why", (
   assert.equal(view.querySelector(".gpr-reply"), null);
   assert.equal(view.querySelectorAll(".gpr-add-comment").length, 0);
   assert.match(view.querySelector(".gpr-thread-signin").textContent, /gh is signed in as @bot, this page as @octocat/);
+  const note = view.querySelector(".gpr-posting-note");
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /^Commenting from the Guide is off: gh is signed in as @bot, this page as @octocat\./);
+  assert.equal(postingView({ reason: "signed-out" }).querySelector(".gpr-posting-note").hidden, true);
 });
 
 test("the comments model: posting only as the page's user", async () => {

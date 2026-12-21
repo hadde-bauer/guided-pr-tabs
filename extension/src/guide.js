@@ -978,6 +978,16 @@
     if (options.actions) progress.appendChild(options.actions);
     toolbar.appendChild(progress);
     view.appendChild(toolbar);
+    // Why no line offers a "+" when the page and the CLI are different users.
+    var commentNote = el(doc, "p", "gpr-muted gpr-posting-note");
+    commentNote.hidden = true;
+    view.appendChild(commentNote);
+    function updateCommentNote() {
+      var posting = ctx.comments && ctx.comments.posting ? ctx.comments.posting() : { ok: true };
+      commentNote.hidden = posting.reason !== "mismatch";
+      commentNote.textContent = commentNote.hidden ? "" : "Commenting from the Guide is off: " + posting.cli + " is signed in as @" + posting.viewer +
+        ", this page as @" + posting.pageUser + ". Sign in as the same user to comment here.";
+    }
 
     if (guide.commit && options.headSha && guide.commit !== options.headSha &&
         options.headSha.indexOf(guide.commit) !== 0) {
@@ -1128,8 +1138,10 @@
     // the cards of the files that changed).
     if (ctx.comments) {
       disposers.push(ctx.comments.onChange(function (model, paths) {
+        updateCommentNote();
         cards.forEach(function (c) { if (!paths || paths.indexOf(c.file.path) !== -1) c.render(); });
       }));
+      updateCommentNote();
       ctx.comments.load();
     }
     if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);

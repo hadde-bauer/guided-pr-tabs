@@ -296,8 +296,10 @@
     }
     var counter = tab.querySelector(COUNTER);
     if (!counter) {
+      // No native counter rendered yet: a plain one until there is.
       counter = doc.createElement("span");
       counter.className = "Counter";
+      counter.setAttribute("data-gpr-plain", "");
       tab.appendChild(counter);
     }
     counter.classList.add("gpr-counter");
@@ -317,7 +319,25 @@
   }
 
   /* The tab's counter; none (hidden) when count is null. */
+  /* A plain counter (made before GitHub rendered its own) takes the
+     markup of a native one once there is one: spacing, screen-reader text. */
+  function upgradeCounter(tab) {
+    var plain = tab.querySelector(".gpr-counter[data-gpr-plain]");
+    var nav = plain && findTabNav(tab.ownerDocument);
+    var sample = nav && nativeTabs(nav).filter(function (a) { return a.querySelector(COUNTER); })[0];
+    if (!sample) return;
+    var native = sample.querySelector(COUNTER);
+    var wrapper = native.closest('[data-component="counter"]');
+    var copy = (wrapper && sample.contains(wrapper) ? wrapper : native).cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
+    copy.removeAttribute("id");
+    var counter = copy.matches(COUNTER) ? copy : copy.querySelector(COUNTER);
+    counter.classList.add("gpr-counter");
+    plain.replaceWith(copy);
+  }
+
   function setTabCount(tab, count) {
+    upgradeCounter(tab);
     var value = count == null ? "" : String(count);
     var counter = tab.querySelector(".gpr-counter");
     if (counter) counter.hidden = count == null;

@@ -83,6 +83,11 @@ test("guide.js diff numbers the diff; finish anchors links and refuses bad ones"
   assert.equal(gap.code, 1);
   assert.match(gap.err, /NOT FINISHED \(1 of 2 changed lines in a block\)[\s\S]*src\/app\.js R3 in no block/);
 
+  fs.writeFileSync(draft, good.replace("lines 2–3", "lines 2–5"));
+  const past = cli(["finish", draft, ...offline]);
+  assert.equal(past.code, 1);
+  assert.match(past.err, /src\/app\.js range 2–5 runs past the diff, which ends at line 4/);
+
   fs.writeFileSync(draft, good + "- [missing.js · line 1](https://github.com/o/r/pull/1/files)\n");
   const bad = cli(["finish", draft, ...offline, "--out", path.join(dir, "guide.md")]);
   assert.equal(bad.code, 1);
