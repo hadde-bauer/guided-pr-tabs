@@ -104,6 +104,13 @@ test("uploads: <img> tags and bare upload URLs (videos)", () => {
     ["image", "Shot & more", ""], ["video", "5678-ef01", "The recording."]]);
 });
 
+test("a GitLab upload path alone on its line is an asset", () => {
+  const md = "## Assets\n\n### Recordings\n\n/uploads/0a1b2c3d4e5f60718293a4b5c6d7e8f9/cancellation-flow.mp4\n\nCancelling a trip.\n\nSee /uploads/0a1b/x.mp4 for more.\n";
+  const list = core.parsePost(md).assets.assets;
+  assert.deepEqual(list.map((a) => [a.kind, a.src, a.caption]), [
+    ["video", "/uploads/0a1b2c3d4e5f60718293a4b5c6d7e8f9/cancellation-flow.mp4", "Cancelling a trip."]]);
+});
+
 test("a stray image in a normal comment is not an Assets post", () => {
   assert.equal(core.parsePost("Look:\n\n![x](https://example.com/x.png)\n").assets, null);
 });

@@ -113,7 +113,9 @@
 
   /* Links, images and <img>/<video> tags of a block, in order. A link
      around an image is that image; a paragraph that is only a URL is a
-     link to it (GitHub embeds such uploads). */
+     link to it (GitHub embeds such uploads), and so is one that is only a
+     GitLab upload path (/uploads/<hash>/<name>, which GitLab shows as
+     text). */
   function inlineItems(textValue) {
     var found = [];
     var m;
@@ -132,7 +134,7 @@
       if (!attrs.src) continue;
       found.push({ at: m.index, kind: m[1].toLowerCase() === "img" ? "img" : "video", src: attrs.src, title: attrs.alt || attrs.title || "" });
     }
-    var bare = /^<?(https?:\/\/[^\s<>]+?)>?$/.exec(textValue.trim());
+    var bare = /^<?(https?:\/\/[^\s<>]+?|\/uploads\/[0-9a-f]+\/[^\s<>]+?)>?$/.exec(textValue.trim());
     if (bare && !found.length) found.push({ at: 0, kind: "url", src: bare[1], title: "" });
     found.forEach(function (f) { f.src = decodeEntities(f.src); });
     return found.sort(function (x, y) { return x.at - y.at; });
