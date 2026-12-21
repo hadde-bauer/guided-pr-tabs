@@ -439,3 +439,33 @@ test("Ctrl/Cmd+click on a tab leaves it to the browser; on a native tab the view
   assert.ok(doc.querySelector(".gpr-view"));
   assert.deepEqual(current(doc), ["guide"]);
 });
+
+test("a narrow tab bar: short labels, then no icons; the long labels come back with room", async () => {
+  const { w, doc } = load("react");
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2);
+  const nav = w.GuidedPRGitHub.findTabNav(doc);
+  const width = () => Array.from(nav.querySelectorAll("a")).reduce((sum, a) => {
+    const icon = a.classList.contains("gpr-tab") && Number(a.getAttribute("data-gpr-fit") || 0) >= 2 ? 0 : 24;
+    return sum + label(a).length * 8 + icon + 40;
+  }, 0);
+  const full = width();
+  let room = full;
+  Object.defineProperty(nav, "clientWidth", { get: () => room });
+  Object.defineProperty(nav, "scrollWidth", { get: () => Math.max(room, width()) });
+  w.document.createRange = () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: width() }) });
+  const labels = () => Array.from(doc.querySelectorAll(".gpr-tab"), label);
+  const resize = async (to) => {
+    room = to;
+    w.dispatchEvent(new w.Event("resize"));
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  await resize(full - 60);
+  assert.deepEqual(labels(), ["Guide", "Assets"]);
+  assert.equal(doc.querySelector(".gpr-tab").getAttribute("data-gpr-fit"), "1");
+  assert.equal(doc.querySelector(".gpr-tab").title, "Review Guide");
+  await resize(full - 140);
+  assert.equal(doc.querySelector(".gpr-tab").getAttribute("data-gpr-fit"), "2");
+  await resize(full);
+  assert.deepEqual(labels(), ["Review Guide", "Review Assets"]);
+  assert.equal(doc.querySelector(".gpr-tab").hasAttribute("data-gpr-fit"), false);
+});

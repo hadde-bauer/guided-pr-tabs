@@ -305,6 +305,17 @@
     return tab;
   }
 
+  function setTabLabel(tab, label) {
+    var textEl = tab.querySelector('[data-component="text"]');
+    if (textEl) {
+      if (textEl.textContent !== label) textEl.textContent = label;
+      if (textEl.hasAttribute("data-content")) textEl.setAttribute("data-content", label);
+      return;
+    }
+    var node = Array.prototype.filter.call(tab.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); })[0];
+    if (node) node.textContent = node.textContent.replace(/\S(?:[\s\S]*\S)?/, label);
+  }
+
   /* The tab's counter; none (hidden) when count is null. */
   function setTabCount(tab, count) {
     var value = count == null ? "" : String(count);
@@ -420,6 +431,7 @@
     postIdOf: postIdOf,
     addTab: addTab,
     setTabCount: setTabCount,
+    setTabLabel: setTabLabel,
     select: select,
     unselect: unselect,
     filesHref: filesHref,

@@ -117,6 +117,51 @@
     return best;
   }
 
+  /* A tab bar too narrow for our tabs: step by step their nouns ("Guide",
+     "Assets") as labels, no icons, no counters; back once there is room. */
+  function contentWidth(el) {
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().width;
+  }
+
+  function setTabLabels(navEl, short) {
+    Tabs.list().forEach(function (tab) {
+      var el = navEl.querySelector('[data-gpr="' + tab.id + '"]');
+      if (!el) return;
+      state.platform.setTabLabel(el, short ? tab.noun : tab.label);
+      if (short) { el.setAttribute("data-gpr-short", ""); el.title = tab.label; }
+      else { el.removeAttribute("data-gpr-short"); el.removeAttribute("title"); }
+    });
+  }
+
+  var FIT_STEPS = 3;
+  function applyFit(navEl, step) {
+    setTabLabels(navEl, step >= 1);
+    navEl.querySelectorAll(".gpr-tab").forEach(function (el) {
+      if (step) el.setAttribute("data-gpr-fit", String(step));
+      else el.removeAttribute("data-gpr-fit");
+    });
+  }
+
+  function fitTabs(navEl) {
+    var tabs = Array.prototype.slice.call(navEl.querySelectorAll(".gpr-tab"));
+    var room = navEl.clientWidth;
+    if (!state.platform.setTabLabel || !tabs.length || !room) return;
+    var steps = tabs.map(function (el) { return +(el.getAttribute("data-gpr-fit") || 0); });
+    var step = Math.max.apply(null, steps);
+    if (steps.some(function (s) { return s !== step; })) applyFit(navEl, step);
+    var saved = navEl.gprFitSaved || (navEl.gprFitSaved = []);
+    while (step < FIT_STEPS && navEl.scrollWidth > room + 1) {
+      var before = contentWidth(navEl);
+      applyFit(navEl, ++step);
+      saved[step] = Math.max(0, before - contentWidth(navEl));
+    }
+    while (step > 0 && navEl.scrollWidth <= room + 1 && contentWidth(navEl) + (saved[step] || 0) <= room) {
+      applyFit(navEl, --step);
+    }
+  }
+
   /* The hash names one of our tabs: { tab, version } or null. */
   function ourHash(hash) {
     var parsed = Core.parseTabHash(hash);
@@ -431,6 +476,7 @@
     if (!navEl) return;
     // Every tab on every PR (0 without a post; the tab shows how to get one).
     Tabs.list().forEach(function (tab) { ensureTab(navEl, tab, tab.count(Core.selectVersion(posts, tab.id))); });
+    fitTabs(navEl);
 
     if (pr.page === "conversation") {
       posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
@@ -521,6 +567,7 @@
     schedule();
   }, true);
   window.addEventListener("hashchange", schedule);
+  window.addEventListener("resize", schedule);
   document.addEventListener("turbo:load", schedule);
   run();
 })(typeof window !== "undefined" ? window : globalThis);

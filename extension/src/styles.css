@@ -8,6 +8,9 @@
 .gpr-source-hidden { display: none !important; }
 
 .gpr-view {
+  /* The two-pane layouts follow the view's width, not the window's
+     (GitLab's sidebar takes part of it). */
+  container: gpr-view / inline-size;
   flex: 1 1 100%;
   width: 100%;
   min-width: 0;
@@ -229,13 +232,20 @@
 .gpr-placeholder-text { margin-right: auto; color: var(--fgColor-muted, #59636e); }
 .gpr-placeholder-text strong { color: var(--fgColor-default, #1f2328); }
 
-@media (max-width: 1100px) {
-  .gpr-guide-layout, .gpr-assets-layout { grid-template-columns: minmax(0, 1fr); }
-  .gpr-guide-layout .gpr-outline { display: none; }
-  .gpr-assets-layout .gpr-outline { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; }
-  .gpr-block { grid-template-columns: minmax(0, 1fr); }
+/* Narrow: one column; the outline and the file list become a short
+   scrolling box above the content. */
+@container gpr-view (max-width: 900px) {
+  .gpr-guide-layout, .gpr-assets-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gpr-guide-layout .gpr-outline, .gpr-assets-layout .gpr-outline {
+    position: static; max-height: min(220px, 35vh); padding: 4px;
+    border: 1px solid var(--borderColor-default, #d1d9e0); border-radius: 6px;
+  }
+  .gpr-block { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .gpr-block-note-inner { position: static; }
 }
+.gpr-stage { scroll-margin-top: 80px; }
+.gpr-tab[data-gpr-fit="2"] .gpr-icon, .gpr-tab[data-gpr-fit="3"] .gpr-icon,
+.gpr-tab[data-gpr-fit="3"] .gpr-counter, .gpr-tab[data-gpr-fit="3"] .gpr-badge { display: none !important; }
 
 /* Markdown assets (mirrors GitHub's markdown-body). */
 .gpr-markdown { font-size: 16px; line-height: 1.5; word-wrap: break-word; }

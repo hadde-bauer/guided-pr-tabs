@@ -268,7 +268,15 @@
         button.appendChild(el(doc, "span", "gpr-thumb gpr-thumb-kind", KIND_SHORT[asset.kind] || "FILE"));
       }
       button.appendChild(el(doc, "span", "gpr-outline-label", asset.title));
-      button.addEventListener("click", function () { show(index); });
+      button.addEventListener("click", function () {
+        show(index);
+        // One column (narrow): the file shows below the list, maybe out of sight.
+        var stageTop = stage.getBoundingClientRect().top;
+        var win = doc.defaultView;
+        if (stageTop >= rail.getBoundingClientRect().bottom - 1 && win && stageTop > win.innerHeight * 0.5) {
+          stage.scrollIntoView({ block: "start", behavior: "smooth" });
+        }
+      });
       buttons.push(button);
       rail.appendChild(button);
     });
