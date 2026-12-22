@@ -193,7 +193,8 @@
     var link = el(doc, "a", null, "comment in " + root.GuidedPRExt.term("files"));
     link.href = ctx.fileLink(file, target.side, target.line) || "#";
     note.appendChild(link);
-    note.appendChild(doc.createTextNode("."));
+    note.appendChild(doc.createTextNode(". "));
+    note.appendChild(root.GuidedPRExt.settingsLink(doc, "Check your setup"));
     return note;
   }
 

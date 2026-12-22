@@ -827,6 +827,11 @@
         if (state.steps && state.steps.length > 1) more.appendChild(progressView(doc, state));
         if (state.detail) more.appendChild(el(doc, "pre", "gpr-status-detail", state.detail));
         if (state.workdir) more.appendChild(el(doc, "p", "gpr-status-note", "The checkout, prompt and agent output are kept in " + state.workdir + "."));
+        if (state.type === "unavailable") {
+          var setup = el(doc, "p", "gpr-status-note", "The settings page has a lamp for every part of the setup. ");
+          setup.appendChild(Ext.settingsLink(doc, "Open settings"));
+          more.appendChild(setup);
+        }
         setStatus("error", state.message || "Something went wrong.", more);
       }
     }

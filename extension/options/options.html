@@ -2,17 +2,105 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Guided PR Tabs settings</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guided PR Tabs · Settings</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="happy.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <h2 id="title">Settings</h2>
-  <p><code>hosts</code>: self-managed GitLab instances to add the tabs to (github.com and gitlab.com need no entry). On Save, the browser asks for access to new hosts; removed ones lose it.</p>
-  <p><code>agents</code> (optional): replaces the <a href="../config/agents.json" target="_blank">built-in agent config</a> of Regenerate Guide. The README has the schema.</p>
-  <textarea id="settings" rows="16" spellcheck="false" aria-labelledby="title"></textarea>
-  <p><button id="save" type="button">Save</button></p>
-  <p id="status" role="status"></p>
-  <p class="hint">Access covers the host over http and https, on every port. Reload pages that were open before. Regenerate Guide and comments also need a <code>glab</code> login for the host: <code>glab auth login --hostname gitlab.example.com</code>.</p>
+  <div class="sky" aria-hidden="true">
+    <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+    <span class="float f1">✦</span><span class="float f2">☁</span><span class="float f3">♥</span><span class="float f4">✧</span>
+    <span class="float f5">★</span><span class="float f6">☁</span><span class="float f7">✦</span><span class="float f8">♥</span>
+  </div>
+
+  <header class="hero">
+    <div class="mascot-wrap" id="mascot-wrap">
+      <p class="bubble" id="mascot-says" role="status">Hi there! Let me peek at your setup 👀</p>
+    </div>
+    <div class="hero-text">
+      <p class="kicker"><img src="../icons/logo.svg" alt="" width="28" height="28"> Guided PR Tabs <span id="version" class="chip chip-tiny"></span></p>
+      <h1 class="title" aria-label="Settings, but sparkly">
+        <span class="word" aria-hidden="true"><span>S</span><span>e</span><span>t</span><span>t</span><span>i</span><span>n</span><span>g</span><span>s</span><span>,</span></span>
+        <span class="word word-small" aria-hidden="true"><span>b</span><span>u</span><span>t</span></span>
+        <span class="word word-rainbow" aria-hidden="true"><span>s</span><span>p</span><span>a</span><span>r</span><span>k</span><span>l</span><span>y</span><span>!</span></span>
+      </h1>
+      <p class="lede">Lamps glow green when things work, hosts bloom in the garden, and your agent pals wait to write Guides. Click anything that looks clickable. It probably is!</p>
+      <div class="mood">
+        <div class="mood-bar" id="mood-bar" role="progressbar" aria-label="Lamps glowing" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="mood-fill"></span></div>
+        <span id="mood-count" class="mood-count">checking…</span>
+      </div>
+      <div class="hero-actions">
+        <button id="check-all" type="button" class="btn btn-big btn-rainbow">🎉 Run the big vibe check</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="pills" aria-label="Sections">
+    <a href="#vibes">💡 Vibe check</a>
+    <a href="#hosts">🌷 Host garden</a>
+    <a href="#agents">🤖 Agent pals</a>
+    <a href="#spellbook">📜 Spellbook</a>
+  </nav>
+
+  <main>
+    <section id="vibes" class="section">
+      <h2><span class="h2-badge" aria-hidden="true">💡</span> Vibe check</h2>
+      <p class="section-lede">Every lamp is one thing the add-on needs. Green means happy, yellow means it wants a hug, red means it's broken, and sleepy means it isn't needed right now.</p>
+      <div class="tiles" id="tiles"></div>
+    </section>
+
+    <section id="hosts" class="section">
+      <h2><span class="h2-badge" aria-hidden="true">🌷</span> Host garden</h2>
+      <p class="section-lede">The tabs run on github.com and gitlab.com. Plant your self-managed GitLab here: the browser asks for access to it, and you'll get a lamp for every part of the connection.</p>
+      <div class="hosts" id="host-list"></div>
+      <form id="host-form" class="card add-host" autocomplete="off">
+        <label for="host-url" class="add-host-title">🌱 Plant a self-managed GitLab</label>
+        <div class="add-host-row">
+          <input id="host-url" type="text" inputmode="url" placeholder="https://gitlab.example.com" spellcheck="false" aria-describedby="host-hint host-error">
+          <select id="host-platform" aria-label="Platform">
+            <option value="gitlab" selected>🦊 GitLab</option>
+            <option value="github-enterprise" disabled>🐙 GitHub Enterprise (soon!)</option>
+          </select>
+          <button id="host-add" type="submit" class="btn btn-mint">Plant it!</button>
+        </div>
+        <p id="host-error" class="oops" role="alert"></p>
+        <p id="host-hint" class="hint">Access covers the host over http and https, on every port. Reload its pages that were already open. Generate Guide and commenting also need a <code>glab</code> login for the host. Its lamp tells you the command.</p>
+      </form>
+    </section>
+
+    <section id="agents" class="section">
+      <h2><span class="h2-badge" aria-hidden="true">🤖</span> Agent pals</h2>
+      <p class="section-lede">The CLIs, models and efforts that <strong>Generate Guide</strong> offers. ★ marks a CLI's default model. Click an effort to switch it on or off. Changes save right away.</p>
+      <div class="agents-bar">
+        <span id="agents-badge" class="chip"></span>
+        <button id="agents-reset" type="button" class="btn btn-small btn-ghost" hidden>↺ Restore the built-in recipe</button>
+      </div>
+      <div class="agents" id="agent-list"></div>
+    </section>
+
+    <section id="spellbook" class="section">
+      <h2><span class="h2-badge" aria-hidden="true">📜</span> Spellbook</h2>
+      <details class="card spellbook" id="spellbook-box">
+        <summary>🧙 For wizards: every setting as one JSON document</summary>
+        <p class="hint"><code>hosts</code>: the self-managed GitLab instances. <code>agents</code> (optional): replaces the <a href="../config/agents.json" target="_blank">built-in agent config</a>. The README has the schema.</p>
+        <textarea id="settings" rows="14" spellcheck="false" aria-label="Settings as JSON"></textarea>
+        <div class="spell-actions">
+          <button id="save" type="button" class="btn btn-grape">🪄 Cast the spell</button>
+          <button id="copy-json" type="button" class="btn btn-ghost">📋 Copy</button>
+        </div>
+        <p id="status" role="status"></p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Made with 💖 and ✨</p>
+  </footer>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="happy.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

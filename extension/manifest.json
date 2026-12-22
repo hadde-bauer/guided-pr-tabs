@@ -44,8 +44,18 @@
     ],
     "service_worker": "src/background.js"
   },
+  "action": {
+    "default_title": "Guided PR Tabs",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
   "options_ui": {
-    "page": "options/options.html"
+    "page": "options/options.html",
+    "open_in_tab": true
   },
   "web_accessible_resources": [
     {

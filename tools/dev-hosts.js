@@ -50,10 +50,15 @@ async function addHosts(browser, hosts, settingsUrl) {
   try {
     // An extension page's load event never reaches the remote protocol.
     page.goto(settingsUrl || SETTINGS).catch(() => {});
-    await poll(page, "did not open", () => !!document.getElementById("save"));
-    const settings = { hosts: hosts.map((url) => ({ url, platform: "gitlab" })) };
-    await page.$eval("#settings", (el, text) => { el.value = text; }, JSON.stringify(settings));
-    await page.click("#save");
+    await poll(page, "did not open", () => !!document.getElementById("host-add") && document.querySelectorAll("#host-list .host").length >= 2);
+    for (const url of hosts) {
+      const shown = await page.$$eval("#host-list .host", (cards) => cards.map((c) => c.dataset.host));
+      if (shown.includes(new URL(/:\/\//.test(url) ? url : "https://" + url).host)) continue;
+      await page.$eval("#host-url", (el, text) => { el.value = text; }, url);
+      await page.click("#host-add");
+      await poll(page, url + " not planted", (wanted) => !document.getElementById("host-url").value
+        && [...document.querySelectorAll("#host-list .host")].some((c) => c.dataset.host === wanted), new URL(/:\/\//.test(url) ? url : "https://" + url).host);
+    }
     const patterns = hosts.map((h) => "*://" + new URL(/:\/\//.test(h) ? h : "https://" + h).hostname + "/*");
     await poll(page, "hosts not registered", async (wanted) => {
       const found = await browser.scripting.getRegisteredContentScripts();

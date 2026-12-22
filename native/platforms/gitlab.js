@@ -62,6 +62,13 @@ async function viewer(run, glab, project) {
   return String(user.username || "");
 }
 
+/* The user glab is signed in as on host ("gitlab.example.com[:port]"). */
+async function account(run, glab, host) {
+  if (!HOST_RE.test(String(host || ""))) throw new Error("Invalid host.");
+  const user = JSON.parse(await run(glab, ["api", "user"], { env: glabEnv(host), timeout: 20 * 1000 }));
+  return String(user.username || "");
+}
+
 /* glab api --paginate --output ndjson: one JSON value per line. */
 function ndjson(out) {
   return String(out || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
@@ -231,6 +238,6 @@ function error(e) {
 module.exports = {
   id: "gitlab", label: "GitLab", cli: "glab", terms: { pr: "merge request", ref: "!" },
   project, validProject, gitProtocol, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, linePosition,
-  split, origin, viewer,
+  split, origin, viewer, account, validHost: (host) => HOST_RE.test(String(host || "")),
   tokenEnv: /^(GITLAB|GLAB)_.*TOKEN$|^GITLAB_TOKEN$|^GLAB_|^CI_JOB_TOKEN$|^CI_JOB_JWT/i,
 };

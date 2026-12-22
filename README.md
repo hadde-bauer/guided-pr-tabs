@@ -74,11 +74,14 @@ feature by feature.
 
 ### Settings page
 
-| Feature                                                                                                                                           | GitHub | GitLab |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
-| Settings as JSON (Firefox: Add-ons Manager › Guided PR Tabs › Preferences; Chrome: Extensions › Details › Extension options; [schema](#settings)) | ✅     | ✅     |
-| Self-managed hosts (`hosts`; the browser asks for access on Save, a removed host loses it)                                                        | ⬜     | ✅     |
-| Own agent config (`agents`, replaces `extension/config/agents.json`)                                                                              | ✅     | ✅     |
+| Feature                                                                                                                      | GitHub | GitLab |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| A page in its own tab: the toolbar button's popup (lamps at a glance, **Open settings**), or the browser's extensions page   | ✅     | ✅     |
+| Lamps with a Test button and the fixing command: local helper, git, `gh`/`glab` and their user, browser sessions, agent CLIs | ✅     | ✅     |
+| Self-managed hosts: add, Test connection (reachable, access, tabs, `glab` login, browser session), grant, remove             | ⬜     | ✅     |
+| Agents: default model, efforts, model ids, add and remove models, restore the built-in config                                | ✅     | ✅     |
+| Settings as one JSON document (the Spellbook; [schema](#settings))                                                           | ✅     | ✅     |
+| "Open settings" from the Generate dialog and the Guide's helper notes                                                        | ✅     | ✅     |
 
 ### Browsers and testing
 
@@ -180,14 +183,27 @@ Chrome (or another Chromium-based browser): open `chrome://extensions`,
 turn on Developer mode, click “Load unpacked”, and select the
 `extension/` folder.
 
-GitLab: gitlab.com works as is. For a self-managed GitLab, add it to
-`hosts` in the add-on's [settings](#settings) and click **Save**.
+GitLab: gitlab.com works as is. For a self-managed GitLab, plant it in
+the host garden of the add-on's [settings](#settings).
 
 ## Settings
 
-The add-on's settings (Firefox: `about:addons` › Guided PR Tabs ›
-Preferences; Chrome: `chrome://extensions` › Details › Extension options) are
-one JSON document, checked on **Save**:
+The settings page opens in a tab of its own: the toolbar button's popup
+shows the lamps at a glance and **Open settings** (or, in Firefox,
+`about:addons` › Guided PR Tabs › Preferences; in Chrome,
+`chrome://extensions` › Details › Extension options). Its **Vibe check**
+has a lamp for each thing the add-on needs (the local helper, git, `gh`
+and `glab` with the user each is signed in as, the browser's sessions on
+github.com and gitlab.com, the agent CLIs with their versions), each
+with a **Test** button and the command that fixes it. The **Host
+garden** adds and removes self-managed GitLab instances, each with a
+**Test connection** (reachable, browser access, tabs switched on, `glab`
+login, browser session). **Agent pals** edit the CLIs, models and
+efforts of Generate Guide and save at once. With reduced motion, nothing
+on the page moves.
+
+Underneath, the settings are one JSON document, which the **Spellbook**
+shows and takes as a whole:
 
 ```json
 {
@@ -214,8 +230,8 @@ one JSON document, checked on **Save**:
 ```
 
 - `hosts`: self-managed GitLab instances the tabs run on, besides
-  github.com and gitlab.com. On Save, the browser asks for access to new
-  hosts, and hosts no longer listed lose it. Access covers the host over
+  github.com and gitlab.com. The browser asks for access to a host when
+  it is added, and a removed host loses it. Access covers the host over
   http and https, on every port (Firefox's match patterns match nothing
   when they name a port). Regenerate Guide and comments use `glab`, so
   sign in to the host there too (`glab auth login --hostname
@@ -419,8 +435,10 @@ Content scripts load in manifest order; each module is a global
   tabs and selection, Files changed links, review comments without the
   helper. **A new platform** is one sibling file that registers the
   same interface, plus its hosts in the manifest.
-- `options/`: the settings page (the settings JSON); `background.js`
-  registers the content scripts for the hosts added there.
+- `options/`: the settings page (`happy.js`: the checks behind its
+  lamps, shared with `popup/`, the toolbar button's popup);
+  `background.js` registers the content scripts for the hosts added
+  there.
 - `gitlab.js`: the GitLab adapter: the same interface for merge
   requests, its own anchor scheme for Guide links (core takes it from
   the adapter), the tabs in GitLab's tab bar and its sticky copy.

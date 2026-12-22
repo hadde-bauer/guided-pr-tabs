@@ -12,6 +12,7 @@
      readPr(run, cliPath, project, number) -> { title, url, headSha, diff, filesUrl? }
      filesUrl(project, number)         Files changed, for the Guide's links
      postComment(run, cliPath, project, number, file) -> comment URL
+     account(run, cliPath, host)       the user the CLI is signed in as on host
      review(run, cliPath, request)     answers a review-comment request (validated by guided-pr-agent.js reviewRequest)
      error(e)                          a failed CLI call as one readable line
      tokenEnv                          environment variables with the platform's tokens */
@@ -65,6 +66,12 @@ async function viewer(run, gh) {
   return String(await run(gh, ["api", "user", "--jq", ".login"], { timeout: 30 * 1000 })).trim();
 }
 
+/* The user gh is signed in as on host (github.com only, for now). */
+async function account(run, gh, host) {
+  if (host !== "github.com") throw new Error("Only github.com.");
+  return viewer(run, gh);
+}
+
 /* The gh arguments for a review-comment request (validated). gh runs
    without a shell; values go in as -f (raw string) fields. */
 function reviewArgs(r) {
@@ -101,6 +108,6 @@ function error(e) {
 
 module.exports = {
   id: "github", label: "GitHub", cli: "gh", terms: { pr: "pull request", ref: "#" },
-  project, validProject, gitProtocol, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, viewer,
+  project, validProject, gitProtocol, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, viewer, account, validHost: (host) => host === "github.com",
   tokenEnv: /^(GH|GITHUB)_.*TOKEN$|^GH_ENTERPRISE_TOKEN$|^GITHUB_TOKEN$/i,
 };

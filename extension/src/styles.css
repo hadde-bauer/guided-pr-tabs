@@ -523,6 +523,8 @@
 .gpr-comment-status { margin-right: auto; font-size: 12px; color: var(--fgColor-muted, #59636e); }
 .gpr-comment-error { color: var(--fgColor-danger, #d1242f); }
 .gpr-comment-note { padding: 8px 12px; font-size: 13px; color: var(--fgColor-muted, #59636e); }
+.gpr-settings-link { padding: 0; font: inherit; color: var(--fgColor-accent, #0969da); background: none; border: 0; cursor: pointer; }
+.gpr-settings-link:hover { text-decoration: underline; }
 
 /* The block in view, and the keyboard hint under the outline. */
 .gpr-outline-item.gpr-outline-current { background: var(--control-transparent-bgColor-hover, #818b981a); }

@@ -400,8 +400,19 @@
     return { platform: pr.platform, host: pr.host, repo: pr.project, number: pr.number };
   }
 
+  /* A link-styled button to the settings page, whose lamps show what the
+     helper, the CLIs or the logins are missing. */
+  function settingsLink(doc, label) {
+    return button(doc, "gpr-settings-link", label, function (event) {
+      event.preventDefault();
+      var extension = api();
+      if (extension && extension.runtime.sendMessage) Promise.resolve(extension.runtime.sendMessage({ type: "gpr-open-settings" })).catch(function () {});
+    });
+  }
+
   root.GuidedPRExt = {
     api: api,
+    settingsLink: settingsLink,
     registerPlatform: registerPlatform,
     platformFor: platformFor,
     platformOf: platformOf,

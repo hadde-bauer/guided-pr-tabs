@@ -9,6 +9,7 @@
 
    Messages in (one JSON object each, length-prefixed as the browser sends):
      { type: "detect" }
+     { type: "status", accounts?: [{ platform: "github" | "gitlab", host }] }
      { type: "regenerate", platform?: "github", host: "github.com", repo: "owner/name", number: 12, tool: "claude", model: "haiku", effort: "medium", label? }
      { type: "review-comments" | "comment" | "reply", platform?, host, repo, number, … }
    host is the page's host (GitLab: e.g. "gitlab.com", with repo
@@ -16,6 +17,7 @@
      { type: "cancel" }
    Messages out:
      { type: "tools", tools: [{ id, label, available, note }], clis: { gh: bool } }
+     { type: "status", helper, git, clis, tools, accounts } (see status)
      { type: "progress", step, message }
      { type: "done", commentUrl, warnings, blocks }
      { type: "error", message, detail?, workdir? }
@@ -262,6 +264,55 @@ function detect() {
       available: !t.unsupported && !!which(t.bin), note: !which(t.bin) ? "not installed" : t.unsupported ? "not offered yet" : null })),
     clis: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.cli, !!which(p.cli)])),
   });
+}
+
+/* The settings page's lamps: the helper itself, git, the platform CLIs
+   and the agent CLIs with where they are and their versions, and who each
+   platform CLI is signed in as on the hosts asked about. Nothing here
+   reads a token. deps (tests): { run, which }. */
+const VERSION_RE = /\d+\.\d+(?:\.\d+)?/;
+
+async function versionOf(run, bin) {
+  try {
+    const out = String(await run(bin, ["--version"], { timeout: 8 * 1000 }));
+    const found = VERSION_RE.exec(out);
+    return found ? found[0] : out.split("\n")[0].trim().slice(0, 40) || null;
+  } catch (e) { return null; }
+}
+
+function oneLine(e) {
+  const lines = String((e && (e.detail || e.message)) || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  return (lines.pop() || "failed").slice(0, 200);
+}
+
+async function status(message, deps) {
+  const exec = (deps && deps.run) || run;
+  const find = (deps && deps.which) || which;
+  const binary = async (bin) => {
+    const found = find(bin);
+    return { path: found || null, version: found ? await versionOf(exec, found) : null };
+  };
+  const asked = (Array.isArray(message.accounts) ? message.accounts : []).slice(0, 32).filter((a) =>
+    a && PLATFORMS[a.platform] && PLATFORMS[a.platform].validHost(String(a.host)));
+  const [git, clis, tools, accounts] = await Promise.all([
+    binary("git"),
+    Promise.all(Object.values(PLATFORMS).map(async (p) => Object.assign({ id: p.cli, platform: p.id, label: p.label }, await binary(p.cli)))),
+    Promise.all(TOOLS.map(async (t) => Object.assign({ id: t.id, label: t.label, available: !t.unsupported && !!find(t.bin),
+      note: !find(t.bin) ? "not installed" : t.unsupported ? "not offered yet: " + t.unsupported : null }, await binary(t.bin)))),
+    Promise.all(asked.map(async (a) => {
+      const platform = PLATFORMS[a.platform];
+      const host = String(a.host);
+      const answer = { platform: platform.id, host, cli: platform.cli, user: null, error: null };
+      const bin = find(platform.cli);
+      if (!bin) return Object.assign(answer, { error: platform.cli + " is not installed" });
+      try { answer.user = (await platform.account(exec, bin, host)) || null; } catch (e) { answer.error = oneLine(e); }
+      if (!answer.user && !answer.error) answer.error = "signed out";
+      return answer;
+    })),
+  ]);
+  let version = null;
+  try { version = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "extension", "manifest.json"), "utf8")).version; } catch (e) {}
+  return { type: "status", helper: { path: __filename, node: process.version, version }, git, clis, tools, accounts };
 }
 
 /* The platform, project and number a request names, checked. The
@@ -577,6 +628,7 @@ async function reviewComments(message) {
 
 async function handle(message) {
   if (message.type === "detect") return detect();
+  if (message.type === "status") return send(await status(message).catch((e) => ({ type: "error", message: e.message })));
   if (message.type === "cancel") return cancelJob();
   if (message.type === "review-comments" || message.type === "comment" || message.type === "reply") {
     try { send(await reviewComments(message)); } catch (e) { send({ type: "error", message: e.message }); }
@@ -618,4 +670,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { fetchHead, annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { status, fetchHead, annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };
