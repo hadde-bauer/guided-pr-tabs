@@ -283,6 +283,15 @@ function requireBin(bin, label) {
   return found;
 }
 
+/* The PR's head commit, with git over the protocol the CLI is set to
+   (git_protocol). HTTPS takes the CLI's login; SSH the user's own setup. */
+async function fetchHead(git, cli, platform, repo, number, checkout) {
+  const protocol = await platform.gitProtocol(run, cli, repo);
+  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!" + JSON.stringify(cli) + " auth git-credential"];
+  await run(git, ["init", "--quiet", checkout]);
+  await run(git, auth.concat(["fetch", "--quiet", "--depth=1", platform.cloneUrl(repo, protocol), platform.headRef(number)]), { cwd: checkout, timeout: 10 * 60 * 1000 });
+}
+
 async function regenerate(message) {
   const { platform, repo, number } = prTarget(message);
   const tool = TOOLS.find((t) => t.id === message.tool);
@@ -304,16 +313,10 @@ async function regenerate(message) {
   // The PR's data needs no checkout: read it while cloning.
   const reading = platform.readPr(run, cli, repo, number);
   reading.catch(() => {});
-  // Over HTTPS (http only on loopback, see cloneUrl) with the CLI's own
-  // login, whatever protocol it is set to: an SSH agent may need a
-  // confirmation nobody sees from a background helper.
-  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!" + JSON.stringify(cli) + " auth git-credential"];
-  progress("clone", "Cloning " + repo + "…");
-  await run(git, auth.concat(["clone", "--quiet", "--filter=blob:none", "--no-checkout", platform.cloneUrl(repo), checkout]), { timeout: 10 * 60 * 1000 });
-
   const terms = platform.terms;
+  progress("clone", "Cloning " + repo + "…");
+  await fetchHead(git, cli, platform, repo, number, checkout);
   progress("checkout", "Checking out " + terms.pr + " " + terms.ref + number + "…");
-  await run(git, auth.concat(["fetch", "--quiet", "origin", platform.headRef(number)]), { cwd: checkout, timeout: 5 * 60 * 1000 });
   await run(git, ["checkout", "--quiet", "--detach", "FETCH_HEAD"], { cwd: checkout, timeout: 5 * 60 * 1000 });
 
   progress("read", "Reading the " + terms.pr + "…");
@@ -615,4 +618,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };
+module.exports = { fetchHead, annotateDiff, diffFiles, extractGuide, guidePrompt, fixPrompt, problems, writeGuide, claudeActivity, claudeAnswer, claudeFailure, markdownSection, stripAgentConfig, prTarget, reviewRequest, agentEnv, readDenyOutside, PLATFORMS, TOOLS, MODEL_RE, EFFORTS };

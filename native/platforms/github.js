@@ -7,8 +7,8 @@
      terms                             { pr, ref }: "pull request", "#"
      project(host, repo)               the project as named here ("owner/name")
      validProject(project)             "owner/name" is well-formed
-     cloneUrl(project), headRef(number) what git clones and fetches (with the CLI's
-                                       "auth git-credential" login)
+     gitProtocol(run, cliPath, project) "ssh" or "https", as the CLI is set to
+     cloneUrl(project, protocol), headRef(number)  what git fetches
      readPr(run, cliPath, project, number) -> { title, url, headSha, diff, filesUrl? }
      filesUrl(project, number)         Files changed, for the Guide's links
      postComment(run, cliPath, project, number, file) -> comment URL
@@ -30,7 +30,12 @@ function validProject(project) {
   return PROJECT_RE.test(project);
 }
 
-function cloneUrl(project) { return "https://github.com/" + project + ".git"; }
+async function gitProtocol(run, gh) {
+  return (await run(gh, ["config", "get", "git_protocol", "--host", "github.com"], { timeout: 30 * 1000 })).trim();
+}
+function cloneUrl(project, protocol) {
+  return (protocol === "ssh" ? "git@github.com:" : "https://github.com/") + project + ".git";
+}
 // pull/N/head lives in the base repository, also for PRs from forks.
 function headRef(number) { return "pull/" + number + "/head"; }
 
@@ -96,6 +101,6 @@ function error(e) {
 
 module.exports = {
   id: "github", label: "GitHub", cli: "gh", terms: { pr: "pull request", ref: "#" },
-  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, viewer,
+  project, validProject, gitProtocol, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, viewer,
   tokenEnv: /^(GH|GITHUB)_.*TOKEN$|^GH_ENTERPRISE_TOKEN$|^GITHUB_TOKEN$/i,
 };

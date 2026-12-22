@@ -67,10 +67,15 @@ function ndjson(out) {
   return String(out || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
 
+async function gitProtocol(run, glab, project) {
+  const host = split(project).host;
+  return (await run(glab, ["config", "get", "git_protocol", "--host", host], { env: glabEnv(host), timeout: 30 * 1000 })).trim();
+}
 // Built from the host, not from the API's http_url_to_repo: glab's token
 // then only goes to that host, and over plain http only on loopback.
-function cloneUrl(project) {
+function cloneUrl(project, protocol) {
   const p = split(project);
+  if (protocol === "ssh") return "git@" + p.host.replace(/:\d+$/, "") + ":" + p.path + ".git";
   return origin(p.host) + "/" + p.path + ".git";
 }
 // The MR's head lives in the target project, also for MRs from forks.
@@ -225,7 +230,7 @@ function error(e) {
 
 module.exports = {
   id: "gitlab", label: "GitLab", cli: "glab", terms: { pr: "merge request", ref: "!" },
-  project, validProject, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, linePosition,
+  project, validProject, gitProtocol, cloneUrl, headRef, readPr, filesUrl, postComment, review, reviewArgs, error, linePosition,
   split, origin, viewer,
   tokenEnv: /^(GITLAB|GLAB)_.*TOKEN$|^GITLAB_TOKEN$|^GLAB_|^CI_JOB_TOKEN$|^CI_JOB_JWT/i,
 };
