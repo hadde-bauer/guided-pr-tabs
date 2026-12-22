@@ -346,11 +346,14 @@ checkout (every dot-entry except git's, `AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`, `opencode.json`, …) and symbolic links that lead out of it,
 and the agent gets no GitHub or GitLab token.
 
+The helper fetches only the PR's head commit, with `git` over the protocol
+`gh` / `glab` is set to (`glab config get git_protocol --host <host>`): SSH
+with your own keys and agent, or HTTPS with the CLI's login (plain HTTP
+only for loopback hosts such as the local test instance).
+
 On GitLab the helper names a project with its host
 (`gitlab.example.com/group/sub/project`) and runs `glab` with
-`GITLAB_HOST` set to it. It clones over HTTPS (plain HTTP only for
-loopback hosts such as the local test instance) with `glab auth
-git-credential`, fetches `refs/merge-requests/<n>/head`, reads the MR,
+`GITLAB_HOST` set to it. It reads the MR,
 and its raw diff through `glab api`, and posts the Guide as a note. A line comment becomes a
 discussion with a position at the MR's current diff refs (both line
 numbers for an unchanged line, from the MR's diff); a reply goes into the
