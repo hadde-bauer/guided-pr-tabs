@@ -33,3 +33,14 @@
   border: 1px solid #6b7280;
   border-radius: 6px;
 }
+
+.surge-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fff4e5;
+  color: #8a4b00;
+  font-size: 12px;
+}
+
+/* QA: stale Guide check */
