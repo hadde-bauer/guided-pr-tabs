@@ -77,6 +77,7 @@ function load(layout, options) {
   w.HTMLElement.prototype.scrollIntoView = function () {};
   // With a port: the extension's background script (for the agent button).
   if (options && options.port) w.browser = { runtime: { connect: () => options.port, getURL: (p) => "moz-extension://x/" + p } };
+  if (options && options.before) options.before(w);
   loadScripts(w, options && options.port ? [] : ["agent.js"]);
   return { w, doc: w.document, calls, L };
 }
@@ -162,7 +163,7 @@ for (const layout of Object.keys(LAYOUTS)) {
     const holder = await until(() => doc.querySelector(".gpr-placeholder"));
     assert.equal(doc.querySelectorAll(".gpr-placeholder").length, 1);
     assert.equal(holder.id, "gpr-ph-issuecomment-7876638099");
-    assert.match(holder.textContent, /hadde-bauer posted a Guide \(1 blocks\) and Assets \(2 files\)/);
+    assert.match(holder.textContent, /hadde-bauer posted a Guide \(1 block\) and Assets \(2 files\)/);
     const source = holder.nextElementSibling;
     assert.equal(source.id, "issuecomment-7876638099");
     assert.ok(source.classList.contains("gpr-source-hidden"));
@@ -305,6 +306,7 @@ const NEWER = Object.assign({}, COMMENTS[0], {
   body: "## Guide\n\n#### Newer block\n\nNew text.\n\n#### Another block\n\nMore.\n\n- [sample/app/checkout.css \u00b7 lines 20\u201330](" + PR + "/files)\n",
 });
 const BROKEN = Object.assign({}, COMMENTS[0], { id: "7900000002", createdAt: "2026-12-22T09:00:00+01:00", body: "## Guide\n\n#### Broken\n\nNo links.\n" });
+const PLAIN = Object.assign({}, COMMENTS[0], { id: "7900000003", createdAt: "2026-12-20T09:00:00+01:00", body: "Looks good to me." });
 
 const outline = (doc) => (doc.querySelector("#gpr-guide-panel .gpr-outline") || {}).textContent || "";
 const notice = (doc) => { const n = doc.querySelector("#gpr-guide-panel .gpr-version-notice"); return n ? n.textContent : null; };
@@ -374,12 +376,12 @@ test("versions: each placeholder opens its own version", async () => {
 });
 
 test("versions: a missing or broken comment shows the latest with a notice", async () => {
-  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
+  const { w, doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN, PLAIN]) });
   await until(() => doc.querySelector('[data-gpr="guide"]'));
   w.history.pushState(null, "", w.location.pathname + "#guide-123");
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => notice(doc));
-  assert.match(notice(doc), /There is no Guide post from a trusted author in comment 123 on this pull request, so the latest version is shown/);
+  assert.match(notice(doc), /^There is no comment 123 on this pull request, so the latest version is shown\.$/);
   assert.match(outline(doc), /Newer block/);
   // Latest in the menu: the plain #guide, without the notice (the same post).
   doc.querySelector(".gpr-version-button").click();
@@ -390,6 +392,12 @@ test("versions: a missing or broken comment shows the latest with a notice", asy
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /could not be read/.test(notice(doc) || ""));
   assert.match(notice(doc), /The Guide post in comment 7900000002 could not be read/);
+  assert.equal(doc.querySelectorAll("#gpr-guide-panel .gpr-flash-warn").length, 1, "the newer broken one is that same post");
+  assert.equal(doc.querySelector("#gpr-guide-panel .gpr-version-notice button"), null, "the latest shows: no Show latest");
+  w.history.pushState(null, "", w.location.pathname + "#guide-7900000003");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => /7900000003/.test(notice(doc) || ""));
+  assert.match(notice(doc), /^Comment 7900000003 is not a Guide post, so the latest version is shown\.$/);
   // The broken one is listed, greyed out and not a link.
   doc.querySelector(".gpr-version-button").click();
   const broken = doc.querySelector('.gpr-version-item[data-gpr-version="7900000002"]');
@@ -405,4 +413,160 @@ test("versions: a missing or broken comment shows the latest with a notice", asy
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => /Newer block/.test(outline(doc)));
   assert.match(doc.querySelector("#gpr-guide-panel .gpr-flash-warn").textContent, /A newer Guide post by @hadde-bauer could not be read/);
+});
+
+for (const layout of ["overview", "react"]) {
+  test(layout + ": View in Files changed closes the view and hands the selection to Files changed", async () => {
+    const { w, doc } = load(layout);
+    (await until(() => doc.querySelector('[data-gpr="guide"]'))).click();
+    const link = await until(() => doc.querySelector("#gpr-guide-panel .gpr-file-link"));
+    let defaultPrevented = null;
+    doc.addEventListener("click", (event) => { defaultPrevented = event.defaultPrevented; event.preventDefault(); });
+    link.click();
+    assert.equal(defaultPrevented, false, "the page's router gets the click");
+    assert.ok(doc.querySelector(".gpr-view"), "still attached while the click is handled");
+    await until(() => !doc.querySelector(".gpr-view"));
+    assert.deepEqual(current(doc), ["Files changed"]);
+    assert.equal(w.location.hash, "#guide", "Back returns to the Guide");
+  });
+}
+
+test("Ctrl/Cmd+click on a tab leaves it to the browser; on a native tab the view stays", async () => {
+  const { doc } = load("react");
+  const guideTab = await until(() => doc.querySelector('[data-gpr="guide"]'));
+  const ctrl = new doc.defaultView.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+  guideTab.dispatchEvent(ctrl);
+  assert.equal(ctrl.defaultPrevented, false);
+  assert.equal(doc.querySelector(".gpr-view"), null);
+  guideTab.click();
+  await until(() => doc.querySelector("#gpr-guide-panel"));
+  const commits = Array.from(doc.querySelectorAll("a[href]:not(.gpr-tab)")).find((a) => label(a).startsWith("Commits"));
+  const meta = new doc.defaultView.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+  doc.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  commits.dispatchEvent(meta);
+  assert.ok(doc.querySelector(".gpr-view"));
+  assert.deepEqual(current(doc), ["guide"]);
+});
+
+test("a narrow tab bar: short labels, then no icons; the long labels come back with room", async () => {
+  const { w, doc } = load("react");
+  await until(() => doc.querySelectorAll(".gpr-tab").length === 2);
+  const nav = w.GuidedPRGitHub.findTabNav(doc);
+  const width = () => Array.from(nav.querySelectorAll("a")).reduce((sum, a) => {
+    const icon = a.classList.contains("gpr-tab") && Number(a.getAttribute("data-gpr-fit") || 0) >= 2 ? 0 : 24;
+    return sum + label(a).length * 8 + icon + 40;
+  }, 0);
+  const full = width();
+  let room = full;
+  Object.defineProperty(nav, "clientWidth", { get: () => room });
+  Object.defineProperty(nav, "scrollWidth", { get: () => Math.max(room, width()) });
+  w.document.createRange = () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: width() }) });
+  const labels = () => Array.from(doc.querySelectorAll(".gpr-tab"), label);
+  const resize = async (to) => {
+    room = to;
+    w.dispatchEvent(new w.Event("resize"));
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  await resize(full - 60);
+  assert.deepEqual(labels(), ["Guide", "Assets"]);
+  assert.equal(doc.querySelector(".gpr-tab").getAttribute("data-gpr-fit"), "1");
+  assert.equal(doc.querySelector(".gpr-tab").title, "Review Guide");
+  await resize(full - 140);
+  assert.equal(doc.querySelector(".gpr-tab").getAttribute("data-gpr-fit"), "2");
+  await resize(full);
+  assert.deepEqual(labels(), ["Review Guide", "Review Assets"]);
+  assert.equal(doc.querySelector(".gpr-tab").hasAttribute("data-gpr-fit"), false);
+});
+
+test("placeholders tell versions apart; a post that could not be read stays in sight", async () => {
+  const { doc } = load("overview", { comments: () => COMMENTS.concat([NEWER, BROKEN]) });
+  await until(() => doc.querySelector(".gpr-placeholder"));
+  const first = doc.getElementById("issuecomment-7876638099");
+  for (const id of ["7900000001", "7900000002"]) {
+    const comment = doc.createElement("div");
+    comment.id = "issuecomment-" + id;
+    first.parentElement.appendChild(comment);
+  }
+  await until(() => doc.querySelectorAll(".gpr-placeholder").length === 3);
+  const line = (id) => doc.querySelector("#gpr-ph-issuecomment-" + id + " .gpr-placeholder-line").textContent;
+  assert.equal(line("7876638099"), " posted a Guide (1 block; version 1 of 2) and Assets (2 files)");
+  assert.equal(line("7900000001"), " posted a Guide (2 blocks; latest of 2)");
+  assert.match(line("7900000002"), /^ posted a Guide that could not be read \(.+\)$/);
+  assert.equal(doc.querySelector("#gpr-ph-issuecomment-7900000002 button"), null);
+  assert.ok(!doc.getElementById("issuecomment-7900000002").classList.contains("gpr-source-hidden"));
+});
+
+test("a permalink to a post behind its placeholder scrolls to the placeholder", async () => {
+  const { w, doc } = load("overview");
+  const holder = await until(() => doc.querySelector(".gpr-placeholder"));
+  const scrolled = [];
+  w.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.id); };
+  w.history.pushState(null, "", w.location.pathname + "#issuecomment-7876638099");
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await until(() => scrolled.length);
+  assert.deepEqual(scrolled, [holder.id]);
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(scrolled.length, 1, "once per address");
+});
+
+test("the picked asset comes back with its history entry; expanded lines come back with the Guide", async () => {
+  const { w, doc } = load("overview");
+  (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  assert.ok(w.history.state.gprAsset);
+  doc.querySelector('[data-gpr="guide"]').click();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(w.history.state && w.history.state.gprAsset, undefined, "not carried to the Guide's entry");
+  const rows = () => doc.querySelectorAll("#gpr-guide-panel .gpr-block:not(.gpr-leftover) .gpr-line").length;
+  const before = rows();
+  const expand = doc.querySelector("#gpr-guide-panel .gpr-block:not(.gpr-leftover) .gpr-expand");
+  if (expand) {
+    expand.click();
+    await until(() => rows() > before);
+  }
+  const expanded = rows();
+  w.history.back();
+  await until(() => doc.querySelector("#gpr-assets-panel"));
+  assert.equal(doc.querySelectorAll(".gpr-rail-item")[1].getAttribute("aria-current"), "true");
+  w.history.forward();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  assert.equal(rows(), expanded);
+});
+
+test("Back finds the picked asset though GitHub replaced the entry's state after the pick", async () => {
+  const { w, doc } = load("overview");
+  (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  w.history.replaceState({ turbo: {} }, "");
+  doc.querySelector('[data-gpr="guide"]').click();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  w.history.back();
+  await until(() => doc.querySelector("#gpr-assets-panel .gpr-rail-item"));
+  assert.equal(doc.querySelectorAll(".gpr-rail-item")[1].getAttribute("aria-current"), "true");
+});
+
+test("a reload shows the same asset again, though GitHub dropped our history state; a new visit starts at the first", async () => {
+  const first = load("overview");
+  (await until(() => first.doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => first.doc.querySelectorAll(".gpr-rail-item").length === 2 && first.doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  const shown = first.w.sessionStorage.getItem("gpr:asset-shown");
+  const visit = async (type, hash) => {
+    const { w, doc } = load("overview", { before: (w) => {
+      w.sessionStorage.setItem("gpr:asset-shown", shown);
+      w.history.replaceState({ turbo: {} }, "", w.location.pathname + hash);
+      w.performance.getEntriesByType = () => [{ type }];
+    } });
+    if (hash !== "#assets") (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+    const rail = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+    return { selected: Array.from(rail).findIndex((b) => b.getAttribute("aria-current") === "true"), state: w.history.state };
+  };
+  const reloaded = await visit("reload", "#assets");
+  assert.equal(reloaded.selected, 1);
+  assert.equal(reloaded.state.gprAsset, JSON.parse(shown).src);
+  assert.equal((await visit("navigate", "#assets")).selected, 0);
+  assert.equal((await visit("reload", "#guide")).selected, 0);
 });

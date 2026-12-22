@@ -104,6 +104,13 @@ test("uploads: <img> tags and bare upload URLs (videos)", () => {
     ["image", "Shot & more", ""], ["video", "5678-ef01", "The recording."]]);
 });
 
+test("a GitLab upload path alone on its line is an asset", () => {
+  const md = "## Assets\n\n### Recordings\n\n/uploads/0a1b2c3d4e5f60718293a4b5c6d7e8f9/cancellation-flow.mp4\n\nCancelling a trip.\n\nSee /uploads/0a1b/x.mp4 for more.\n";
+  const list = core.parsePost(md).assets.assets;
+  assert.deepEqual(list.map((a) => [a.kind, a.src, a.caption]), [
+    ["video", "/uploads/0a1b2c3d4e5f60718293a4b5c6d7e8f9/cancellation-flow.mp4", "Cancelling a trip."]]);
+});
+
 test("a stray image in a normal comment is not an Assets post", () => {
   assert.equal(core.parsePost("Look:\n\n![x](https://example.com/x.png)\n").assets, null);
 });
@@ -156,8 +163,11 @@ test("a version names one post; a missing or broken one falls back to the latest
   for (const v of ["14", "99"]) {
     const missing = core.selectVersion(posts, "guide", v);
     assert.equal(missing.active.id, "note_12");
-    assert.deepEqual(missing.missing, { version: v, post: null });
+    assert.equal(missing.missing.version, v);
+    assert.equal(missing.missing.post, null);
   }
+  assert.equal(core.selectVersion(posts, "guide", "14").missing.comment.id, "issuecomment-14", "the comment, though untrusted");
+  assert.equal(core.selectVersion(posts, "guide", "99").missing.comment, null);
   // No valid post at all: the named broken one is still reported.
   const none = core.selectVersion(posts.slice(2), "guide", "13");
   assert.equal(none.active, null);

@@ -256,3 +256,95 @@ test("a running job shows its steps and the agent's action; a failed step is red
   assert.match(q(".gpr-step-failed").textContent, /Post the comment/);
   function document() { return q("body").ownerDocument; }
 });
+
+test("a pick is remembered for the repository without generating", async () => {
+  const { w, deliver, store, q, tick } = setup();
+  try {
+    await tick();
+    deliver({ type: "state", state: null });
+    ready(deliver);
+    q(".gpr-picker-button").click();
+    hover(w, item(menus(w)[0], "agy"));
+    hover(w, item(menus(w)[1], "helium"));
+    item(menus(w)[2], "medium").click();
+    q(".gpr-dialog-close").click();
+    assert.deepEqual(store["agentChoice:github.com/o/r"], { tool: "agy", model: "helium", effort: "medium" });
+  } finally { w.close(); }
+});
+
+test("a stopped run is no error: the dialog is ready to start again", async () => {
+  const { w, deliver, q, tick } = setup();
+  try {
+    await tick();
+    ready(deliver);
+    deliver({ type: "state", state: { status: "error", cancelled: true, message: "Cancelled.", finishedAt: 1, steps: [{ id: "start", startedAt: 0, endedAt: 1 }] } });
+    assert.equal(q(".gpr-status-error"), null);
+    assert.match(q(".gpr-dialog-status").textContent, /Stopped/);
+    const [secondary, primary] = q(".gpr-dialog-footer").querySelectorAll("button");
+    assert.equal(primary.textContent, "Regenerate Guide");
+    assert.equal(secondary.textContent, "Close");
+  } finally { w.close(); }
+});
+
+/* Ports that Chrome can drop: each connect() makes a new one. */
+function droppablePorts(w) {
+  const ports = [];
+  w.browser = {
+    runtime: {
+      connect: () => {
+        const port = { sent: [], listeners: [], drops: [], dropped: false };
+        port.postMessage = (m) => { if (port.dropped) throw new Error("Attempting to use a disconnected port object"); port.sent.push(JSON.parse(JSON.stringify(m))); };
+        port.onMessage = { addListener: (fn) => port.listeners.push(fn) };
+        port.onDisconnect = { addListener: (fn) => port.drops.push(fn) };
+        port.disconnect = () => { port.dropped = true; };
+        port.drop = () => { port.dropped = true; port.drops.forEach((fn) => fn(port)); };
+        port.deliver = (m) => port.listeners.forEach((fn) => fn(m));
+        ports.push(port);
+        return port;
+      },
+      getURL: (p) => "chrome-extension://x/" + p,
+    },
+    storage: { local: { get: async () => ({}), set: async () => {} } },
+  };
+  return ports;
+}
+
+test("the toolbar button attaches again after the background dropped its port", async () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { runScripts: "outside-only", url: "https://github.com/o/r/pull/3" });
+  const w = dom.window;
+  try {
+    const ports = droppablePorts(w);
+    loadScripts(w, ["main.js"]);
+    const button = w.GuidedPRAgent.buildButton(w.document, PR, () => {}, false);
+    w.document.body.appendChild(button);
+    assert.deepEqual(ports[0].sent, [{ type: "attach", prKey: PR.key }]);
+    ports[0].drop();
+
+    w.GuidedPRAgent.openDialog(w.document, PR, () => {});
+    const dialogPort = ports[1];
+    dialogPort.deliver({ type: "config", config: CONFIG });
+    dialogPort.deliver({ type: "tools", tools: DETECTED, clis: { gh: true } });
+    w.document.querySelector(".gpr-dialog-footer .gpr-button-primary").click();
+    assert.ok(dialogPort.sent.some((m) => m.type === "start"));
+    const again = ports[2];
+    assert.ok(again, "the button connected again");
+    assert.deepEqual(again.sent, [{ type: "attach", prKey: PR.key }]);
+    again.deliver({ type: "state", state: { status: "running", startedAt: Date.now(), steps: [] } });
+    assert.match(button.textContent, /Regenerating Guide/);
+  } finally { w.close(); }
+});
+
+test("a dialog left open past the background's idle stop still starts the job", async () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { runScripts: "outside-only", url: "https://github.com/o/r/pull/3" });
+  const w = dom.window;
+  try {
+    const ports = droppablePorts(w);
+    loadScripts(w, ["main.js"]);
+    w.GuidedPRAgent.openDialog(w.document, PR, () => {});
+    ports[0].deliver({ type: "config", config: CONFIG });
+    ports[0].deliver({ type: "tools", tools: DETECTED, clis: { gh: true } });
+    ports[0].drop();
+    w.document.querySelector(".gpr-dialog-footer .gpr-button-primary").click();
+    assert.ok(ports[1] && ports[1].sent.some((m) => m.type === "start"), "start went out on a new port");
+  } finally { w.close(); }
+});

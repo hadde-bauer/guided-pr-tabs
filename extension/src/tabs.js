@@ -87,8 +87,9 @@
 
   /* A notice above a view: text and a button (about the version shown),
      or a plain warning. */
-  function notice(doc, text, label, onClick) {
-    var box = el(doc, "div", "gpr-flash gpr-flash-warn" + (label ? " gpr-version-notice" : ""));
+  /* about: "version" for a notice about the version shown. */
+  function notice(doc, text, label, onClick, about) {
+    var box = el(doc, "div", "gpr-flash gpr-flash-warn" + (label || about === "version" ? " gpr-version-notice" : ""));
     box.appendChild(el(doc, "span", null, text));
     if (label) box.appendChild(root.GuidedPRExt.button(doc, "gpr-button gpr-button-sm", label, onClick));
     return box;
@@ -156,17 +157,20 @@
     if (numbers.size > 1) out.picker = versionMenu(doc, tab, sel, numbers, choose);
     var latest = function () { choose(null); };
     if (sel.missing) {
+      // The latest is what shows: an explanation, no "Show latest".
       var broken = sel.missing.post;
-      var which = "in comment " + sel.missing.version;
-      out.notices.push(notice(doc, broken
-        ? "The " + tab.noun + " post " + which + " could not be read (" + ((broken[tab.id].errors || [])[0] || "invalid") + "), so the latest version is shown."
-        : "There is no " + tab.noun + " post from a trusted author " + which + " on this " + term + ", so the latest version is shown.",
-      "Show latest", latest));
+      var comment = sel.missing.comment;
+      var which = "comment " + sel.missing.version;
+      var why = broken ? "The " + tab.noun + " post in " + which + " could not be read (" + ((broken[tab.id].errors || [])[0] || "invalid") + ")"
+        : !comment ? "There is no " + which + " on this " + term
+        : !(comment[tab.id] && comment[tab.id].present) ? "Comment " + sel.missing.version + " is not a " + tab.noun + " post"
+        : "The " + tab.noun + " post in " + which + " is not from a trusted author";
+      out.notices.push(notice(doc, why + ", so the latest version is shown.", null, null, "version"));
     } else if (sel.active !== sel.latest) {
       out.notices.push(notice(doc, "You\u2019re viewing an older " + tab.noun + " post (version " + numbers.get(sel.active) +
         " of " + numbers.size + ", by " + byline(sel.active) + ").", "Show latest", latest));
     }
-    if (sel.warning) {
+    if (sel.warning && !(sel.missing && sel.missing.post === sel.warning)) {
       out.notices.push(notice(doc, "A newer " + tab.noun + " post by @" + (sel.warning.author || "unknown") + " could not be read (" +
         ((sel.warning[tab.id].errors || [])[0] || "invalid") + "), so the last valid version is shown."));
     }

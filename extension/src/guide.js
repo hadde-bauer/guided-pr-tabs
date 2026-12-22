@@ -146,7 +146,7 @@
     area.addEventListener("input", function () { state.draft = area.value; });
     area.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
-      else if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (event.key === "Escape") { event.preventDefault(); discard(); }
     });
     form.appendChild(area);
     var actions = el(doc, "div", "gpr-comment-actions");
@@ -155,7 +155,7 @@
     var cancel = el(doc, "button", "gpr-button gpr-button-sm", "Cancel");
     cancel.type = "button";
     cancel.disabled = !!state.busy;
-    cancel.addEventListener("click", close);
+    cancel.addEventListener("click", discard);
     actions.appendChild(cancel);
     var ok = el(doc, "button", "gpr-button gpr-button-sm gpr-button-primary gpr-comment-submit", labels.submit);
     ok.type = "button";
@@ -163,6 +163,12 @@
     ok.addEventListener("click", submit);
     actions.appendChild(ok);
     form.appendChild(actions);
+    // Typed text goes only when the reviewer says so, as on GitHub.
+    function discard() {
+      var win = doc.defaultView;
+      if (area.value.trim() && win && !win.confirm("Discard this comment?")) { area.focus(); return; }
+      close();
+    }
     function submit() {
       if (state.busy) return;
       if (!area.value.trim()) { area.focus(); return; }
@@ -211,6 +217,14 @@
     this.contentFailed = false;
     this.form = null;       // open new-comment form: { key, draft, busy, error }
     this.replies = {};      // open reply forms by thread root id: { draft, busy, error }
+    // What was expanded, kept across views of this diff (options.kept).
+    var kept = this.kept = options.kept || null;
+    if (kept) {
+      this.shownLines = kept.shownLines || (kept.shownLines = {});
+      this.shownGaps = kept.shownGaps || (kept.shownGaps = {});
+      this.content = kept.content || null;
+      this.showAll = !!kept.showAll;
+    }
     var self = this;
     Core.withContext(file, claimed, CONTEXT_LINES).forEach(function (i) { self.shownLines[i] = true; });
     this.element = el(doc, "div", "gpr-file");
@@ -220,15 +234,37 @@
     this.render();
   }
 
+  /* A path that breaks only after its slashes. */
+  function pathText(doc, path) {
+    var span = el(doc, "span", "gpr-file-path");
+    span.title = path;
+    String(path).split("/").forEach(function (part, i, parts) {
+      span.appendChild(doc.createTextNode(part + (i < parts.length - 1 ? "/" : "")));
+      if (i < parts.length - 1) span.appendChild(doc.createElement("wbr"));
+    });
+    return span;
+  }
+
+  var STATUS_LABEL = { added: "Added", removed: "Deleted", renamed: "Renamed" };
+
   DiffCard.prototype.header = function () {
     var doc = this.doc;
     var file = this.file;
     var options = this.options;
     var header = el(doc, "div", "gpr-file-header");
     var lines = this.claimed.map(function (i) { return file.lines[i]; });
-    header.appendChild(el(doc, "span", "gpr-file-path", file.path));
-    if (file.binary) header.appendChild(el(doc, "span", "gpr-range", file.status === "added" ? "Added" : file.status === "removed" ? "Removed" : "Binary"));
-    else header.appendChild(diffStat(doc,
+    if (file.status === "renamed" && file.oldPath && file.oldPath !== file.path) {
+      var names = el(doc, "span", "gpr-file-names");
+      names.appendChild(pathText(doc, file.oldPath));
+      names.appendChild(el(doc, "span", "gpr-file-arrow", "\u2192"));
+      names.appendChild(pathText(doc, file.path));
+      header.appendChild(names);
+    } else {
+      header.appendChild(pathText(doc, file.path));
+    }
+    if (STATUS_LABEL[file.status]) header.appendChild(el(doc, "span", "gpr-range", STATUS_LABEL[file.status]));
+    else if (file.binary) header.appendChild(el(doc, "span", "gpr-range", "Binary"));
+    if (!file.binary) header.appendChild(diffStat(doc,
       lines.filter(function (l) { return l.kind === "addition"; }).length,
       lines.filter(function (l) { return l.kind === "deletion"; }).length));
     if (options.label) header.appendChild(el(doc, "span", "gpr-range", options.label));
@@ -297,6 +333,7 @@
       this.render();
       this.ctx.loadFile(this.file).then(function (lines) {
         self.content = lines;
+        if (self.kept) self.kept.content = lines;
       }, function () {
         self.contentFailed = true;
       }).then(function () {
@@ -381,7 +418,8 @@
     this.body.textContent = "";
     if (this.file.binary) { this.body.appendChild(this.binaryPreview()); return; }
     if (!this.claimed.length) {
-      this.body.appendChild(el(doc, "p", "gpr-file-note", "No changed lines fall in this range."));
+      var pureRename = this.file.status === "renamed" && !this.file.lines.length;
+      this.body.appendChild(el(doc, "p", "gpr-file-note", pureRename ? "Renamed without changes." : "No changed lines fall in this range."));
       return;
     }
     var split = this.ctx.layout() === "split";
@@ -390,17 +428,22 @@
     var items = [];
     var run = [];
     var prev = null;
+    // A single hidden line shows itself: its expand row would be as tall.
+    function endRun(next) {
+      if (run.length === 1 && run[0].t !== "u" && (run[0].t === "l" || self.content)) items.push({ atom: run[0] });
+      else if (run.length) items.push({ run: run, prev: prev, next: next });
+      run = [];
+    }
     atoms.forEach(function (a) {
       if (self.shown(a)) {
-        if (run.length) items.push({ run: run, prev: prev, next: a });
-        run = [];
+        endRun(a);
         items.push({ atom: a });
         prev = a;
       } else {
         run.push(a);
       }
     });
-    if (run.length) items.push({ run: run, prev: prev, next: null });
+    endRun(null);
 
     var scroller = el(doc, "div", "gpr-diff-scroll" + (this.ctx.platform && this.ctx.platform.diffClasses ? " " + this.ctx.platform.diffClasses : ""));
     var highlight = function (row) { return self.ctx.highlight ? self.ctx.highlight(self.file.path, row) : null; };
@@ -445,9 +488,37 @@
       splitPair(row, row);
     });
     if (split) flush();
+    this.collapse(tbody, split ? 4 : 3);
     table.appendChild(tbody);
     scroller.appendChild(table);
     this.body.appendChild(scroller);
+  };
+
+  /* A very long excerpt (a generated file) shows its start and a button
+     for the rest, unless a review thread is further down. */
+  var COLLAPSE_ROWS = 400;
+  var COLLAPSED_ROWS = 100;
+  DiffCard.prototype.collapse = function (tbody, colspan) {
+    var rows = Array.prototype.slice.call(tbody.rows);
+    if (this.showAll || rows.length <= COLLAPSE_ROWS) return;
+    var rest = rows.slice(COLLAPSED_ROWS);
+    if (rest.some(function (r) { return r.classList.contains("gpr-annotation-row"); })) return;
+    var self = this;
+    var lines = rest.filter(function (r) { return r.classList.contains("gpr-line") || r.classList.contains("gpr-split-row"); }).length;
+    rest.forEach(function (r) { r.remove(); });
+    var tr = el(this.doc, "tr", "gpr-collapsed");
+    var td = el(this.doc, "td");
+    td.colSpan = colspan;
+    var more = el(this.doc, "button", "gpr-button gpr-button-sm", "Show " + lines + " more lines");
+    more.type = "button";
+    more.addEventListener("click", function () {
+      self.showAll = true;
+      if (self.kept) self.kept.showAll = true;
+      self.render();
+    });
+    td.appendChild(more);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
   };
 
   /* Where a review comment on this row goes: GitHub's API takes a line of
@@ -718,12 +789,21 @@
     try { root.localStorage.setItem(key, on ? "1" : "0"); } catch (e) {}
   }
 
-  /* The block at the top of the window: the last one that starts above
-     a line just below the sticky header. */
-  function currentBlock(blocks) {
-    var line = 120;
+  /* Where a block's top lands when scrolled to: the top of the area that
+     scrolls, plus the block's scroll-margin (room for sticky headers). */
+  function blockLine(section) {
+    var win = section.ownerDocument.defaultView;
+    var box = root.GuidedPRExt.scrollParent(section);
+    var margin = parseFloat(win.getComputedStyle(section).scrollMarginTop);
+    return (box ? root.GuidedPRExt.scrollTopEdge(box) : 0) + (isNaN(margin) ? 0 : margin);
+  }
+
+  var LINE_SLACK = 12;
+
+  /* The block at the top: the last one that starts above that line. */
+  function currentBlock(blocks, line) {
     var current = 0;
-    blocks.forEach(function (b, i) { if (b.section.getBoundingClientRect().top <= line) current = i; });
+    blocks.forEach(function (b, i) { if (b.section.getBoundingClientRect().top <= line + LINE_SLACK) current = i; });
     return current;
   }
 
@@ -747,7 +827,7 @@
     }
     function stop() {
       doc.removeEventListener("keydown", onKey, true);
-      win.removeEventListener("scroll", onScroll);
+      doc.removeEventListener("scroll", onScroll, true);
     }
     function alive() {
       if (view.isConnected) return true;
@@ -761,10 +841,11 @@
       if (target && target.closest && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .gpr-menu-wrap")) return;
       var key = event.key;
       if (key !== "j" && key !== "k" && key !== "x") return;
-      var current = currentBlock(blocks);
+      var line = blockLine(blocks[0].section);
+      var current = currentBlock(blocks, line);
       var top = blocks[current].section.getBoundingClientRect().top;
-      if (key === "j") go(top > 130 ? current : current + 1);
-      else if (key === "k") go(top < 110 ? current - 1 : current);
+      if (key === "j") go(top > line + LINE_SLACK ? current : current + 1);
+      else if (key === "k") go(top < line - LINE_SLACK ? current : current - 1);
       else {
         var box = blocks[current].checkbox;
         box.checked = !box.checked;
@@ -778,13 +859,14 @@
     function onScroll() {
       if (pending || !alive()) return;
       pending = true;
-      var update = function () { pending = false; mark(currentBlock(blocks)); };
+      var update = function () { pending = false; mark(currentBlock(blocks, blockLine(blocks[0].section))); };
       // Called on win: unbound, Firefox throws (and pending would stay set).
       if (win.requestAnimationFrame) win.requestAnimationFrame(update);
       else win.setTimeout(update, 16);
     }
     doc.addEventListener("keydown", onKey, true);
-    win.addEventListener("scroll", onScroll, { passive: true });
+    // Captured: the window's scroll and a panel's (GitLab) alike.
+    doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return stop;
   }
 
@@ -855,6 +937,10 @@
       },
     };
     function card(file, indexes, cardOptions) {
+      if (options.kept) {
+        var keptKey = [options.headSha || "", file.path, cardOptions.label || "", indexes[0], indexes[indexes.length - 1]].join("|");
+        cardOptions = Object.assign({ kept: options.kept[keptKey] || (options.kept[keptKey] = {}) }, cardOptions);
+      }
       var c = new DiffCard(doc, ctx, file, indexes, cardOptions);
       cards.push(c);
       return c.element;
@@ -892,6 +978,16 @@
     if (options.actions) progress.appendChild(options.actions);
     toolbar.appendChild(progress);
     view.appendChild(toolbar);
+    // Why no line offers a "+" when the page and the CLI are different users.
+    var commentNote = el(doc, "p", "gpr-muted gpr-posting-note");
+    commentNote.hidden = true;
+    view.appendChild(commentNote);
+    function updateCommentNote() {
+      var posting = ctx.comments && ctx.comments.posting ? ctx.comments.posting() : { ok: true };
+      commentNote.hidden = posting.reason !== "mismatch";
+      commentNote.textContent = commentNote.hidden ? "" : "Commenting from the Guide is off: " + posting.cli + " is signed in as @" + posting.viewer +
+        ", this page as @" + posting.pageUser + ". Sign in as the same user to comment here.";
+    }
 
     if (guide.commit && options.headSha && guide.commit !== options.headSha &&
         options.headSha.indexOf(guide.commit) !== 0) {
@@ -1042,8 +1138,10 @@
     // the cards of the files that changed).
     if (ctx.comments) {
       disposers.push(ctx.comments.onChange(function (model, paths) {
+        updateCommentNote();
         cards.forEach(function (c) { if (!paths || paths.indexOf(c.file.path) !== -1) c.render(); });
       }));
+      updateCommentNote();
       ctx.comments.load();
     }
     if (options.actions && options.actions.gprDispose) disposers.push(options.actions.gprDispose);
@@ -1096,6 +1194,7 @@
         filesHref: ctx.platform.filesHref(ctx.nav, ctx.pr),
         actions: root.GuidedPRAgent ? root.GuidedPRAgent.buildButton(doc, ctx.pr, ctx.refresh) : null,
         comments: commentsOf(ctx),
+        kept: ctx.cache.guideExpanded || (ctx.cache.guideExpanded = {}),
       });
       view.setAttribute("data-gpr-diff-source", files.source || "");
       ctx.replace(view);
@@ -1114,7 +1213,11 @@
     noun: "Guide",
     count: function (sel) { return sel.latest ? sel.latest.guide.blocks.length : 0; },
     size: function (guide) { var n = guide.blocks ? guide.blocks.length : 0; return n + (n === 1 ? " block" : " blocks"); },
-    describe: function (guide) { return "a Guide (" + (guide.blocks ? guide.blocks.length : 0) + " blocks)"; },
+    describe: function (guide) {
+      var count = guide.blocks ? guide.blocks.length : 0;
+      return "a Guide (" + count + (count === 1 ? " block" : " blocks");
+    },
+    broken: "a Guide that could not be read",
     empty: function (ctx) {
       var generate = !!root.GuidedPRAgent;
       return {

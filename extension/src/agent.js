@@ -164,15 +164,17 @@
     try { Promise.resolve(area.set(items)).catch(function () {}); } catch (e) {}
   }
 
-  var connect = Ext.connectHelper;
+  /* The dialog says when it started a job, so toolbar buttons whose port
+     Chrome dropped meanwhile attach again. */
+  var STARTED = "gpr-agent-started";
 
   /* A job has posted its Guide: once per page, whoever hears it first
      (the dialog or the toolbar button) closes the dialog and reloads. */
-  function finish(doc, pr, state, port, onDone) {
+  function finish(doc, pr, state, channel, onDone) {
     var key = pr.key + "@" + state.finishedAt;
     if (finished[key]) return;
     finished[key] = true;
-    if (port) try { port.postMessage({ type: "forget", prKey: pr.key }); } catch (e) {}
+    if (channel) channel.post({ type: "forget", prKey: pr.key });
     var overlay = doc.querySelector(".gpr-overlay");
     if (overlay && overlay.gprClose) overlay.gprClose();
     if (onDone) onDone(state);
@@ -187,7 +189,6 @@
     var busy = first ? "Generating Guide\u2026" : "Regenerating Guide\u2026";
     var label = el(doc, "span", null, idle);
     button.appendChild(label);
-    var port = connect();
     function show(state) {
       var running = state && state.status === "running";
       button.classList.toggle("gpr-busy", !!running);
@@ -196,20 +197,33 @@
       if (!running && spin) spin.remove();
       label.textContent = running ? busy : idle;
     }
-    if (port) {
-      port.onMessage.addListener(function (message) {
-        if (message.type !== "state") return;
-        // The Guide view was rebuilt or closed: this button is gone.
-        if (!button.isConnected && button.dataset.mounted) { port.disconnect(); return; }
-        if (button.isConnected) button.dataset.mounted = "1";
-        show(message.state);
-        if (message.state && message.state.status === "done") finish(doc, pr, message.state, port, onDone);
-      });
-      port.postMessage({ type: "attach", prKey: pr.key });
+    var channel = Ext.helperChannel(function (message) {
+      if (message.type !== "state") return;
+      // The Guide view was rebuilt or closed: this button is gone.
+      if (!button.isConnected && button.dataset.mounted) { dispose(); return; }
+      if (button.isConnected) button.dataset.mounted = "1";
+      show(message.state);
+      if (message.state && message.state.status === "done") finish(doc, pr, message.state, channel, onDone);
+    }, function () { return [{ type: "attach", prKey: pr.key }]; });
+    var win = doc.defaultView;
+    function reattach(event) {
+      if (event.type === "visibilitychange" && doc.visibilityState !== "visible") return;
+      if (event.type === STARTED && event.detail !== pr.key) return;
+      channel.connect();
     }
+    function dispose() {
+      channel.close();
+      doc.removeEventListener(STARTED, reattach);
+      doc.removeEventListener("visibilitychange", reattach);
+      if (win) win.removeEventListener("focus", reattach);
+    }
+    channel.connect();
+    doc.addEventListener(STARTED, reattach);
+    doc.addEventListener("visibilitychange", reattach);
+    if (win) win.addEventListener("focus", reattach);
     button.addEventListener("click", function () { openDialog(doc, pr, onDone, first); });
     // The Guide view calls this when it goes away.
-    button.gprDispose = function () { if (port) try { port.disconnect(); } catch (e) {} };
+    button.gprDispose = dispose;
     return button;
   }
 
@@ -694,7 +708,6 @@
     var action = first ? "Generate Guide" : "Regenerate Guide";
     var cli = Ext.platformOf(pr).cli;
     if (doc.querySelector(".gpr-overlay")) return;
-    var port = connect();
     var overlay = el(doc, "div", "gpr-overlay");
     var dialog = el(doc, "div", "gpr-dialog");
     dialog.setAttribute("role", "dialog");
@@ -727,7 +740,8 @@
     var fieldLabel = el(doc, "span", "gpr-field-label", "Agent");
     fieldLabel.id = "gpr-agent-label";
     field.appendChild(fieldLabel);
-    var picker = new Picker(doc, function () {
+    var picker = new Picker(doc, function (value) {
+      if (picker.valid(value)) saveChoice(pr, { tool: value.tool, model: value.model, effort: value.effort });
       if (current && current.status === "error" && !current.type) render(null);
       else if (!current) render(null);
     });
@@ -799,7 +813,12 @@
         tick();
         timer = setInterval(tick, 1000);
       } else if (state.status === "done") {
-        finish(doc, pr, state, port, onDone);
+        finish(doc, pr, state, channel, onDone);
+      } else if (state.cancelled) {
+        primary.disabled = !canStart();
+        primary.textContent = action;
+        secondary.textContent = "Close";
+        setStatus("stopped", "Stopped. Nothing was posted.");
       } else {
         primary.disabled = state.type === "unavailable" && !picker.tools.length;
         primary.textContent = state.type === "unavailable" ? "Check again" : "Try again";
@@ -817,7 +836,7 @@
       picker.close();
       overlay.remove();
       doc.removeEventListener("keydown", onKey, true);
-      if (port) try { port.disconnect(); } catch (e) {}
+      channel.close();
     }
     overlay.gprClose = dismiss;
     function onKey(event) {
@@ -832,7 +851,7 @@
     doc.addEventListener("keydown", onKey, true);
     secondary.addEventListener("click", function () {
       if (current && current.status === "running") {
-        if (port) port.postMessage({ type: "cancel", prKey: pr.key });
+        channel.post({ type: "cancel", prKey: pr.key });
         secondary.disabled = true;
         setTimeout(function () { secondary.disabled = false; }, 1500);
       } else {
@@ -844,22 +863,25 @@
       var choice = picker.value;
       if (!canStart()) return;
       saveChoice(pr, { tool: choice.tool, model: choice.model, effort: choice.effort });
-      port.postMessage(Object.assign({ type: "start", prKey: pr.key }, Ext.helperTarget(pr), {
+      channel.post(Object.assign({ type: "start", prKey: pr.key }, Ext.helperTarget(pr), {
         number: Number(pr.number), tool: choice.tool, model: choice.model, effort: choice.effort,
       }));
+      var Custom = doc.defaultView && doc.defaultView.CustomEvent;
+      if (Custom) doc.dispatchEvent(new Custom(STARTED, { detail: pr.key }));
     });
 
     function detect() {
       primary.disabled = true;
       setStatus("loading", "Looking for local agent CLIs\u2026");
-      port.postMessage({ type: "detect" });
+      channel.post({ type: "detect" });
     }
 
     doc.body.appendChild(overlay);
     var config = null;
     var detected = null;
     function updateTools() { picker.setTools(menuTools(config, detected)); if (!current) render(null); }
-    if (!port) {
+    var channel = Ext.helperChannel(onMessage);
+    if (!channel.connect()) {
       render({ status: "error", type: "unavailable", message: "The extension's background script is not reachable. Reload the add-on." });
       return;
     }
@@ -870,7 +892,7 @@
         if (!current) render(null);
       }
     });
-    port.onMessage.addListener(function (message) {
+    function onMessage(message) {
       if (message.type === "config") {
         if (!message.config) { render({ status: "error", type: "unavailable", message: "Could not read the agent config: " + message.error }); return; }
         config = message.config;
@@ -887,11 +909,11 @@
         if (message.state) render(message.state);
         else detect();
       }
-    });
+    }
     // The menu's lists; then whether a job is already running for this
     // PR (if not, which CLIs are installed).
-    port.postMessage({ type: "config" });
-    port.postMessage({ type: "attach", prKey: pr.key });
+    channel.post({ type: "config" });
+    channel.post({ type: "attach", prKey: pr.key });
     picker.button.focus();
   }
 

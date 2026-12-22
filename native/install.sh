@@ -1,10 +1,15 @@
 #!/bin/sh
 # Registers the Guided PR Tabs local agent (native/guided-pr-agent.js) as a
-# native-messaging host for Firefox, so the extension's "Regenerate Guide"
-# button can run a local agent CLI and gh.
+# native-messaging host for Firefox and the Chrome-family browsers in use
+# (Chrome, Chromium, Brave, Edge, Vivaldi), so the extension's
+# "Regenerate Guide" button can run a local agent CLI and gh.
 #
 #   native/install.sh            install (run again after moving the repo)
 #   native/install.sh --uninstall
+#
+# Chrome names an unpacked extension after its folder, so the id allowed
+# here is the one of extension/ in this checkout; CHROME_EXTENSION_ID
+# allows another (an extension loaded from elsewhere).
 #
 # Browsers start native hosts with a minimal environment, so the launcher
 # pins this shell's PATH (for claude, gh, …) and the node binary.
@@ -13,13 +18,35 @@ set -eu
 NAME="guided_pr_tabs_agent"
 EXTENSION_ID="guided-pr-tabs@hadde-bauer.github.io"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+EXTENSION_DIR="$(cd "$HERE/../extension" && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/guided-pr-tabs"
 LAUNCHER="$DATA/guided-pr-agent"
-# Firefox reads ~/.mozilla; newer builds using XDG paths read ~/.config/mozilla.
-MANIFEST_DIRS="$HOME/.mozilla/native-messaging-hosts ${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/native-messaging-hosts"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+
+# One folder per line (macOS paths have spaces).
+firefox_dirs() {
+  if [ "$(uname)" = "Darwin" ]; then
+    echo "$HOME/Library/Application Support/Mozilla/NativeMessagingHosts"
+  else
+    # Firefox reads ~/.mozilla; newer builds using XDG paths read ~/.config/mozilla.
+    echo "$HOME/.mozilla/native-messaging-hosts"
+    echo "$CONFIG/mozilla/native-messaging-hosts"
+  fi
+}
+chrome_profiles() {
+  if [ "$(uname)" = "Darwin" ]; then
+    S="$HOME/Library/Application Support"
+    printf '%s\n' "$S/Google/Chrome" "$S/Google/Chrome Beta" "$S/Google/Chrome Canary" "$S/Chromium" \
+      "$S/BraveSoftware/Brave-Browser" "$S/Microsoft Edge" "$S/Vivaldi"
+  else
+    printf '%s\n' "$CONFIG/google-chrome" "$CONFIG/google-chrome-beta" "$CONFIG/google-chrome-unstable" "$CONFIG/chromium" \
+      "$CONFIG/BraveSoftware/Brave-Browser" "$CONFIG/microsoft-edge" "$CONFIG/vivaldi"
+  fi
+}
 
 if [ "${1:-}" = "--uninstall" ]; then
-  for dir in $MANIFEST_DIRS; do rm -f "$dir/$NAME.json"; done
+  firefox_dirs | while IFS= read -r dir; do rm -f "$dir/$NAME.json"; done
+  chrome_profiles | while IFS= read -r profile; do rm -f "$profile/NativeMessagingHosts/$NAME.json"; done
   rm -f "$LAUNCHER"
   echo "Removed the Guided PR Tabs local agent."
   exit 0
@@ -33,6 +60,10 @@ fi
 # Resolve version-manager shims to the real binary, so the launcher keeps
 # working outside this shell.
 NODE="$("$NODE" -p 'process.execPath')"
+CHROME_ID="${CHROME_EXTENSION_ID:-$("$NODE" -e '
+  const hex = require("crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0, 32);
+  console.log(hex.replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16))));
+' "$EXTENSION_DIR")}"
 
 mkdir -p "$DATA"
 cat > "$LAUNCHER" <<EOF
@@ -43,7 +74,10 @@ exec '$NODE' '$HERE/guided-pr-agent.js' "\$@"
 EOF
 chmod 755 "$LAUNCHER"
 
-for dir in $MANIFEST_DIRS; do
+echo "Installed the Guided PR Tabs local agent."
+echo "  launcher: $LAUNCHER"
+
+firefox_dirs | while IFS= read -r dir; do
   mkdir -p "$dir"
   cat > "$dir/$NAME.json" <<EOF
 {
@@ -54,13 +88,28 @@ for dir in $MANIFEST_DIRS; do
   "allowed_extensions": ["$EXTENSION_ID"]
 }
 EOF
+  echo "  Firefox: $dir/$NAME.json"
 done
 
-echo "Installed the Guided PR Tabs local agent."
-echo "  launcher: $LAUNCHER"
-for dir in $MANIFEST_DIRS; do echo "  manifest: $dir/$NAME.json"; done
+# Only browsers that have a profile folder, i.e. are in use.
+chrome_profiles | while IFS= read -r profile; do
+  [ -d "$profile" ] || continue
+  mkdir -p "$profile/NativeMessagingHosts"
+  cat > "$profile/NativeMessagingHosts/$NAME.json" <<EOF
+{
+  "name": "$NAME",
+  "description": "Guided PR Tabs: regenerate Guides with a local agent CLI and gh",
+  "path": "$LAUNCHER",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$CHROME_ID/"]
+}
+EOF
+  echo "  Chrome family: $profile/NativeMessagingHosts/$NAME.json (extension id $CHROME_ID)"
+done
+
 echo
 echo "Agent CLIs found:"
 "$LAUNCHER" --check
 echo
-echo "Reload the add-on in Firefox (about:debugging) if it was already running."
+echo "Reload the extension if it was already running: Firefox in about:debugging,"
+echo "Chrome-family browsers on their extensions page."

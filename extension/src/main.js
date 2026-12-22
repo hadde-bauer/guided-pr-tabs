@@ -25,6 +25,8 @@
     active: null,     // id of the open tab, or null
     version: null,    // the post it shows (Core.postSlug), or null for the latest
     view: null,       // mounted view element
+    navWasAbove: false, // the tab bar was scrolled away when the view opened
+    permalink: null,  // the address whose placeholder was scrolled to
     token: null,      // the open view's render (async views check it)
     leftFor: null,    // path of the native tab clicked while a view was open
   };
@@ -87,8 +89,10 @@
       if (!el) return null;
       el.setAttribute("data-gpr", tab.id);
       el.addEventListener("click", function (event) {
-        event.preventDefault();
         event.stopPropagation();
+        // Ctrl/Cmd/Shift+click: the browser opens #guide in a new tab or window.
+        if (opensElsewhere(event)) return;
+        event.preventDefault();
         // On an older version, the tab goes back to the latest.
         if (state.active !== tab.id || state.version) activate(tab.id, true, null);
       });
@@ -96,6 +100,67 @@
     el.href = location.pathname + location.search + Core.tabHash(tab.id);
     state.platform.setTabCount(el, count);
     return el;
+  }
+
+  function opensElsewhere(event) {
+    return event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+  }
+
+  /* The native tab of a path (the longest tab path it starts with). */
+  function navLinkTo(navEl, pathname) {
+    var path = pathname.replace(/\/$/, "");
+    var best = null;
+    var bestLength = -1;
+    Array.prototype.forEach.call(navEl.querySelectorAll("a[href]:not(.gpr-tab)"), function (a) {
+      var p = new URL(a.href, location.href).pathname.replace(/\/$/, "");
+      if ((path === p || path.indexOf(p + "/") === 0) && p.length > bestLength) { best = a; bestLength = p.length; }
+    });
+    return best;
+  }
+
+  /* A tab bar too narrow for our tabs: step by step their nouns ("Guide",
+     "Assets") as labels, no icons, no counters; back once there is room. */
+  function contentWidth(el) {
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().width;
+  }
+
+  function setTabLabels(navEl, short) {
+    Tabs.list().forEach(function (tab) {
+      var el = navEl.querySelector('[data-gpr="' + tab.id + '"]');
+      if (!el) return;
+      state.platform.setTabLabel(el, short ? tab.noun : tab.label);
+      if (short) { el.setAttribute("data-gpr-short", ""); el.title = tab.label; }
+      else { el.removeAttribute("data-gpr-short"); el.removeAttribute("title"); }
+    });
+  }
+
+  var FIT_STEPS = 3;
+  function applyFit(navEl, step) {
+    setTabLabels(navEl, step >= 1);
+    navEl.querySelectorAll(".gpr-tab").forEach(function (el) {
+      if (step) el.setAttribute("data-gpr-fit", String(step));
+      else el.removeAttribute("data-gpr-fit");
+    });
+  }
+
+  function fitTabs(navEl) {
+    var tabs = Array.prototype.slice.call(navEl.querySelectorAll(".gpr-tab"));
+    var room = navEl.clientWidth;
+    if (!state.platform.setTabLabel || !tabs.length || !room) return;
+    var steps = tabs.map(function (el) { return +(el.getAttribute("data-gpr-fit") || 0); });
+    var step = Math.max.apply(null, steps);
+    if (steps.some(function (s) { return s !== step; })) applyFit(navEl, step);
+    var saved = navEl.gprFitSaved || (navEl.gprFitSaved = []);
+    while (step < FIT_STEPS && navEl.scrollWidth > room + 1) {
+      var before = contentWidth(navEl);
+      applyFit(navEl, ++step);
+      saved[step] = Math.max(0, before - contentWidth(navEl));
+    }
+    while (step > 0 && navEl.scrollWidth <= room + 1 && contentWidth(navEl) + (saved[step] || 0) <= room) {
+      applyFit(navEl, --step);
+    }
   }
 
   /* The hash names one of our tabs: { tab, version } or null. */
@@ -158,7 +223,12 @@
       platform: state.platform,
       sel: sel,
       versions: Tabs.versionUi(document, tab, sel, function (version) {
-        if (ctx.isActive()) activate(tab.id, true, version);
+        if (!ctx.isActive()) return;
+        activate(tab.id, true, version);
+        // The menu went with the old view: focus to the new one's.
+        var active = document.activeElement;
+        var button = state.view && state.view.querySelector(".gpr-version-button");
+        if (button && (!active || active === document.body || !active.isConnected)) button.focus({ preventScroll: true });
       }),
       refs: data.refs,
       nav: nav(),
@@ -174,6 +244,8 @@
           state.view.replaceWith(view);
         }
         state.view = view;
+        if (state.navWasAbove) reveal(view, true);
+        state.navWasAbove = false;
       },
     };
     if (!ctx.sel.active) {
@@ -184,11 +256,74 @@
     return view;
   }
 
+  /* Scroll positions per history entry, for Back and Forward: GitLab
+     scrolls a panel, which the browser does not restore, and the view is
+     built anew. */
+  function saveScroll() {
+    var box = Ext.scrollParent(state.view || nav() || document.body);
+    if (!box) return;
+    var shown = state.view && state.view.gprEntry ? state.view.gprEntry() : null;
+    try { history.replaceState(Object.assign({}, history.state, shown, { gprScroll: box.scrollTop }), ""); } catch (e) {}
+  }
+
+  function restoreScroll() {
+    var top = history.state && history.state.gprScroll;
+    if (typeof top !== "number") return;
+    var href = location.href;
+    var tries = 0;
+    (function attempt() {
+      if (location.href !== href) return;
+      var box = Ext.scrollParent(state.view || nav() || document.body);
+      // The view may still be loading: wait until the page is that long.
+      if (box && (box.scrollHeight - box.clientHeight >= top - 1 || tries >= 20)) { Ext.scrollBoxTo(box, top); return; }
+      tries++;
+      setTimeout(attempt, 150);
+    })();
+  }
+
+  /* A new entry's state: the page's, without what belongs to this one. */
+  function withoutScroll(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    var copy = Object.assign({}, entry);
+    delete copy.gprScroll;
+    delete copy.gprAsset;
+    return copy;
+  }
+
+  /* #issuecomment-N / #note_N of a post behind its placeholder: the
+     placeholder, once per address. */
+  function revealPermalink() {
+    var hash = location.hash.slice(1);
+    if (!hash || ourHash(location.hash) || state.permalink === location.href) return;
+    var holder = document.getElementById("gpr-ph-" + hash);
+    var source = document.getElementById(hash);
+    if (!holder || !source || !source.classList.contains("gpr-source-hidden")) return;
+    state.permalink = location.href;
+    holder.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+
+  /* The view's top in sight: scrolled to the tab bar when that was out
+     of sight before the view opened (a short loading view can pull the
+     page up for a moment), or below the bar when it sticks over the view
+     (GitLab). */
+  function reveal(view, navWasAbove) {
+    var navEl = nav();
+    if (!navEl || !view || !view.isConnected) return;
+    var navBox = navEl.getBoundingClientRect();
+    if (navWasAbove || navBox.top < 0) { navEl.scrollIntoView({ block: "start", behavior: "instant" }); return; }
+    var hidden = navBox.bottom - view.getBoundingClientRect().top;
+    var box = Ext.scrollParent(view);
+    if (hidden > 0) Ext.scrollBoxTo(box, box.scrollTop - hidden);
+  }
+
   /* version: the post to show (Core.postSlug), or null for the latest. */
   function activate(id, pushHash, version) {
     var tab = Tabs.get(id);
     if (!state.ctx || !tab) return;
+    if (pushHash) saveScroll();
     if (state.active && state.active !== id) deactivate(false);
+    var navEl = nav();
+    state.navWasAbove = !!navEl && navEl.getBoundingClientRect().top < 0;
     state.active = id;
     state.version = version || null;
     // No place for it: also drop the view of the version that was open.
@@ -196,10 +331,9 @@
     markSelection();
     var hash = Core.tabHash(id, state.version);
     if (pushHash && location.hash !== hash) {
-      history.pushState(history.state, "", location.pathname + location.search + hash);
+      history.pushState(withoutScroll(history.state), "", location.pathname + location.search + hash);
     }
-    var navEl = nav();
-    if (navEl && navEl.getBoundingClientRect().top < 0) navEl.scrollIntoView({ block: "start" });
+    reveal(state.view, state.navWasAbove);
   }
 
   /* handTo: the native tab being opened, which gets the selection. */
@@ -249,13 +383,33 @@
 
   /* ---------- conversation placeholders ---------- */
 
-  function placeholderFor(post) {
-    if (document.getElementById("gpr-ph-" + post.id)) return;
+  /* What a post holds, for its placeholder: "a Guide (21 blocks; version
+     2 of 3)", or that it could not be read. */
+  function describePost(post, tab, posts) {
+    var part = post[tab.id];
+    if (!part.valid) return tab.broken + " (" + ((part.errors || [])[0] || "invalid") + ")";
+    var valid = Core.selectVersion(posts, tab.id).versions.filter(function (v) { return v.valid; });
+    var index = valid.map(function (v) { return v.post; }).indexOf(post);
+    var version = valid.length > 1 && index >= 0
+      ? "; " + (index === valid.length - 1 ? "latest of " + valid.length : "version " + (index + 1) + " of " + valid.length)
+      : "";
+    return tab.describe(part) + version + ")";
+  }
+
+  function placeholderFor(post, posts) {
     var kinds = Tabs.list().filter(function (tab) { return post[tab.id] && post[tab.id].present; });
     if (!kinds.length) return;
     // The comment on the page (issuecomment-N, note_N).
     var container = document.getElementById(post.id);
     if (!container || !container.parentElement) return;
+    var text = " posted " + kinds.map(function (tab) { return describePost(post, tab, posts); }).join(" and ");
+    var existing = document.getElementById("gpr-ph-" + post.id);
+    if (existing) {
+      var line = existing.querySelector(".gpr-placeholder-line");
+      if (line && line.textContent !== text) line.textContent = text;
+      return;
+    }
+    var readable = kinds.filter(function (tab) { return post[tab.id].valid; });
     var holder = document.createElement("div");
     holder.className = "gpr-placeholder";
     holder.id = "gpr-ph-" + post.id;
@@ -264,23 +418,26 @@
     var who = document.createElement("strong");
     who.textContent = post.author || "unknown";
     textBox.appendChild(who);
-    textBox.appendChild(document.createTextNode(" posted " + kinds.map(function (tab) {
-      return tab.describe(post[tab.id]);
-    }).join(" and ")));
+    var line = document.createElement("span");
+    line.className = "gpr-placeholder-line";
+    line.textContent = text;
+    textBox.appendChild(line);
     holder.appendChild(textBox);
-    kinds.forEach(function (tab) {
+    readable.forEach(function (tab) {
       // Opens this post's own version (#guide-123).
       var open = Ext.button(document, "gpr-button gpr-button-sm", "Open " + tab.label,
         function () { activate(tab.id, true, Core.postSlug(post)); });
       open.setAttribute("data-gpr-open", tab.id);
       holder.appendChild(open);
     });
+    container.parentElement.insertBefore(holder, container);
+    // Nothing readable: the comment itself stays in sight.
+    if (!readable.length) return;
     var sourceButton = Ext.button(document, "gpr-button gpr-button-sm gpr-button-invisible", "Show source", function () {
       var hidden = container.classList.toggle("gpr-source-hidden");
       sourceButton.textContent = hidden ? "Show source" : "Hide source";
     });
     holder.appendChild(sourceButton);
-    container.parentElement.insertBefore(holder, container);
     container.classList.add("gpr-source-hidden");
   }
 
@@ -363,22 +520,26 @@
     if (!navEl) return;
     // Every tab on every PR (0 without a post; the tab shows how to get one).
     Tabs.list().forEach(function (tab) { ensureTab(navEl, tab, tab.count(Core.selectVersion(posts, tab.id))); });
+    fitTabs(navEl);
 
     if (pr.page === "conversation") {
-      posts.forEach(function (post) { if (post.trusted) placeholderFor(post); });
+      posts.forEach(function (post) { if (post.trusted) placeholderFor(post, posts); });
     }
 
     var wanted = ourHash(location.hash);
     if (wanted && (state.active !== wanted.tab || state.version !== wanted.version)) {
       activate(wanted.tab, false, wanted.version);
+      restoreScroll();
     } else if (!wanted && state.active) {
       deactivate(false);
+      restoreScroll();
     } else if (state.active && (!state.view || !state.view.isConnected)) {
       // The page re-rendered its content area and dropped our view.
       reopen(state.active);
     } else if (state.active) {
       markSelection();
     }
+    if (!state.active) revealPermalink();
   }
 
   var scheduled = null;
@@ -390,19 +551,43 @@
   // A click on a native PR tab while our view is open: close the view. For
   // the tab whose page is already showing, that is all (no navigation).
   document.addEventListener("click", function (event) {
-    if (!state.active || !event.target || !event.target.closest) return;
+    if (!state.active || !event.target || !event.target.closest || opensElsewhere(event)) return;
     var link = event.target.closest("a[href]");
     var navEl = nav();
-    if (!link || !navEl || !navEl.contains(link) || link.classList.contains("gpr-tab")) return;
+    if (!link || !navEl || link.classList.contains("gpr-tab") || link.target === "_blank") return;
     var target = new URL(link.href, location.href);
     var same = target.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
+    if (state.view && state.view.contains(link)) {
+      // A link out of the view (View in Files changed): close the view
+      // before the page shows the target, or it scrolls to a line that is
+      // hidden behind the view. Elsewhere on this page: at once, for the
+      // browser's own scroll to the #anchor; on another page, once the
+      // page's router has seen the click on the still attached link.
+      if (target.origin !== location.origin || link.hasAttribute("download") || (same && (!target.hash || ourHash(target.hash)))) return;
+      saveScroll();
+      var leave = function () {
+        if (!state.active) return;
+        deactivate(false, same ? null : navLinkTo(navEl, target.pathname));
+        state.leftFor = same ? null : target.pathname;
+      };
+      if (same) leave();
+      else setTimeout(leave, 0);
+      return;
+    }
+    if (!navEl.contains(link)) return;
     // Leaving for another tab: hand the selection to that tab, not back to
     // the one we took it from (the page does not always clear it again).
     // Leaving for another page keeps #guide on this history entry, so Back
     // returns to the view; staying on this page drops it.
+    if (!same) saveScroll();
+    // The page's own tab code stays out when nothing navigates: GitLab's
+    // scrolls the panel to its tab bar.
+    if (same) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     deactivate(same, same ? null : link);
     state.leftFor = same ? null : target.pathname;
-    if (same) event.preventDefault();
   }, true);
 
   new MutationObserver(function (records) {
@@ -414,8 +599,20 @@
       return;
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("popstate", schedule);
+  // A popstate that only moves between our hashes on one page is not for
+  // the page's tab code: kept from its listeners when this one runs first,
+  // and the smooth scroll they started stopped when it runs after them.
+  window.addEventListener("popstate", function (event) {
+    var samePage = state.path === location.pathname;
+    if (state.platform && state.platform.ownsHashPopstate && samePage && (state.active || ourHash(location.hash))) {
+      event.stopImmediatePropagation();
+      var box = Ext.scrollParent(state.view || nav() || document.body);
+      if (box) Ext.scrollBoxTo(box, box.scrollTop);
+    }
+    schedule();
+  }, true);
   window.addEventListener("hashchange", schedule);
+  window.addEventListener("resize", schedule);
   document.addEventListener("turbo:load", schedule);
   run();
 })(typeof window !== "undefined" ? window : globalThis);

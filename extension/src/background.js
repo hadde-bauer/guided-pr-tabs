@@ -216,7 +216,7 @@
       } else if (reply.type === "done") {
         end(job, { status: "done", finishedAt: Date.now(), commentUrl: reply.commentUrl, warnings: reply.warnings || [], blocks: reply.blocks });
       } else if (reply.type === "error") {
-        end(job, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir });
+        end(job, { status: "error", finishedAt: Date.now(), message: reply.message, detail: reply.detail, workdir: reply.workdir, cancelled: !!reply.cancelled });
       }
       broadcast(key);
       if (job.state.status !== "running") job.native.disconnect();
@@ -238,7 +238,7 @@
      marked failed if the job failed. */
   function end(job, fields) {
     job.state = Object.assign({}, job.state, fields,
-      { steps: stepsWith(job.state.steps, null, fields.status === "error"), activity: null });
+      { steps: stepsWith(job.state.steps, null, fields.status === "error" && !fields.cancelled), activity: null });
   }
 
   /* The job's steps with step id now running: the one before it ends

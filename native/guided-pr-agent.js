@@ -594,6 +594,7 @@ async function handle(message) {
     send({
       type: "error",
       message: cancelled ? "Cancelled." : error.message,
+      cancelled,
       detail: error.detail || null,
       // Kept for debugging: the prompt, the annotated diff and the agent's answer.
       workdir: cancelled ? null : job.workdir,

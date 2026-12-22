@@ -339,6 +339,15 @@
     return tab;
   }
 
+  function setTabLabel(tab, label) {
+    var id = tab.getAttribute("data-gpr");
+    var mirror = id ? tab.ownerDocument.querySelector('.gpr-tab-mirror[data-gpr-mirror="' + id + '"]') : null;
+    [tab, mirror].forEach(function (a) {
+      var node = a && a.firstChild;
+      if (node && node.nodeType === 3 && node.textContent !== label + " ") node.textContent = label + " ";
+    });
+  }
+
   /* GitLab shows a copy of the tabs in a sticky header once the page
      scrolls (a Vue component that may re-render): ours get a mirror there
      that forwards clicks, kept in step on every count update. */
@@ -360,8 +369,9 @@
       // The tab of this moment: GitLab may have rebuilt the main list
       // since the mirror was made.
       mirror.addEventListener("click", function (event) {
-        event.preventDefault();
         event.stopPropagation();
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
         var nav = findTabNav(mirror.ownerDocument);
         var current = nav && nav.querySelector('[data-gpr="' + id + '"]');
         if (current) current.click();
@@ -579,7 +589,9 @@
       out[file.new_path || file.old_path] = entry;
     }
     function batch(offset) {
-      return getJsonSameOrigin(pr.base + "/diffs_batch.json?diff_view=inline&w=0&page=" + offset + "&per_page=" + HIGHLIGHT_BATCH).then(function (data) {
+      // view=inline: with the side-by-side preference (diff_view cookie)
+      // GitLab sends parallel lines without highlighted_diff_lines.
+      return getJsonSameOrigin(pr.base + "/diffs_batch.json?view=inline&diff_view=inline&w=0&page=" + offset + "&per_page=" + HIGHLIGHT_BATCH).then(function (data) {
         var files = (data && data.diff_files) || [];
         files.forEach(add);
         var total = (data && data.pagination && data.pagination.total_pages) || 0;
@@ -657,6 +669,9 @@
     id: "gitlab",
     name: "GitLab",
     cli: "glab",
+    // Its tab code takes every popstate for a tab switch and scrolls the
+    // panel to the tab bar, also when only our #guide changes.
+    ownsHashPopstate: true,
     terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
     anchors: ANCHORS,
     parsePrUrl: parsePrUrl,
@@ -681,6 +696,7 @@
     liveCommentIds: liveCommentIds,
     postIdOf: postIdOf,
     addTab: addTab,
+    setTabLabel: setTabLabel,
     setTabCount: setTabCount,
     select: select,
     unselect: unselect,

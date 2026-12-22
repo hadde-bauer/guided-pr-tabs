@@ -1,4 +1,5 @@
-/* The settings page (Add-ons Manager › Guided PR Tabs › Preferences): one
+/* The settings page (Firefox: Add-ons Manager › Guided PR Tabs › Preferences;
+   Chrome: the extension's Details › Extension options): one
    JSON document, its schema in the README.
    hosts: self-managed GitLab instances, stored as "hosts". Each is an
    optional host permission, asked for on Save; background.js runs the
@@ -65,7 +66,7 @@
         // Access taken away in the Add-ons Manager.
         var granted = found[1].origins || [];
         var missing = settings.hosts.filter(function (h) { return granted.indexOf(hostPattern(h.url)) === -1; });
-        if (missing.length) say("No access to " + missing.map(function (h) { return h.url; }).join(", ") + ": Save asks Firefox again.", true);
+        if (missing.length) say("No access to " + missing.map(function (h) { return h.url; }).join(", ") + ": Save asks the browser again.", true);
       }).catch(failed);
     }
 
@@ -75,7 +76,7 @@
       // Right in the click handler: Firefox only asks during user input.
       var asked = settings.patterns.length ? api.permissions.request({ origins: settings.patterns }) : Promise.resolve(true);
       asked.then(function (granted) {
-        if (!granted) throw new Error("Firefox was not allowed to give access to the hosts: nothing saved.");
+        if (!granted) throw new Error("The browser did not give access to the hosts: nothing saved.");
         return api.permissions.getAll();
       }).then(function (all) {
         var dropped = (all.origins || []).filter(function (o) { return ADDED.test(o) && settings.patterns.indexOf(o) === -1; });

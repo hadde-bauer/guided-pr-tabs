@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* End-to-end check in real Firefox against the local GitLab
+/* End-to-end check in real Firefox (or Chrome: GPR_BROWSER=chrome) against the local GitLab
    (tools/gitlab-local: up, seed), like tools/e2e.js for GitHub. The
    extension is loaded as a temporary add-on, and the local host is added
    in its settings (tools/dev-hosts.js). Merge requests are found by
@@ -18,8 +18,8 @@
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const puppeteer = require("puppeteer-core");
-const { LAUNCH, addHosts } = require("./dev-hosts.js");
+const browsers = require("./browser.js");
+const { LAUNCH, UUID, addHosts } = require("./dev-hosts.js");
 const { loadEnv, mrNotes, versionsFixture } = require("./gitlab-local/lib.js");
 
 const SOURCE = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
@@ -51,6 +51,9 @@ function snapshot() {
     inListItems: ours.filter((t) => t.parentElement.tagName === "LI").length,
     afterNatives: ours.every((t) => !lastNative || (lastNative.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
     duplicateTabs: document.querySelectorAll(".gpr-tab").length - ours.length,
+    // Firefox gets a sticky copy of the tab bar (our tabs mirrored in it);
+    // Chrome a tab bar that sticks itself.
+    stickyCopy: !!sticky,
     mirrors: sticky ? sticky.querySelectorAll(".gpr-tab-mirror").length : 0,
     selected: nav ? Array.from(nav.querySelectorAll("li.active > a")).map((a) => a.getAttribute("data-gpr") || label(a)) : [],
     view: view ? view.id : null,
@@ -145,7 +148,7 @@ function suite(mrs) {
     // --- overview: tabs, placeholders, switching ---
     { name: "overview: tabs after GitLab's, in list items, with counts", go: u(P),
       check: (s) => ok(s, "guide", "assets") && s.counts.join() === "2,2" && s.selected.join() === "Overview" && noView(s) && s.natives.length >= 4 },
-    { name: "overview: the sticky tab bar has the tabs too", check: (s) => s.mirrors === 2 },
+    { name: "overview: the sticky tab bar has the tabs too", check: (s) => !s.stickyCopy || s.mirrors === 2 },
     { name: "overview: Guide and Assets posts replaced by placeholders", check: (s) => s.placeholders >= 2 },
     { name: "Guide opens in place, Guide tab selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]']],
       check: (s) => s.view === "gpr-guide-panel" && s.inPlace && s.wide && s.selected.join() === "guide" && s.hash === "#guide" &&
@@ -165,7 +168,7 @@ function suite(mrs) {
     { name: "Forward returns to Assets", do: [["forward"]], check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "the Overview tab closes the view in place", do: [["native", "Overview"]],
       check: (s) => noView(s) && s.limited && s.hash === "" && s.selected.join() === "Overview" && ok(s, "guide", "assets") },
-    { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"]']],
+    { name: "the sticky copy of a tab opens its view", do: [["click", '.gpr-tab-mirror[data-gpr-mirror="assets"], .merge-request-sticky-header [data-gpr="assets"]']],
       check: (s) => s.view === "gpr-assets-panel" && s.selected.join() === "assets" },
     { name: "Guide, then native Commits: view closes, Commits selected", do: [["click", '.merge-request-tabs-container [data-gpr="guide"]'], ["wait", 1500], ["native", "Commits"]],
       check: (s) => /\/commits$/.test(s.path) && noView(s) && s.hash === "" && s.selected.join() === "Commits" && ok(s, "guide", "assets") },
@@ -210,7 +213,7 @@ function suite(mrs) {
       check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === of(v2) && s.versionNotice.includes(of(v2).toLowerCase()) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(V.iid, "", "#guide-" + V.comment),
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
-        new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
+        s.versionNotice === "Comment " + V.comment + " is not a Guide post, so the latest version is shown." },
     { name: "versions: each placeholder opens its own post", go: u(V.iid), wait: 4000,
       do: [["waitfor", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"], ["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-" + v2 && s.view === "gpr-guide-panel" && s.blocks === 2 && /older Guide post/.test(s.versionNotice) },
@@ -287,22 +290,20 @@ async function signIn(page) {
 
 async function runLayout(name, ext, mrs) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-gitlab-"));
-  const browser = await puppeteer.launch({
-    browser: "firefox",
-    executablePath: process.env.FIREFOX || "/usr/bin/firefox",
-    headless: !process.env.HEADFUL,
-    userDataDir: profile,
+  const browser = await browsers.launch({
+    profile,
     // Wide enough that the fixed-width layout's limit (1296px) shows;
     // GPR_WIDTH for a narrower screen when watching (HEADFUL).
-    defaultViewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
-    ...LAUNCH,
+    viewport: { width: +process.env.GPR_WIDTH || 2200, height: 1000 },
+    firefox: LAUNCH,
   });
+  let installed = null;
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
   let passed = 0;
   try {
-    await browser.installExtension(ext);
-    await addHosts(browser, [BASE]);
+    installed = await browsers.install(browser, ext, [BASE], UUID, profile);
+    await addHosts(browser, [BASE], installed.settings);
     const page = await browser.newPage();
     if (name === "signedin") await signIn(page);
     else await page.goto(BASE + "/explore", { waitUntil: "load", timeout: 60000 });
@@ -343,6 +344,7 @@ async function runLayout(name, ext, mrs) {
     }
   } finally {
     await browser.close();
+    if (installed) installed.cleanUp();
     fs.rmSync(profile, { recursive: true, force: true });
   }
   return { passed, failed };

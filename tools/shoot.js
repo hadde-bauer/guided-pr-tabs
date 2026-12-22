@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-/* Real-Firefox screenshots with the extension loaded as a temporary add-on.
+/* Screenshots in real Firefox (or Chrome: GPR_BROWSER=chrome) with the extension loaded.
    Usage: node tools/shoot.js <outdir> <url> [url...]
    Each URL may carry "|action" suffixes: |click:guide, |click:assets, |wait:ms, |full,
    |eval:<js>, |moveto:<steps>:<js giving {x, y}> (a real mouse move, in steps) */
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const puppeteer = require("puppeteer-core");
+const browsers = require("./browser.js");
 
 const EXT = process.env.GPR_EXT || path.resolve(__dirname, "..", "extension");
 
@@ -18,18 +18,18 @@ async function main() {
   const persistent = !!process.env.GPR_PROFILE;
   const profile = persistent ? path.resolve(process.env.GPR_PROFILE) : fs.mkdtempSync(path.join(os.tmpdir(), "gpr-ff-"));
   fs.mkdirSync(profile, { recursive: true });
-  const browser = await puppeteer.launch({
-    browser: "firefox",
-    executablePath: process.env.FIREFOX || "/usr/bin/firefox",
-    headless: process.env.HEADFUL ? false : true,
-    userDataDir: profile,
-    defaultViewport: { width: Number(process.env.W || 1440), height: Number(process.env.H || 1000) },
-    extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false },
-      // DARK=1: pages see prefers-color-scheme: dark (0 = dark, 1 = light).
-      process.env.DARK ? { "layout.css.prefers-color-scheme.content-override": 0 } : {}),
+  const browser = await browsers.launch({
+    profile,
+    viewport: { width: Number(process.env.W || 1440), height: Number(process.env.H || 1000) },
+    dark: !!process.env.DARK,
+    firefox: {
+      extraPrefsFirefox: Object.assign({ "xpinstall.signatures.required": false },
+        // DARK=1: pages see prefers-color-scheme: dark (0 = dark, 1 = light).
+        process.env.DARK ? { "layout.css.prefers-color-scheme.content-override": 0 } : {}),
+    },
   });
   try {
-    const id = await browser.installExtension(EXT);
+    const { id } = await browsers.install(browser, EXT, [], null, profile);
     console.log("installed", id);
     const page = await browser.newPage();
     page.on("console", (m) => { if (/gpr|GuidedPR|Guided/.test(m.text())) console.log("console:", m.text()); });

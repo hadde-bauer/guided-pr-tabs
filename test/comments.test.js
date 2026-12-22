@@ -159,6 +159,28 @@ test("a failed post keeps the draft and shows the error", async () => {
   assert.match(view.querySelector(".gpr-comment-error").textContent, /part of the diff/);
 });
 
+test("Escape or Cancel asks before a typed comment goes", () => {
+  const w = makeWindow();
+  const { model } = fakeModel(w, [], true);
+  const view = guideView(w, model);
+  const answers = [false, true];
+  const asked = [];
+  w.confirm = (text) => { asked.push(text); return answers.shift(); };
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  const area = view.querySelector(".gpr-thread-new textarea");
+  area.value = "Half a thought";
+  area.dispatchEvent(new w.Event("input"));
+  area.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(view.querySelector(".gpr-thread-new textarea").value, "Half a thought");
+  Array.from(view.querySelectorAll(".gpr-thread-new button")).find((b) => b.textContent === "Cancel").click();
+  assert.equal(view.querySelector(".gpr-thread-new"), null);
+  assert.deepEqual(asked, ["Discard this comment?", "Discard this comment?"]);
+  view.querySelector("tr.gpr-addition .gpr-add-comment").click();
+  view.querySelector(".gpr-thread-new textarea").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(view.querySelector(".gpr-thread-new"), null, "an empty form closes without asking");
+  assert.equal(asked.length, 2);
+});
+
 test("replying from a thread", async () => {
   const w = makeWindow();
   const { model, calls } = fakeModel(w, [
@@ -244,6 +266,10 @@ test("page and CLI signed in as different users: posting is off and says why", (
   assert.equal(view.querySelector(".gpr-reply"), null);
   assert.equal(view.querySelectorAll(".gpr-add-comment").length, 0);
   assert.match(view.querySelector(".gpr-thread-signin").textContent, /gh is signed in as @bot, this page as @octocat/);
+  const note = view.querySelector(".gpr-posting-note");
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /^Commenting from the Guide is off: gh is signed in as @bot, this page as @octocat\./);
+  assert.equal(postingView({ reason: "signed-out" }).querySelector(".gpr-posting-note").hidden, true);
 });
 
 test("the comments model: posting only as the page's user", async () => {
@@ -259,6 +285,8 @@ test("the comments model: posting only as the page's user", async () => {
   model.pageUser = null;
   assert.equal(model.posting().reason, "signed-out");
   model.helper = false;
+  assert.equal(model.posting().reason, "signed-out", "signed out, the helper's absence does not matter");
+  model.pageUser = "octocat";
   assert.equal(model.posting().reason, "helper");
 });
 

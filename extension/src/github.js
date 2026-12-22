@@ -296,8 +296,10 @@
     }
     var counter = tab.querySelector(COUNTER);
     if (!counter) {
+      // No native counter rendered yet: a plain one until there is.
       counter = doc.createElement("span");
       counter.className = "Counter";
+      counter.setAttribute("data-gpr-plain", "");
       tab.appendChild(counter);
     }
     counter.classList.add("gpr-counter");
@@ -305,8 +307,37 @@
     return tab;
   }
 
+  function setTabLabel(tab, label) {
+    var textEl = tab.querySelector('[data-component="text"]');
+    if (textEl) {
+      if (textEl.textContent !== label) textEl.textContent = label;
+      if (textEl.hasAttribute("data-content")) textEl.setAttribute("data-content", label);
+      return;
+    }
+    var node = Array.prototype.filter.call(tab.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); })[0];
+    if (node) node.textContent = node.textContent.replace(/\S(?:[\s\S]*\S)?/, label);
+  }
+
   /* The tab's counter; none (hidden) when count is null. */
+  /* A plain counter (made before GitHub rendered its own) takes the
+     markup of a native one once there is one: spacing, screen-reader text. */
+  function upgradeCounter(tab) {
+    var plain = tab.querySelector(".gpr-counter[data-gpr-plain]");
+    var nav = plain && findTabNav(tab.ownerDocument);
+    var sample = nav && nativeTabs(nav).filter(function (a) { return a.querySelector(COUNTER); })[0];
+    if (!sample) return;
+    var native = sample.querySelector(COUNTER);
+    var wrapper = native.closest('[data-component="counter"]');
+    var copy = (wrapper && sample.contains(wrapper) ? wrapper : native).cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
+    copy.removeAttribute("id");
+    var counter = copy.matches(COUNTER) ? copy : copy.querySelector(COUNTER);
+    counter.classList.add("gpr-counter");
+    plain.replaceWith(copy);
+  }
+
   function setTabCount(tab, count) {
+    upgradeCounter(tab);
     var value = count == null ? "" : String(count);
     var counter = tab.querySelector(".gpr-counter");
     if (counter) counter.hidden = count == null;
@@ -348,9 +379,22 @@
     return tab;
   }
 
+  /* The native tab of a path (the longest tab path it starts with). */
+  function tabForPath(nav, pathname) {
+    var path = String(pathname).replace(/\/$/, "");
+    var best = null;
+    var bestLength = -1;
+    nativeTabs(nav).forEach(function (a) {
+      var p = new URL(a.getAttribute("href"), root.location.href).pathname.replace(/\/$/, "");
+      if ((path === p || path.indexOf(p + "/") === 0) && p.length > bestLength) { best = a; bestLength = p.length; }
+    });
+    return best;
+  }
+
   /* Selection: our tab looks selected, the native one it took the
-     selection from does not; unselect gives it back (or to handTo, the
-     native tab being opened). */
+     selection from does not; unselect gives it to handTo (the native tab
+     being opened), else to the tab of the page now showing (GitHub may
+     have selected it already, on Back/Forward), else back. */
   var deselected = null; // { tab, cls }
   function select(nav, tab) {
     var cls = deselected ? deselected.cls : selectedClass(nav);
@@ -367,16 +411,22 @@
     });
   }
   function unselect(doc, handTo) {
-    if (deselected && handTo) deselected.tab = handTo;
-    if (deselected && deselected.tab.isConnected) {
-      deselected.tab.classList.add(deselected.cls);
-      deselected.tab.setAttribute("aria-current", "page");
-    }
     var cls = deselected ? deselected.cls : "selected";
     doc.querySelectorAll(".gpr-tab").forEach(function (tab) {
       tab.classList.remove(cls);
       tab.removeAttribute("aria-current");
     });
+    var nav = findTabNav(doc);
+    var back = handTo || (nav && tabForPath(nav, root.location.pathname)) || (deselected && deselected.tab);
+    if (deselected && back && back.isConnected) {
+      if (nav) nativeTabs(nav).forEach(function (other) {
+        if (other === back) return;
+        other.classList.remove(cls);
+        other.removeAttribute("aria-current");
+      });
+      back.classList.add(cls);
+      back.setAttribute("aria-current", "page");
+    }
     deselected = null;
   }
 
@@ -401,6 +451,7 @@
     postIdOf: postIdOf,
     addTab: addTab,
     setTabCount: setTabCount,
+    setTabLabel: setTabLabel,
     select: select,
     unselect: unselect,
     filesHref: filesHref,

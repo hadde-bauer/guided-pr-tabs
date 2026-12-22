@@ -23,7 +23,7 @@ test("j / k move between blocks, x marks reviewed and moves on, inputs are left 
   let at = 0;
   const scrolled = [];
   sections.forEach((s, i) => {
-    s.getBoundingClientRect = () => ({ top: 100 + (i - at) * 600 });
+    s.getBoundingClientRect = () => ({ top: (i - at) * 600 });
     s.scrollIntoView = () => { at = i; scrolled.push(i); };
   });
   const key = (k, target) => (target || w.document.body).dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
@@ -72,17 +72,21 @@ test("scrolling marks the block at the top in the outline", async () => {
   w.document.body.appendChild(view);
   const sections = Array.from(view.querySelectorAll("section.gpr-block:not(.gpr-leftover)"));
   let at = 0;
-  sections.forEach((s, i) => { s.getBoundingClientRect = () => ({ top: 100 + (i - at) * 600 }); });
+  sections.forEach((s, i) => { s.getBoundingClientRect = () => ({ top: 5 + (i - at) * 600 }); });
   const current = () => Array.from(view.querySelectorAll(".gpr-outline-item")).findIndex((i) => i.classList.contains("gpr-outline-current"));
-  const scrollTo = async (i) => {
+  const scrollTo = async (i, target) => {
     at = i;
-    w.dispatchEvent(new w.Event("scroll"));
+    (target || w.document).dispatchEvent(new w.Event("scroll"));
     await new Promise((r) => setTimeout(r, 20));
   };
   await scrollTo(2);
   assert.equal(current(), 2);
   await scrollTo(1);
   assert.equal(current(), 1, "every scroll, not only the first");
+  const panel = w.document.createElement("div");
+  w.document.body.appendChild(panel);
+  await scrollTo(0, panel);
+  assert.equal(current(), 0, "a scrolling panel (GitLab) too");
   view.remove();
   w.close();
 });

@@ -212,11 +212,55 @@
 
   /* URL of the extension's own viewer page for an asset, or null outside
      the extension (tests). */
-  function viewerUrl(src, kind) {
+  /* The extension's viewer page for an asset (viewer/frame.js); options:
+     { dark, loop }. */
+  function viewerUrl(src, kind, options) {
     var extension = api();
     if (!extension || !extension.runtime.getURL) return null;
-    return extension.runtime.getURL("viewer/frame.html") + "#" +
-      new URLSearchParams({ src: new URL(src, root.location.href).href, kind: kind }).toString();
+    var params = { src: new URL(src, root.location.href).href, kind: kind };
+    if (options && options.dark) params.theme = "dark";
+    if (options && options.loop) params.loop = "1";
+    return extension.runtime.getURL("viewer/frame.html") + "#" + new URLSearchParams(params).toString();
+  }
+
+  /* Whether the page has a dark background (either platform's dark theme). */
+  /* The element that scrolls `el`: the nearest ancestor that scrolls
+     vertically and has more to show (GitLab scrolls a panel, not the
+     window), else the document's. */
+  function scrollParent(el) {
+    var doc = el && el.ownerDocument;
+    if (!doc) return null;
+    var win = doc.defaultView;
+    for (var node = el.parentElement; node && node !== doc.body && node !== doc.documentElement; node = node.parentElement) {
+      var overflow = win.getComputedStyle(node).overflowY;
+      if ((overflow === "auto" || overflow === "scroll" || overflow === "overlay") && node.scrollHeight > node.clientHeight) return node;
+    }
+    return doc.scrollingElement || doc.documentElement;
+  }
+
+  /* At once, also where the page asks for smooth scrolling (GitHub): a
+     smooth scroll is cut short when the view below it changes. */
+  function scrollBoxTo(box, top) {
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: top, behavior: "instant" });
+    else box.scrollTop = top;
+  }
+
+  /* Where a scroll container's visible area starts on screen. */
+  function scrollTopEdge(box) {
+    var doc = box.ownerDocument;
+    if (box === doc.scrollingElement || box === doc.documentElement || box === doc.body) return 0;
+    return Math.max(0, box.getBoundingClientRect().top);
+  }
+
+  function pageIsDark(doc) {
+    var node = doc.body;
+    while (node && node.nodeType === 1) {
+      var m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(doc.defaultView.getComputedStyle(node).backgroundColor || "");
+      if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 128;
+      node = node.parentElement;
+    }
+    var html = doc.documentElement;
+    return html.getAttribute("data-color-mode") === "dark" || html.classList.contains("gl-dark");
   }
 
   /* From the content script itself, with the page's own session (also in
@@ -289,6 +333,43 @@
     try { return extension.runtime.connect({ name: "gpr-agent" }); } catch (e) { return null; }
   }
 
+  /* A port to the background script that outlives it: Chrome stops an
+     idle extension service worker after about 30 s and drops its ports.
+     post() and connect() reconnect, and a new connection first posts
+     hello()'s messages (what the background must know again, e.g. attach). */
+  function helperChannel(onMessage, hello) {
+    var port = null;
+    var closed = false;
+    function live() {
+      if (closed) return null;
+      if (port) return port;
+      var p = connectHelper();
+      if (!p) return null;
+      port = p;
+      p.onMessage.addListener(onMessage);
+      if (p.onDisconnect) p.onDisconnect.addListener(function () { if (port === p) port = null; });
+      (hello ? hello() : []).forEach(function (m) { try { p.postMessage(m); } catch (e) {} });
+      return p;
+    }
+    function post(message) {
+      for (var i = 0; i < 2; i++) {
+        var p = live();
+        if (!p) return false;
+        try { p.postMessage(message); return true; } catch (e) { if (port === p) port = null; }
+      }
+      return false;
+    }
+    return {
+      post: post,
+      connect: function () { return !!live(); },
+      close: function () {
+        closed = true;
+        if (port) try { port.disconnect(); } catch (e) {}
+        port = null;
+      },
+    };
+  }
+
   var nextId = 1;
   /* One request to the local helper; rejects with .unavailable when there
      is none. */
@@ -338,7 +419,12 @@
     postParser: postParser,
     makePost: makePost,
     viewerUrl: viewerUrl,
+    pageIsDark: pageIsDark,
+    scrollParent: scrollParent,
+    scrollTopEdge: scrollTopEdge,
+    scrollBoxTo: scrollBoxTo,
     connectHelper: connectHelper,
+    helperChannel: helperChannel,
     askHelper: askHelper,
     helperTarget: helperTarget,
   };

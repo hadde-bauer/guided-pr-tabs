@@ -285,3 +285,54 @@ test("ignored changes in no block get their own section and don't count", () => 
   assert.deepEqual(changed, ["+import { fee } from \"./fee\";", "+", "-  return a;", "+    return a;"]);
   assert.match(view.querySelector(".gpr-outline").textContent, /4 ignored lines/);
 });
+
+function selectedTabs(w) {
+  return Array.from(w.document.querySelectorAll("nav a[aria-current=page]"), (a) => a.textContent.trim().split(/\s+/)[0]);
+}
+
+test("closing the view gives the selection to the tab of the page now showing", () => {
+  const w = makeWindow(CONVERSATION_REACT, "https://github.com/o/r/pull/7");
+  const gh = w.GuidedPRGitHub;
+  const nav = gh.findTabNav(w.document);
+  const ours = gh.addTab(nav, "guide", "Review Guide", "book");
+  gh.select(nav, ours);
+  assert.deepEqual(selectedTabs(w), ["Review"]);
+  w.history.pushState(null, "", "/o/r/pull/7/changes");
+  const files = nav.querySelector('a[href$="/changes"]');
+  files.classList.add("selected__abc");
+  files.setAttribute("aria-current", "page");
+  gh.unselect(w.document);
+  assert.deepEqual(selectedTabs(w), ["Files"]);
+  assert.ok(!nav.querySelector('a[href="/o/r/pull/7"]').classList.contains("selected__abc"));
+});
+
+test("closing the view before the page has moved on still picks the page's tab", () => {
+  const w = makeWindow(CONVERSATION_REACT, "https://github.com/o/r/pull/7");
+  const gh = w.GuidedPRGitHub;
+  const nav = gh.findTabNav(w.document);
+  gh.select(nav, gh.addTab(nav, "guide", "Review Guide", "book"));
+  w.history.pushState(null, "", "/o/r/pull/7/changes/abc123");
+  gh.unselect(w.document);
+  assert.deepEqual(selectedTabs(w), ["Files"]);
+});
+
+test("a tab made before GitHub rendered its counters gets their markup once they exist", () => {
+  const html = `<!doctype html><html><body><nav aria-label="Pull request navigation"><ul>
+    <li><a data-telemetry-action="pull_requests.navigation.conversation" aria-current="page" href="/o/r/pull/7"><span data-component="text" data-content="Overview">Overview</span></a></li>
+    <li><a data-telemetry-action="pull_requests.navigation.files" href="/o/r/pull/7/changes"><span data-component="text" data-content="Files changed">Files changed</span></a></li>
+  </ul></nav></body></html>`;
+  const w = makeWindow(html, "https://github.com/o/r/pull/7");
+  const gh = w.GuidedPRGitHub;
+  const nav = gh.findTabNav(w.document);
+  const tab = gh.addTab(nav, "guide", "Review Guide", "book");
+  gh.setTabCount(tab, 4);
+  assert.equal(tab.querySelector(".gpr-counter").className, "Counter gpr-counter");
+  nav.querySelector('a[href$="/changes"]').insertAdjacentHTML("beforeend",
+    '<span data-component="counter"><span aria-hidden="true" data-component="CounterLabel" class="prc-CounterLabel-x">3</span><span class="prc-VisuallyHidden-y">&nbsp;(3)</span></span>');
+  gh.setTabCount(tab, 4);
+  const wrapper = tab.querySelector('[data-component="counter"]');
+  assert.ok(wrapper);
+  assert.equal(wrapper.querySelector(".gpr-counter").textContent, "4");
+  assert.equal(wrapper.querySelector('[class*="VisuallyHidden"]').textContent, " (4)");
+  assert.equal(tab.querySelectorAll(".gpr-counter").length, 1);
+});
