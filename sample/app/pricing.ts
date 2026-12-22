@@ -21,7 +21,7 @@ export function formatUsd(cents: number): string {
 }
 
 export function totalLabel(quote: Quote): string {
-  return `Total ${formatUsd(subtotalCents(quote))}`;
+  return `Grand total ${formatUsd(subtotalCents(quote))}`;
 }
 
 export function cancellationLabel(cancel: Cancellation): string {
