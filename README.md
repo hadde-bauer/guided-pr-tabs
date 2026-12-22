@@ -3,7 +3,7 @@
 # guided-pr-tabs
 
 Browser extension that adds **Review Guide** and **Review Assets** tabs to pull requests,
-starting with GitHub and Firefox (Chrome and GitLab come later).
+on GitHub and GitLab, in Firefox and Chrome.
 
 ## Features
 
@@ -28,40 +28,41 @@ feature by feature.
 
 ### Review Guide tab
 
-| Feature | GitHub | GitLab |
-| --- | --- | --- |
-| Chapters and blocks with short descriptions (inline code, bold, links) | ✅ | ✅ |
-| Diff excerpts per block, line-exact from the link anchors | ✅ | ✅ |
-| Unified and Split layout | ✅ | ✅ |
-| 3 context lines around changes; expand unchanged lines | ✅ | ✅ |
-| Coverage count; Remaining changes section for lines in no block | ✅ | ⚠️ |
-| Ignored changes section (blank lines, whitespace-only changes, imports) | ✅ | ⚠️ |
-| Warning when the Guide is for an older commit | ✅ | ⚠️ |
-| Keyboard: `j`/`k` between blocks, `x` marks reviewed | ✅ | ✅ |
-| Review threads under their lines | ✅ | ✅ |
-| Comment on a line and reply to threads (through the local helper), only as the user the page is signed in as | ✅ | ✅ |
-| Diff lines and threads in the platform's own look (syntax highlighting, word diff, avatars, role badges) | — | ✅ |
+| Feature                                                                                                      | GitHub | GitLab |
+| ------------------------------------------------------------------------------------------------------------ | ------ | ------ |
+| Chapters and blocks with short descriptions (inline code, bold, links)                                       | ✅     | ✅     |
+| Diff excerpts per block, line-exact from the link anchors                                                    | ✅     | ✅     |
+| Unified and Split layout                                                                                     | ✅     | ✅     |
+| 3 context lines around changes; expand unchanged lines                                                       | ✅     | ✅     |
+| Coverage count; Remaining changes section for lines in no block                                              | ✅     | ✅     |
+| Ignored changes section (blank lines, whitespace-only changes, imports)                                      | ✅     | ✅     |
+| Warning when the Guide is for an older commit                                                                | ✅     | ✅     |
+| Keyboard: `j`/`k` between blocks, `x` marks reviewed                                                         | ✅     | ✅     |
+| Review threads under their lines                                                                             | ✅     | ✅     |
+| Comment on a line and reply to threads (through the local helper), only as the user the page is signed in as | ✅     | ✅     |
+| Diff lines and threads in the platform's own look (syntax highlighting, word diff, avatars, role badges)     | —      | ✅     |
 
 ### Review Assets tab
 
-| Feature | GitHub | GitLab |
-| --- | --- | --- |
-| Gallery by group with captions | ✅ | ✅ |
-| Viewers: images, video, sandboxed HTML, Markdown, PDF/text, download card | ✅ | ⚠️ |
-| External media only after a click | ✅ | ⚠️ |
+| Feature                                                                   | GitHub | GitLab |
+| ------------------------------------------------------------------------- | ------ | ------ |
+| Gallery by group with captions                                            | ✅     | ✅     |
+| Viewers: images, video, sandboxed HTML, Markdown, PDF/text, download card | ✅     | ✅     |
+| External media only after a click                                         | ✅     | ✅     |
 
 ### Generate Guide locally
 
-| Feature | GitHub | GitLab |
-| --- | --- | --- |
-| Native helper, installed once with `native/install.sh` (Firefox) | ✅ | ✅ |
-| Generate / Regenerate Guide dialog: CLI › model › effort, saved per repository | ✅ | ✅ |
-| Live steps, the agent's current action, errors | ✅ | ✅ |
-| Clone the PR, number the diff, check the ranges, one retry for leftover lines | ✅ | ✅ |
-| Post the Guide as your comment (`gh` / `glab`), the tab reloads in place | ✅ | ✅ |
-| Claude CLI (sandboxed, read-only) | ✅ | ✅ |
-| Antigravity CLI (agy) and Muse CLI: isolation checked, full run not verified | ⚠️ | ⚠️ |
-| Codex, Grok, OpenCode: listed as untested, not offered | ⬜ | ⬜ |
+| Feature                                                                                  | GitHub | GitLab |
+| ---------------------------------------------------------------------------------------- | ------ | ------ |
+| Native helper, installed once with `native/install.sh` (Firefox, Chrome-family browsers) | ✅     | ✅     |
+| Generate / Regenerate Guide dialog: CLI › model › effort, saved per repository           | ✅     | ✅     |
+| Live steps, the agent's current action, errors                                           | ✅     | ✅     |
+| Clone the PR, number the diff, check the ranges, one retry for leftover lines            | ✅     | ✅     |
+| Post the Guide as your comment (`gh` / `glab`), the tab reloads in place                 | ✅     | ✅     |
+| Claude CLI (sandboxed, read-only)                                                        | ✅     | ✅     |
+| Antigravity CLI (agy)                                                                    | ✅     | ✅     |
+| Muse CLI: isolation checked, full run not verified                                       | ⚠️     | ⚠️     |
+| Codex, Grok, OpenCode: listed as untested, not offered                                   | ⬜     | ⬜     |
 
 ### Agent skills
 
@@ -75,7 +76,7 @@ feature by feature.
 
 | Feature                                                                                                                      | GitHub | GitLab |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
-| A page in its own tab: the toolbar button's popup (lamps at a glance, **Open settings**), or the Add-ons Manager             | ✅     | ✅     |
+| A page in its own tab: the toolbar button's popup (lamps at a glance, **Open settings**), or the browser's extensions page   | ✅     | ✅     |
 | Lamps with a Test button and the fixing command: local helper, git, `gh`/`glab` and their user, browser sessions, agent CLIs | ✅     | ✅     |
 | Self-managed hosts: add, Test connection (reachable, access, tabs, `glab` login, browser session), grant, remove             | ⬜     | ✅     |
 | Agents: default model, efforts, model ids, add and remove models, restore the built-in config                                | ✅     | ✅     |
@@ -84,13 +85,13 @@ feature by feature.
 
 ### Browsers and testing
 
-| Feature | GitHub | GitLab |
-| --- | --- | --- |
-| Firefox | ✅ | ✅ |
-| Chromium (load unpacked; the helper is registered for Firefox only) | ⚠️ | ⬜ |
-| Unit tests on captured pages (`npm test`) | ✅ | ✅ |
-| End-to-end suite in a real Firefox (`npm run e2e`; GitLab: `npm run e2e:gitlab` on the local GitLab) | ✅ | ✅ |
-| Dev Firefox an agent can drive (`npm run dev`) | ✅ | ✅ |
+| Feature                                                                                                                                         | GitHub | GitLab |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| Firefox                                                                                                                                         | ✅     | ✅     |
+| Chrome (load unpacked; tested in Google Chrome)                                                                                                 | ✅     | ✅     |
+| Unit tests on captured pages (`npm test`)                                                                                                       | ✅     | ✅     |
+| End-to-end suite in a real Firefox or Chrome (`npm run e2e`; GitLab: `npm run e2e:gitlab` on the local GitLab; `GPR_BROWSER=chrome` for Chrome) | ✅     | ✅     |
+| Dev Firefox an agent can drive (`npm run dev`)                                                                                                  | ✅     | ✅     |
 
 ## How it works
 
@@ -178,7 +179,8 @@ Firefox: open `about:debugging`, choose “This Firefox”, click
 “Load Temporary Add-on…”, and select `extension/manifest.json`.
 Then open a pull request — PR #1 of this repository is the live demo.
 
-Chromium works too for development: “Load unpacked” with the
+Chrome (or another Chromium-based browser): open `chrome://extensions`,
+turn on Developer mode, click “Load unpacked”, and select the
 `extension/` folder.
 
 GitLab: gitlab.com works as is. For a self-managed GitLab, plant it in
@@ -187,16 +189,18 @@ the host garden of the add-on's [settings](#settings).
 ## Settings
 
 The settings page opens in a tab of its own: the toolbar button's popup
-shows the lamps at a glance and **Open settings** (or `about:addons` ›
-Guided PR Tabs › Preferences). Its **Vibe check** has a lamp for each
-thing the add-on needs (the local helper, git, `gh` and `glab` with the
-user each is signed in as, the browser's sessions on github.com and
-gitlab.com, the agent CLIs with their versions), each with a **Test**
-button and the command that fixes it. The **Host garden** adds and
-removes self-managed GitLab instances, each with a **Test connection**
-(reachable, browser access, tabs switched on, `glab` login, browser
-session). **Agent pals** edit the CLIs, models and efforts of Generate
-Guide and save at once. With reduced motion, nothing on the page moves.
+shows the lamps at a glance and **Open settings** (or, in Firefox,
+`about:addons` › Guided PR Tabs › Preferences; in Chrome,
+`chrome://extensions` › Details › Extension options). Its **Vibe check**
+has a lamp for each thing the add-on needs (the local helper, git, `gh`
+and `glab` with the user each is signed in as, the browser's sessions on
+github.com and gitlab.com, the agent CLIs with their versions), each
+with a **Test** button and the command that fixes it. The **Host
+garden** adds and removes self-managed GitLab instances, each with a
+**Test connection** (reachable, browser access, tabs switched on, `glab`
+login, browser session). **Agent pals** edit the CLIs, models and
+efforts of Generate Guide and save at once. With reduced motion, nothing
+on the page moves.
 
 Underneath, the settings are one JSON document, which the **Spellbook**
 shows and takes as a whole:
@@ -321,7 +325,7 @@ in place. Browsers only let an extension start local programs through a
 registered native-messaging helper, so install it once:
 
 ```sh
-native/install.sh            # registers native/guided-pr-agent.js for Firefox
+native/install.sh            # registers native/guided-pr-agent.js for Firefox and Chrome-family browsers
 native/install.sh --uninstall
 ```
 
@@ -361,11 +365,14 @@ checkout (every dot-entry except git's, `AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`, `opencode.json`, …) and symbolic links that lead out of it,
 and the agent gets no GitHub or GitLab token.
 
+The helper fetches only the PR's head commit, with `git` over the protocol
+`gh` / `glab` is set to (`glab config get git_protocol --host <host>`): SSH
+with your own keys and agent, or HTTPS with the CLI's login (plain HTTP
+only for loopback hosts such as the local test instance).
+
 On GitLab the helper names a project with its host
 (`gitlab.example.com/group/sub/project`) and runs `glab` with
-`GITLAB_HOST` set to it. It clones over HTTPS (plain HTTP only for
-loopback hosts such as the local test instance) with `glab auth
-git-credential`, fetches `refs/merge-requests/<n>/head`, reads the MR,
+`GITLAB_HOST` set to it. It reads the MR,
 and its raw diff through `glab api`, and posts the Guide as a note. A line comment becomes a
 discussion with a position at the MR's current diff refs (both line
 numbers for an unchanged line, from the MR's diff); a reply goes into the
@@ -409,7 +416,9 @@ review threads) in each layout: `loggedout` (a fresh profile), `react`
 (`GPR_PROFILE=dir HEADFUL=1 node tools/shoot.js login` creates one: sign in in the window that opens); `GPR_LAYOUTS=overview,react`
 picks layouts, `GPR_ONLY=regex` picks scenarios, and `GPR_E2E_WRITE=1`
 also posts a review comment and a reply on PR #12 from the Guide and
-deletes them afterwards.
+deletes them afterwards. `GPR_BROWSER=chrome` runs either suite in a
+headless Google Chrome instead (`CHROME` names another binary); the
+signed-in GitHub layouts need a Firefox profile.
 
 ### Structure
 

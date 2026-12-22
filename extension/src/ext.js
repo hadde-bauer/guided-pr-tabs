@@ -224,6 +224,34 @@
   }
 
   /* Whether the page has a dark background (either platform's dark theme). */
+  /* The element that scrolls `el`: the nearest ancestor that scrolls
+     vertically and has more to show (GitLab scrolls a panel, not the
+     window), else the document's. */
+  function scrollParent(el) {
+    var doc = el && el.ownerDocument;
+    if (!doc) return null;
+    var win = doc.defaultView;
+    for (var node = el.parentElement; node && node !== doc.body && node !== doc.documentElement; node = node.parentElement) {
+      var overflow = win.getComputedStyle(node).overflowY;
+      if ((overflow === "auto" || overflow === "scroll" || overflow === "overlay") && node.scrollHeight > node.clientHeight) return node;
+    }
+    return doc.scrollingElement || doc.documentElement;
+  }
+
+  /* At once, also where the page asks for smooth scrolling (GitHub): a
+     smooth scroll is cut short when the view below it changes. */
+  function scrollBoxTo(box, top) {
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: top, behavior: "instant" });
+    else box.scrollTop = top;
+  }
+
+  /* Where a scroll container's visible area starts on screen. */
+  function scrollTopEdge(box) {
+    var doc = box.ownerDocument;
+    if (box === doc.scrollingElement || box === doc.documentElement || box === doc.body) return 0;
+    return Math.max(0, box.getBoundingClientRect().top);
+  }
+
   function pageIsDark(doc) {
     var node = doc.body;
     while (node && node.nodeType === 1) {
@@ -403,6 +431,9 @@
     makePost: makePost,
     viewerUrl: viewerUrl,
     pageIsDark: pageIsDark,
+    scrollParent: scrollParent,
+    scrollTopEdge: scrollTopEdge,
+    scrollBoxTo: scrollBoxTo,
     connectHelper: connectHelper,
     helperChannel: helperChannel,
     askHelper: askHelper,

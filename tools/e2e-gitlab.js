@@ -213,7 +213,7 @@ function suite(mrs) {
       check: (s) => s.hash === "#guide-" + v2 && s.blocks === 2 && s.version === of(v2) && s.versionNotice.includes(of(v2).toLowerCase()) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(V.iid, "", "#guide-" + V.comment),
       check: (s) => s.view === "gpr-guide-panel" && s.blocks === 3 &&
-        new RegExp("There is no Guide post from a trusted author in comment " + V.comment + " on this merge request").test(s.versionNotice) },
+        s.versionNotice === "Comment " + V.comment + " is not a Guide post, so the latest version is shown." },
     { name: "versions: each placeholder opens its own post", go: u(V.iid), wait: 4000,
       do: [["waitfor", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"], ["click", "#gpr-ph-note_" + v2 + " [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-" + v2 && s.view === "gpr-guide-panel" && s.blocks === 2 && /older Guide post/.test(s.versionNotice) },

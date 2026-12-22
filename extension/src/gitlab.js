@@ -339,6 +339,15 @@
     return tab;
   }
 
+  function setTabLabel(tab, label) {
+    var id = tab.getAttribute("data-gpr");
+    var mirror = id ? tab.ownerDocument.querySelector('.gpr-tab-mirror[data-gpr-mirror="' + id + '"]') : null;
+    [tab, mirror].forEach(function (a) {
+      var node = a && a.firstChild;
+      if (node && node.nodeType === 3 && node.textContent !== label + " ") node.textContent = label + " ";
+    });
+  }
+
   /* GitLab shows a copy of the tabs in a sticky header once the page
      scrolls (a Vue component that may re-render): ours get a mirror there
      that forwards clicks, kept in step on every count update. */
@@ -660,6 +669,9 @@
     id: "gitlab",
     name: "GitLab",
     cli: "glab",
+    // Its tab code takes every popstate for a tab switch and scrolls the
+    // panel to the tab bar, also when only our #guide changes.
+    ownsHashPopstate: true,
     terms: { pr: "merge request", files: "Changes", site: "GitLab", ref: "!" },
     anchors: ANCHORS,
     parsePrUrl: parsePrUrl,
@@ -684,6 +696,7 @@
     liveCommentIds: liveCommentIds,
     postIdOf: postIdOf,
     addTab: addTab,
+    setTabLabel: setTabLabel,
     setTabCount: setTabCount,
     select: select,
     unselect: unselect,

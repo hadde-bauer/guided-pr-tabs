@@ -51,6 +51,18 @@ test("GitLab is registered and projects carry their host and nested groups", () 
   assert.throws(() => prTarget({ platform: "gitlab", host: "a b", repo: "root/guided-pr-tabs", number: "3" }), /Invalid repository/);
 });
 
+test("clone over the protocol the CLI is set to", async () => {
+  const asked = [];
+  const run = async (bin, args) => { asked.push(args.join(" ")); return "ssh\n"; };
+  assert.equal(await gitlab.gitProtocol(run, "glab", "gitlab.com/group/sub/app"), "ssh");
+  assert.equal(await PLATFORMS.github.gitProtocol(run, "gh", "o/r"), "ssh");
+  assert.deepEqual(asked, ["config get git_protocol --host gitlab.com", "config get git_protocol --host github.com"]);
+  assert.equal(gitlab.cloneUrl("gitlab.com/group/sub/app", "ssh"), "git@gitlab.com:group/sub/app.git");
+  assert.equal(gitlab.cloneUrl("gitlab.example.com:8443/g/app", "ssh"), "git@gitlab.example.com:g/app.git");
+  assert.equal(PLATFORMS.github.cloneUrl("o/r", "ssh"), "git@github.com:o/r.git");
+  assert.equal(PLATFORMS.github.cloneUrl("o/r", "https"), "https://github.com/o/r.git");
+});
+
 test("clone, head ref and links: https, http only on loopback", () => {
   assert.equal(gitlab.cloneUrl(PROJECT), "http://127.0.0.1:8929/root/guided-pr-tabs.git");
   assert.equal(gitlab.cloneUrl("gitlab.com/group/sub/app"), "https://gitlab.com/group/sub/app.git");

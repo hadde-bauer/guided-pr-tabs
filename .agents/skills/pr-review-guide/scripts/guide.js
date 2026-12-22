@@ -373,6 +373,7 @@ function extractGuide(output, headSha, files, toolId, model, filesUrl) {
     const max = info.removed ? info.maxOld : info.maxNew;
     if (s < 1 || e < s) { warnings.push(file + " has an invalid range " + s + "\u2013" + e); return all; }
     if (s > max) { warnings.push(file + " range " + s + "\u2013" + e + " starts after the last changed line"); return all; }
+    if (e > max) { warnings.push(file + " range " + s + "\u2013" + e + " runs past the diff, which ends at line " + max); return all; }
     if (block) refs.push({ block, path: file, start: s, end: e });
     return bullet + "[" + file + " \u00B7 " + (s === e ? "line " + s : "lines " + s + "\u2013" + e) + "](" +
       diffLink(base, file, info, s, e) + ")" + after;

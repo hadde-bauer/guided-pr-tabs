@@ -7,6 +7,19 @@
   var Ext = root.GuidedPRExt;
   var el = Ext.el;
 
+  /* GitHub's Turbo replaces the history entry's state on load, so after a
+     reload the file that was showing comes from sessionStorage. */
+  var SHOWN_KEY = "gpr:asset-shown";
+  var shownBeforeReload = (function () {
+    try {
+      var shown = JSON.parse(root.sessionStorage.getItem(SHOWN_KEY));
+      var reload = root.performance.getEntriesByType("navigation")[0].type === "reload";
+      return reload && shown.page === location.pathname + location.hash ? shown.src : null;
+    } catch (e) {
+      return null;
+    }
+  })();
+
   function isExternal(src, platform) {
     try {
       var url = new URL(src, location.href);
@@ -242,13 +255,33 @@
     view.appendChild(layout);
     var confirmedExternal = {};
     var buttons = [];
+    /* The picked file, kept in this history entry (Back, Forward, reload). */
+    function remember(index) {
+      var history = doc.defaultView && doc.defaultView.history;
+      if (!history) return;
+      try { history.replaceState(Object.assign({}, history.state, { gprAsset: assets[index].src }), ""); } catch (e) {}
+    }
+    function remembered() {
+      var history = doc.defaultView && doc.defaultView.history;
+      var inEntry = history && history.state && history.state.gprAsset;
+      var src = inEntry || shownBeforeReload;
+      shownBeforeReload = null;
+      var index = src ? assets.map(function (a) { return a.src; }).indexOf(src) : -1;
+      if (index < 0) return 0;
+      if (!inEntry) remember(index);
+      return index;
+    }
     function show(index) {
+      view.gprEntry = function () { return { gprAsset: assets[index].src }; };
       buttons.forEach(function (b, i) {
         b.classList.toggle("gpr-selected", i === index);
         if (i === index) b.setAttribute("aria-current", "true");
         else b.removeAttribute("aria-current");
       });
       stage.replaceChildren(viewerFor(doc, assets[index], confirmedExternal, platform));
+      try {
+        root.sessionStorage.setItem(SHOWN_KEY, JSON.stringify({ page: location.pathname + location.hash, src: assets[index].src }));
+      } catch (e) {}
     }
     var lastGroup = null;
     assets.forEach(function (asset, index) {
@@ -268,11 +301,20 @@
         button.appendChild(el(doc, "span", "gpr-thumb gpr-thumb-kind", KIND_SHORT[asset.kind] || "FILE"));
       }
       button.appendChild(el(doc, "span", "gpr-outline-label", asset.title));
-      button.addEventListener("click", function () { show(index); });
+      button.addEventListener("click", function () {
+        show(index);
+        remember(index);
+        // One column (narrow): the file shows below the list, maybe out of sight.
+        var stageTop = stage.getBoundingClientRect().top;
+        var win = doc.defaultView;
+        if (stageTop >= rail.getBoundingClientRect().bottom - 1 && win && stageTop > win.innerHeight * 0.5) {
+          stage.scrollIntoView({ block: "start", behavior: "smooth" });
+        }
+      });
       buttons.push(button);
       rail.appendChild(button);
     });
-    if (assets.length) show(0);
+    if (assets.length) show(remembered());
     return view;
   }
 
@@ -284,7 +326,11 @@
     noun: "Assets",
     count: function (sel) { return sel.latest ? sel.latest.assets.assets.length : 0; },
     size: function (assets) { var n = assets.assets ? assets.assets.length : 0; return n + (n === 1 ? " file" : " files"); },
-    describe: function (assets) { return "Assets (" + (assets.assets ? assets.assets.length : 0) + " files)"; },
+    describe: function (assets) {
+      var count = assets.assets ? assets.assets.length : 0;
+      return "Assets (" + count + (count === 1 ? " file" : " files");
+    },
+    broken: "Assets that could not be read",
     empty: function () {
       return {
         title: "No Review Assets yet",

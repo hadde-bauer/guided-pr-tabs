@@ -162,6 +162,9 @@ const ok = (s, ...names) => s.tabs.join() === names.join() && s.duplicateTabs ==
 const noView = (s) => !s.view && s.leaks === 0;
 
 function suite(L) {
+  const { guides } = L;
+  const n = guides.length;
+  const latest = guides[n - 1].blocks;
   const u = (n, page, hash) => BASE + n + (page ? "/" + page : "") + L.query + (hash || "");
   const conv = L.conversationTab;
   return [
@@ -232,8 +235,8 @@ function suite(L) {
     // (Regenerating a Guide on PR 12 adds posts: at least the four
     // fixture posts have placeholders.)
     { name: "PR 12: latest of several Guides, counters", go: u(12, "", "#guide"),
-      check: (s) => s.view === "gpr-guide-panel" && s.counts.join() === "21,12" && s.blocks === 21 && s.flashes.length === 0 &&
-        /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / 21 reviewed" && s.placeholders >= 4 && s.rows > 100 },
+      check: (s) => s.view === "gpr-guide-panel" && s.counts.join() === latest + ",12" && s.blocks === latest && s.flashes.length === 0 &&
+        /\(\d+\/383\)/.test(s.coverage || "") && s.reviewed === "0 / " + latest + " reviewed" && s.placeholders >= 4 && s.rows > 100 },
     { name: "PR 12: Split layout", do: [["click", ".gpr-toolbar-progress .gpr-menu-wrap > button"], ["button", "Split"]],
       check: (s) => s.split && s.splitRows > 0 },
     { name: "PR 12: Split survives a reload", do: [["reload"]], check: (s) => s.view === "gpr-guide-panel" && s.split && s.splitRows > 0 },
@@ -241,39 +244,39 @@ function suite(L) {
       check: (s) => !s.split && s.splitRows === 0 && s.rows > 0 },
     { name: "PR 12: expanding context adds lines", do: [["count"], ["click", ".gpr-view .gpr-expand"]],
       check: (s, before) => s.rows > before.rows },
-    { name: "PR 12: marking a block reviewed", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "1 / 21 reviewed" },
-    { name: "PR 12: unmarking it", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / 21 reviewed" },
+    { name: "PR 12: marking a block reviewed", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "1 / " + latest + " reviewed" },
+    { name: "PR 12: unmarking it", do: [["click", ".gpr-block input[type=checkbox]"]], check: (s) => s.reviewed === "0 / " + latest + " reviewed" },
     { name: "PR 12: Guide images load (Before and After)", do: [["eval", revealImages]],
       check: (s) => s.images.length >= 2 && s.images.every((i) => i === "ok") },
     { name: "PR 12: Assets", do: [["click", '[data-gpr="assets"]']], check: (s) => s.view === "gpr-assets-panel" && s.railItems === 12 },
 
     // --- one post per URL (#guide-<comment>), the version menu ---
-    { name: "versions: the latest Guide is version 3 of 3", go: u(12, "", "#guide"),
+    { name: "versions: the latest Guide is the newest version", go: u(12, "", "#guide"),
       // PR 12: three Guides in comments (the one in its description is no post).
-      check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === 21 && s.versionNotice === "" &&
-        s.version === "Version 3 of 3 (latest)" && s.versionItems.join() === "7885041910,7878251422,7877616018" },
+      check: (s) => s.hash === "#guide" && s.view === "gpr-guide-panel" && s.blocks === latest && s.versionNotice === "" &&
+        s.version === "Version " + n + " of " + n + " (latest)" && s.versionItems.join() === guides.map((g) => g.id).reverse().join() },
     { name: "versions: #guide-<comment> opens an older Guide with a notice", go: u(12, "", "#guide-7877616018"),
-      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === "Version 1 of 3" &&
-        /viewing an older Guide post \(version 1 of 3, by @hadde-bauer/.test(s.versionNotice) && s.counts.join() === "21,12" && s.blocks !== 21 },
+      check: (s) => s.view === "gpr-guide-panel" && s.selected.join() === "guide" && s.version === "Version 1 of " + n &&
+        s.versionNotice.includes("viewing an older Guide post (version 1 of " + n + ", by @hadde-bauer") && s.counts.join() === latest + ",12" && s.blocks === guides[0].blocks },
     { name: "versions: the menu goes back to the latest", do: [["click", ".gpr-version-button"], ["eval", () => {
         const latest = document.querySelector(".gpr-version-item .gpr-version-latest");
         if (latest) latest.closest(".gpr-version-item").click();
         return !!latest;
       }]],
-      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" && /\(latest\)$/.test(s.version) },
+      check: (s) => s.hash === "#guide" && s.blocks === latest && s.versionNotice === "" && /\(latest\)$/.test(s.version) },
     { name: "versions: Back returns to the older one", do: [["back"]],
       check: (s) => s.hash === "#guide-7877616018" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: the notice's Show latest", do: [["button", "Show latest"]],
-      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" },
+      check: (s) => s.hash === "#guide" && s.blocks === latest && s.versionNotice === "" },
     { name: "versions: #guide-<comment> of another older version", go: u(12, "", "#guide-7878251422"),
       check: (s) => s.hash === "#guide-7878251422" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: a comment that is no Guide shows the latest with a notice", go: u(12, "", "#guide-7877616579"),
-      check: (s) => s.view === "gpr-guide-panel" && s.blocks === 21 && /There is no Guide post from a trusted author in comment 7877616579/.test(s.versionNotice) },
+      check: (s) => s.view === "gpr-guide-panel" && s.blocks === latest && s.versionNotice === "Comment 7877616579 is not a Guide post, so the latest version is shown." },
     { name: "versions: each placeholder opens its own post", go: u(12),
       do: [["click", "#gpr-ph-issuecomment-7877616018 [data-gpr-open=guide]"]],
       check: (s) => s.hash === "#guide-7877616018" && s.view === "gpr-guide-panel" && /older Guide post/.test(s.versionNotice) },
     { name: "versions: the Review Guide tab goes back to the latest", do: [["click", '[data-gpr="guide"]']],
-      check: (s) => s.hash === "#guide" && s.blocks === 21 && s.versionNotice === "" && s.selected.join() === "guide" },
+      check: (s) => s.hash === "#guide" && s.blocks === latest && s.versionNotice === "" && s.selected.join() === "guide" },
 
     // --- review comments in the Guide (threads under their lines: test/) ---
     // Posting goes out as the helper's gh user, so only a signed-in page
@@ -309,7 +312,7 @@ function suite(L) {
     // (Fixture PRs are found by number: their titles change.)
     { name: "soft navigation → PR 12 uses its own data", do: [["click", 'a[href$="/pull/12"]'], ["wait", 2500], ["click", '[data-gpr="guide"]']],
       check: (s) => /\/pull\/12$/.test(s.path) && s.view === "gpr-guide-panel" && s.flashes.length === 0 && s.diffSource === "compare" &&
-        s.blocks === 21 && s.counts.join() === "21,12" && /\(\d+\/383\)/.test(s.coverage || "") },
+        s.blocks === latest && s.counts.join() === latest + ",12" && /\(\d+\/383\)/.test(s.coverage || "") },
     { name: "soft navigation PR 12 → PR 10 (no posts): empty tabs, PR 10's own", go: u(12), do: [["wait", 2000], ["link", "Pull requests"], ["wait", 2500], ["link", "Closed"], ["wait", 2500], ["click", 'a[href$="/pull/10"]']],
       check: (s) => /\/pull\/10$/.test(s.path) && ok(s, "guide", "assets") && s.counts.join() === "0,0" && noView(s) && s.placeholders === 0 },
   ];
@@ -338,8 +341,17 @@ async function act(page, step) {
   throw new Error("unknown step " + verb);
 }
 
-async function runLayout(name, profile, writes) {
-  const L = Object.assign({}, LAYOUTS[name], { writes });
+/* PR 12's Guides, oldest first: anyone testing Regenerate there adds one. */
+async function guidesOf(number) {
+  const repo = process.env.GPR_REPO || "hadde-bauer/guided-pr-tabs";
+  const res = await fetch("https://api.github.com/repos/" + repo + "/issues/" + number + "/comments?per_page=100");
+  if (!res.ok) throw new Error("GitHub: HTTP " + res.status + " for PR " + number + "'s comments (is " + repo + " public?)");
+  return (await res.json()).filter((c) => /^## Guide\s*$/m.test(c.body.split("\n")[0]))
+    .map((c) => ({ id: String(c.id), blocks: (c.body.match(/^#### /gm) || []).length }));
+}
+
+async function runLayout(name, profile, writes, guides) {
+  const L = Object.assign({}, LAYOUTS[name], { writes, guides });
   const browser = await browsers.launch({ profile, viewport: { width: +process.env.GPR_WIDTH || 1440, height: 1000 } });
   const only = process.env.GPR_ONLY ? new RegExp(process.env.GPR_ONLY, "i") : null;
   let failed = 0;
@@ -412,6 +424,7 @@ async function main() {
   const signedInProfile = process.env.GPR_PROFILE ? path.resolve(process.env.GPR_PROFILE) : null;
   const wanted = process.env.GPR_LAYOUTS ? process.env.GPR_LAYOUTS.split(",")
     : signedInProfile ? ["overview", "react", "loggedout"] : ["loggedout"];
+  const guides = await guidesOf(12);
   let failed = 0;
   let passed = 0;
   for (const name of wanted) {
@@ -419,7 +432,7 @@ async function main() {
     if (LAYOUTS[name].signedIn && !signedInProfile) throw new Error(name + " needs GPR_PROFILE (a signed-in Firefox profile)");
     const temp = LAYOUTS[name].signedIn ? null : fs.mkdtempSync(path.join(os.tmpdir(), "gpr-e2e-"));
     try {
-      const result = await runLayout(name, temp || signedInProfile, WRITE && name === wanted[0]);
+      const result = await runLayout(name, temp || signedInProfile, WRITE && name === wanted[0], guides);
       failed += result.failed;
       passed += result.passed;
     } finally {

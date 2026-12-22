@@ -368,7 +368,9 @@
     var valid = candidates.filter(function (post) { return post[type].valid; });
     var requested = version ? String(version) : null;
     var hit = requested && versions.filter(function (v) { return v.version === requested; })[0];
-    var missing = requested && !(hit && hit.valid) ? { version: requested, post: hit ? hit.post : null } : null;
+    // comment: the comment the requested id names, of any kind or author.
+    var comment = requested ? posts.filter(function (post) { return postSlug(post) === requested; })[0] || null : null;
+    var missing = requested && !(hit && hit.valid) ? { version: requested, post: hit ? hit.post : null, comment: comment } : null;
     // None usable: the newest broken one says why (for the empty state).
     if (!valid.length) {
       return { active: null, latest: null, requested: requested, missing: missing, versions: versions,

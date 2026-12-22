@@ -163,8 +163,11 @@ test("a version names one post; a missing or broken one falls back to the latest
   for (const v of ["14", "99"]) {
     const missing = core.selectVersion(posts, "guide", v);
     assert.equal(missing.active.id, "note_12");
-    assert.deepEqual(missing.missing, { version: v, post: null });
+    assert.equal(missing.missing.version, v);
+    assert.equal(missing.missing.post, null);
   }
+  assert.equal(core.selectVersion(posts, "guide", "14").missing.comment.id, "issuecomment-14", "the comment, though untrusted");
+  assert.equal(core.selectVersion(posts, "guide", "99").missing.comment, null);
   // No valid post at all: the named broken one is still reported.
   const none = core.selectVersion(posts.slice(2), "guide", "13");
   assert.equal(none.active, null);
