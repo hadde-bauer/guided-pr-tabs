@@ -262,7 +262,8 @@
   function saveScroll() {
     var box = Ext.scrollParent(state.view || nav() || document.body);
     if (!box) return;
-    try { history.replaceState(Object.assign({}, history.state, { gprScroll: box.scrollTop }), ""); } catch (e) {}
+    var shown = state.view && state.view.gprEntry ? state.view.gprEntry() : null;
+    try { history.replaceState(Object.assign({}, history.state, shown, { gprScroll: box.scrollTop }), ""); } catch (e) {}
   }
 
   function restoreScroll() {

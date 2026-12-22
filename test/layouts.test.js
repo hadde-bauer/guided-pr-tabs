@@ -77,6 +77,7 @@ function load(layout, options) {
   w.HTMLElement.prototype.scrollIntoView = function () {};
   // With a port: the extension's background script (for the agent button).
   if (options && options.port) w.browser = { runtime: { connect: () => options.port, getURL: (p) => "moz-extension://x/" + p } };
+  if (options && options.before) options.before(w);
   loadScripts(w, options && options.port ? [] : ["agent.js"]);
   return { w, doc: w.document, calls, L };
 }
@@ -532,4 +533,40 @@ test("the picked asset comes back with its history entry; expanded lines come ba
   w.history.forward();
   await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
   assert.equal(rows(), expanded);
+});
+
+test("Back finds the picked asset though GitHub replaced the entry's state after the pick", async () => {
+  const { w, doc } = load("overview");
+  (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  w.history.replaceState({ turbo: {} }, "");
+  doc.querySelector('[data-gpr="guide"]').click();
+  await until(() => doc.querySelector("#gpr-guide-panel .gpr-block"));
+  w.history.back();
+  await until(() => doc.querySelector("#gpr-assets-panel .gpr-rail-item"));
+  assert.equal(doc.querySelectorAll(".gpr-rail-item")[1].getAttribute("aria-current"), "true");
+});
+
+test("a reload shows the same asset again, though GitHub dropped our history state; a new visit starts at the first", async () => {
+  const first = load("overview");
+  (await until(() => first.doc.querySelector('[data-gpr="assets"]'))).click();
+  const items = await until(() => first.doc.querySelectorAll(".gpr-rail-item").length === 2 && first.doc.querySelectorAll(".gpr-rail-item"));
+  items[1].click();
+  const shown = first.w.sessionStorage.getItem("gpr:asset-shown");
+  const visit = async (type, hash) => {
+    const { w, doc } = load("overview", { before: (w) => {
+      w.sessionStorage.setItem("gpr:asset-shown", shown);
+      w.history.replaceState({ turbo: {} }, "", w.location.pathname + hash);
+      w.performance.getEntriesByType = () => [{ type }];
+    } });
+    if (hash !== "#assets") (await until(() => doc.querySelector('[data-gpr="assets"]'))).click();
+    const rail = await until(() => doc.querySelectorAll(".gpr-rail-item").length === 2 && doc.querySelectorAll(".gpr-rail-item"));
+    return { selected: Array.from(rail).findIndex((b) => b.getAttribute("aria-current") === "true"), state: w.history.state };
+  };
+  const reloaded = await visit("reload", "#assets");
+  assert.equal(reloaded.selected, 1);
+  assert.equal(reloaded.state.gprAsset, JSON.parse(shown).src);
+  assert.equal((await visit("navigate", "#assets")).selected, 0);
+  assert.equal((await visit("reload", "#guide")).selected, 0);
 });

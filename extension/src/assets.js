@@ -7,6 +7,19 @@
   var Ext = root.GuidedPRExt;
   var el = Ext.el;
 
+  /* GitHub's Turbo replaces the history entry's state on load, so after a
+     reload the file that was showing comes from sessionStorage. */
+  var SHOWN_KEY = "gpr:asset-shown";
+  var shownBeforeReload = (function () {
+    try {
+      var shown = JSON.parse(root.sessionStorage.getItem(SHOWN_KEY));
+      var reload = root.performance.getEntriesByType("navigation")[0].type === "reload";
+      return reload && shown.page === location.pathname + location.hash ? shown.src : null;
+    } catch (e) {
+      return null;
+    }
+  })();
+
   function isExternal(src, platform) {
     try {
       var url = new URL(src, location.href);
@@ -250,17 +263,25 @@
     }
     function remembered() {
       var history = doc.defaultView && doc.defaultView.history;
-      var src = history && history.state && history.state.gprAsset;
+      var inEntry = history && history.state && history.state.gprAsset;
+      var src = inEntry || shownBeforeReload;
+      shownBeforeReload = null;
       var index = src ? assets.map(function (a) { return a.src; }).indexOf(src) : -1;
-      return index < 0 ? 0 : index;
+      if (index < 0) return 0;
+      if (!inEntry) remember(index);
+      return index;
     }
     function show(index) {
+      view.gprEntry = function () { return { gprAsset: assets[index].src }; };
       buttons.forEach(function (b, i) {
         b.classList.toggle("gpr-selected", i === index);
         if (i === index) b.setAttribute("aria-current", "true");
         else b.removeAttribute("aria-current");
       });
       stage.replaceChildren(viewerFor(doc, assets[index], confirmedExternal, platform));
+      try {
+        root.sessionStorage.setItem(SHOWN_KEY, JSON.stringify({ page: location.pathname + location.hash, src: assets[index].src }));
+      } catch (e) {}
     }
     var lastGroup = null;
     assets.forEach(function (asset, index) {
